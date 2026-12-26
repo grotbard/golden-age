@@ -66,6 +66,14 @@ else
   ok "backend/.env already exists (left untouched)"
 fi
 
+DATABASE="$(sed -n 's|^GOLDEN_DB__URL=.*/||p' .env | tail -1)"
+if [ -n "$DATABASE" ]; then
+  ok "backend/.env points to the database \"$DATABASE\""
+  warn "a second worktree should use its own: change GOLDEN_DB__URL in backend/.env"
+else
+  warn "backend/.env has no GOLDEN_DB__URL, so nothing will run until you set it"
+fi
+
 # ---------------------------------------------------------------------------
 bold "4/4  Frontend dependencies"
 cd "$ROOT/frontend"

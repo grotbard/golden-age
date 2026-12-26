@@ -77,6 +77,11 @@ otherwise it logs the command to run.
 
 The name is all that is compared, so never call a test database `golden_age`.
 
+There is no default address. Without `GOLDEN_DB__URL`, the API, every script and
+Alembic stop before connecting. `setup.sh` writes it to `backend/.env`, pointing to
+`golden_age`. A second worktree should use its own database: create one
+(`createdb -h localhost -p 5434 -U golden golden_age_dev`) and change the name there.
+
 Tests: `.venv/bin/python -m pytest -q` in `backend`; `npm run typecheck && npm test` in `frontend`.
 
 For Google sign-in, create a Web OAuth client with the redirect URI

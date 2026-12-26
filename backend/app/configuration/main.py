@@ -50,9 +50,10 @@ class DatabaseSettings(BaseSettings):
 
     model_config = _BASE_CONFIG | SettingsConfigDict(env_prefix="GOLDEN_DB__")
 
-    # Defaults to the local development database so a fresh clone runs.
+    # No default: a forgotten address must stop, never reach a real database.
+    # get_settings() refuses a blank one.
     url: str = Field(
-        default="postgresql+asyncpg://golden:golden@localhost:5434/golden_age",
+        default="",
         validation_alias=AliasChoices("url", "GOLDEN_DB__URL", "DATABASE_URL"),
         description="SQLAlchemy async URL, e.g. postgresql+asyncpg://user:pw@host/db",
     )
@@ -246,15 +247,19 @@ class Settings(BaseSettings):
         return f"{self.public_api_url}/api/auth/google/callback"
 
 
-class ConfigurationError(RuntimeError):
-    """Raised when production is missing configuration it must not run without."""
+class ConfigurationError(SystemExit):
+    """Configuration is missing that nothing may run without.
+
+    A SystemExit, so a command prints the message alone, with no traceback.
+    """
 
 
 @lru_cache
 def get_settings() -> Settings:
     """Cached accessor; clear the cache in tests that change the environment.
 
-    Raises ConfigurationError in production when a required secret is absent.
+    Raises ConfigurationError without a database address, and in production
+    when a required secret is absent.
     The check lives here rather than in a validator so pydantic does not echo
     the raw settings — including secrets — into the error message.
     """
@@ -266,6 +271,11 @@ def get_settings() -> Settings:
             + ", ".join(missing)
             + ". Set it in the environment or, on Kubernetes, in the Secret "
             "referenced by the Helm chart."
+        )
+    if not loaded.database.url.strip():
+        raise ConfigurationError(
+            "No database address, so nothing was run. Set GOLDEN_DB__URL, or run "
+            "from backend/ with a .env there (setup.sh creates one)."
         )
     return loaded
 
