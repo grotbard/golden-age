@@ -53,9 +53,10 @@ ranking of a person.
 `/trends` shows six charts about the 25th Knesset. `backend/app/trends.py` defines
 every number once, as a set of laws: a bar shows the size of the set, and its link
 opens the set itself. The exception is private bills that never became laws. The site
-doesn't store those, so their counts link to the feed query instead.
+doesn't store those, only their counts; the submitted ones link to the feed query.
 
-The page loads all the lists at once, so the server never learns which one is opened.
+The page loads all the lists at once, so opening one from it doesn't tell the
+server which. Reloading a list, or opening a shared link to it, does send its address.
 A new Knesset joins the monthly chart after six full months.
 
 Three imports feed it: `scripts.votes`, `scripts.sessions` (the dates of the Knesset's

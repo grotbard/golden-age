@@ -386,8 +386,10 @@ class BillCounts(Base):
     term: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
     submitted: Mapped[int] = mapped_column(Integer)
     passed: Mapped[int] = mapped_column(Integer)
-    # Merged into any other bill, and into one that passed, directly or through others.
+    # Bills with a merge record. Not the Knesset's own number of merged bills, so
+    # don't publish it as that: one of the 25th's 261 doesn't have the status "merged" (122).
     merged: Mapped[int] = mapped_column(Integer)
+    # Those merged into a bill that passed, directly or through others.
     merged_into_passed: Mapped[int] = mapped_column(Integer)
     source_url: Mapped[str] = mapped_column(Text)
     checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

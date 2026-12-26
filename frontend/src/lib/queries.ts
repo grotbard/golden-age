@@ -20,7 +20,7 @@ export const useSummaries = () =>
 export const useExample = () =>
   useQuery({ queryKey: ['example'], queryFn: () => api.get<LawDetail | null>('/api/laws/example') })
 
-/** Every chart with the laws behind each number, so which list is opened stays in the browser. */
+/** Every chart with the laws behind each number, so opening a list from the page doesn't tell the server which. */
 export const useTrends = () =>
   useQuery({ queryKey: ['trends'], queryFn: () => api.get<Trends>('/api/trends') })
 
