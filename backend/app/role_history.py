@@ -10,7 +10,7 @@ from itertools import pairwise
 
 from .covered import FIRST_COVERED_DAY, FIRST_COVERED_TERM
 from .models import Committee, Ministry, Role, RoleKind
-from .role_corrections import ends_at_the_latest
+from .role_corrections import ends_at_the_latest, without_ministry
 from .roles import HEADS, IN_COMMITTEE, MINISTERS
 
 ORDER = {kind: place for place, kind in enumerate(RoleKind)}
@@ -106,7 +106,7 @@ def order(held: Held) -> tuple:
 
 def history(roles: Iterable[Role]) -> list[Held]:
     """All roles of one person, in the order of display."""
-    held = [Held(r.kind, r.title, r.acting, r.term, r.government, r.committee, ministry := _ministry(r),
+    held = [Held(r.kind, r.title, r.acting, r.term, r.government, r.committee, ministry := None if without_ministry(r.id, r.title) else _ministry(r),
                  r.feed_ministry.name if ministry else None, r.faction_id, r.faction_name,
                  r.start_date, r.end_date, ends_at_the_latest(r.id, r.end_date)) for r in roles]
     # The feed also lists a prime minister as a minister called "prime minister".

@@ -50,6 +50,7 @@ export function RoleHistory({ member }: { member: Legislator }) {
       <h2 className="text-heading">תפקידים</h2>
       {now.length === 0 && <p className="mt-3 text-lg">לא רשומים במאגר תפקידים נוספים על החברות בכנסת{before.length > 0 && ` מאז תחילת הכנסת ה־${FIRST_COVERED_TERM}`}.</p>}
       <Groups roles={now} />
+      {now.length > 0 && <p className="mt-4 text-sm text-ink-soft">תפקידים שנמשכו אל תוך הכנסת ה־{FIRST_COVERED_TERM} או התחילו אחריה.</p>}
       <RolesSource checkedOn={checked_on} />
       {before.length > 0 && (
         <details className="mt-6 border-y border-line py-3">

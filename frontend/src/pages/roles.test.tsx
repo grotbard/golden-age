@@ -176,6 +176,9 @@ it('closes the roles from before the 25th Knesset, and links only to pages that 
   expect(text(html)).toContain('נבדק ב־20 בדצמ׳ 2026.')
   expect(text(page({ roles: roles.slice(1) }))).toContain('נוספים על החברות בכנסת מאז תחילת הכנסת ה־25')
   expect(page({ roles: roles.slice(0, 1) })).not.toContain('לפני הכנסת ה־25 (')
+  const note = 'תפקידים שנמשכו אל תוך הכנסת ה־25 או התחילו אחריה.'
+  expect(text(html)).toContain(note)
+  expect(text(page({ roles: roles.slice(1) }))).not.toContain(note)
 })
 
 it('shows all the service once the earlier Knessets were read, and says since when votes count', () => {

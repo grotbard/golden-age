@@ -5,7 +5,7 @@ from sqlalchemy import func, select
 
 from app.models import Ministry, MinistryId, Person, Role, RoleKind, ServicePeriod
 from app.role_history import history, in_government, main_role
-from app.role_corrections import CORRECTIONS, missing
+from app.role_corrections import CORRECTIONS, SPELLING, missing, spelled
 from app.roles import FIRST_NAME, KINDS, POSITIONS, SAME_MINISTRY, SHARED_NAMES, TooManyGone, ministry_key, place, write_roles
 
 from .test_sync import Feed
@@ -497,17 +497,18 @@ async def test_two_stored_ministries_become_one_and_the_page_keeps_its_address(d
 
 def closed(id_, **changes):
     known = CORRECTIONS[id_]
-    fields = {"start": known.start.isoformat(), "end": known.end.isoformat(), "PersonID": known.person_id, "duty": known.title} | changes
-    return minister(id_, fields.pop("duty"), fields.pop("start"), fields.pop("end"), government=36, **fields)
+    fields = {"start": known.start.isoformat(), "end": known.end.isoformat(), "PersonID": known.person_id, "duty": known.title,
+              "ministry": known.ministry_id or 5} | changes
+    return minister(id_, fields.pop("duty"), fields.pop("start"), fields.pop("end"), **{"government": 36, **fields})
 
 
 def test_roles_of_closed_ministries_end_with_them():
     result = read(*map(closed, (24216, 24217, 30321, 30343)), minister(1, "שר האוצר"))
     assert {id_: r["end_date"] for id_, r in result.roles.items()} == {24216: date(2021, 8, 3), 24217: date(2021, 8, 3), 1: date.max}
     assert len(result.corrections) == 4 and not any("LOOK AGAIN" in line for line in result.corrections)
-    assert all("vote record" in line and "ynet" in line for line in result.corrections)
+    assert all("vote record" in line and "http" in line for line in result.corrections)
     assert not missing(CORRECTIONS, older=True) and not missing(CORRECTIONS, older=False)
-    assert [line.split(":")[0] for line in missing([], older=False)] [:2] == ["row 30321", "row 30343"]
+    assert [line.split(":")[0] for line in missing([], older=False)][:2] == ["row 30321", "row 30343"]
 
 
 def test_a_corrected_row_that_changed_in_the_feed():
@@ -534,3 +535,45 @@ async def test_an_acting_minister_who_ended_by_a_day_we_know_only_as_the_latest(
     assert "LOOK AGAIN" in sooner.corrections[0] and "at the latest" not in sooner.corrections[0]
     await write_roles(db, sooner)
     assert not any(h.at_the_latest for h in history(await db.scalars(select(Role))))
+
+
+@pytest.mark.parametrize("wrong, right", SPELLING)
+def test_a_spelling_mistake_of_the_feed(wrong, right):
+    assert spelled(wrong) == spelled(right) == right
+
+
+async def test_an_alternate_prime_minister_has_one_role_under_one_name(db):
+    names = [*POSITION_NAMES, {"Id": 73, "Description": "ראש הממשלה החילופי"}]
+    office = {"GovMinistryID": 535, "GovMinistryName": "משרד ראש הממשלה החלופי", "GovernmentNum": 35, "KNS_Person": MAN}
+    read_now = place([row(1, 73, "2020-05-17", "2021-04-06", DutyDesc="ראש הממשלה החליפי", **office),
+                      row(2, 73, "2021-04-06", "2021-06-13", DutyDesc="ראש הממשלה החילופי", **office)], names, [])
+    assert not read_now.odd_titles
+    await write_roles(db, read_now)
+    assert periods(history(await db.scalars(select(Role)))) == [("ראש הממשלה החלופי", "2020-05-17", "2021-06-13")]
+
+
+def test_an_acting_minister_whose_two_rows_end_by_one_day():
+    result = read(*(closed(id_, government=35) for id_ in (23505, 23692, 23713)))
+    assert {id_: r["end_date"] for id_, r in result.roles.items()} == {23505: date(2021, 4, 1), 23713: date(2021, 4, 12)}
+    assert all("3290" not in line and "24(ג)" in line for line in result.corrections)
+
+
+async def test_a_role_in_the_wrong_ministry_or_government(db):
+    result = read(closed(21260, name="משרד החינוך והתרבות") | {"GovernmentNum": 21}, closed(21262, name="משרד ירושלים ומורשת"),
+                  closed(22241, name="משרד האנרגיה"))
+    assert result.roles[21260]["government"] == 34 and not any("LOOK AGAIN" in line for line in result.corrections)
+    assert {id_: name for id_, (name, _) in result.ministries.items()} == {
+        1001: "משרד החינוך", 579: "המשרד לירושלים והתפוצות", 1203: "משרד האנרגיה"}
+    await write_roles(db, result)
+    held = {h.title: h.ministry_name for h in history(await db.scalars(select(Role)))}
+    assert held == {"ממלא מקום שר החינוך": "משרד החינוך", "השר לירושלים והתפוצות": "המשרד לירושלים והתפוצות", "שר משאבי המים": None}
+    # The feed put it right, or elsewhere.
+    assert "LOOK AGAIN, the feed had ministry 987 and now has 1001" in read(closed(21260, ministry=1001)).corrections[0]
+
+
+def test_a_chair_who_started_later_than_the_feed_says():
+    known = CORRECTIONS[14376]
+    chair = row(14376, 41, known.start.isoformat(), known.end.isoformat(), PersonID=known.person_id, CommitteeID=1)
+    result = place([chair], [{"Id": 41, "Description": known.title}], COMMITTEES)
+    assert (result.roles[14376]["start_date"], result.roles[14376]["end_date"]) == (date(2015, 1, 1), date(2015, 3, 31))
+    assert "LOOK AGAIN" not in result.corrections[0]
