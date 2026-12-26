@@ -1,0 +1,154 @@
+"""What SQLite can't show: requests at the same moment, and the migrations.
+
+Needs a server, and makes and removes a database of its own on it:
+
+    GOLDEN_TEST_POSTGRES=postgresql+asyncpg://golden:golden@localhost:5434 .venv/bin/python -m pytest -q tests/test_postgres.py
+"""
+import asyncio
+import os
+import secrets
+import subprocess
+import sys
+from pathlib import Path
+
+import httpx
+import pytest
+from pydantic import SecretStr
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
+
+from app.configuration import DatabaseSettings, settings
+from app.db import DatabaseHandler, set_db_handler
+from app.knesset import write_laws
+from app.main import app
+
+from .test_admin import KEY, LAW
+from .test_sync import Feed
+
+SERVER = os.environ.get("GOLDEN_TEST_POSTGRES", "")
+pytestmark = pytest.mark.skipif(not SERVER, reason="GOLDEN_TEST_POSTGRES is not set")
+DOMAINS = {"domains": ["social"]}
+
+
+@pytest.fixture
+async def name():
+    name = f"golden_age_test_{secrets.token_hex(4)}"
+    server = create_async_engine(f"{SERVER}/postgres", isolation_level="AUTOCOMMIT")
+    async with server.connect() as connection:
+        await connection.execute(text(f"CREATE DATABASE {name}"))
+    yield name
+    async with server.connect() as connection:
+        await connection.execute(text(f"DROP DATABASE {name} WITH (FORCE)"))
+    await server.dispose()
+
+
+def alembic(name: str, *command: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [sys.executable, "-m", "alembic", "-x", f"db={name}", *command], capture_output=True, text=True,
+        cwd=Path(__file__).parents[1], env=os.environ | {"GOLDEN_DB__URL": f"{SERVER}/{name}"})
+
+
+@pytest.fixture
+async def handler(name):
+    assert alembic(name, "upgrade", "head").returncode == 0
+    handler = DatabaseHandler(DatabaseSettings(url=f"{SERVER}/{name}"))
+    set_db_handler(handler)
+    yield handler
+    set_db_handler(None)
+    await handler.dispose()
+
+
+@pytest.fixture
+async def owner(handler, monkeypatch):
+    monkeypatch.setattr(settings.security, "admin_key", SecretStr(KEY))
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test", headers={"X-Admin-Key": KEY}) as client:
+        yield client
+
+
+async def rows(handler, query: str) -> list[tuple]:
+    async with handler.engine.connect() as connection:
+        return [tuple(row) for row in await connection.execute(text(query))]
+
+
+async def test_the_same_law_at_the_same_moment(owner, handler):
+    for n in range(20):
+        answers = await asyncio.gather(*(owner.post("/api/laws", json=LAW | {"external_id": str(100 + n)}) for _ in range(4)))
+        assert sorted(a.status_code for a in answers) == [201, 409, 409, 409]
+    assert await rows(handler, "SELECT count(*) FROM decisions") == [(20,)]
+
+
+async def test_a_law_saved_between_our_look_and_our_save(owner, handler, monkeypatch):
+    """Without the lock the database's own rule still refuses the second one."""
+    async def no_lock(_):
+        await asyncio.sleep(0)
+    monkeypatch.setattr("app.routers.admin.one_at_a_time", no_lock)
+    for n in range(20):
+        answers = await asyncio.gather(*(owner.post("/api/laws", json=LAW | {"external_id": str(100 + n)}) for _ in range(4)))
+        assert sorted(a.status_code for a in answers) == [201, 409, 409, 409]
+
+
+async def test_tags_at_the_same_moment(owner):
+    await owner.post("/api/laws", json=LAW)
+    answers = await asyncio.gather(*(owner.put("/api/laws/by-bill/5001/domains", json=DOMAINS) for _ in range(8)))
+    assert {a.status_code for a in answers} == {200}
+
+
+@pytest.mark.parametrize("call, there, then", [("POST", False, 409), ("DELETE", True, 409), ("PUT", True, 200)])
+async def test_while_the_sync_saves_the_same_law(owner, handler, call, there, then):
+    if there:
+        await owner.post("/api/laws", json=LAW)
+    async with handler.session() as db:
+        await write_laws(db, [Feed.bill(5001, "שם הכנסת")])
+        path = {"POST": "/api/laws", "DELETE": "/api/laws/by-bill/5001", "PUT": "/api/laws/by-bill/5001/domains"}[call]
+        waiting = asyncio.create_task(owner.request(call, path, json={"POST": LAW, "PUT": DOMAINS}.get(call)))
+        await asyncio.sleep(0.5)
+        assert not waiting.done()
+        await db.commit()
+    assert (await waiting).status_code == then
+    assert await rows(handler, "SELECT title, confirmed FROM decisions") == [("שם הכנסת", True)]
+
+
+async def test_the_sync_waits_for_a_law_that_is_being_removed(owner, handler):
+    await owner.post("/api/laws", json=LAW)
+    async with handler.engine.connect() as remover:
+        await remover.execute(text("DELETE FROM decisions"))
+
+        async def save():
+            async with handler.session() as db:
+                await write_laws(db, [Feed.bill(5001, "שם הכנסת")])
+                await db.commit()
+        saving = asyncio.create_task(save())
+        await asyncio.sleep(0.5)
+        assert not saving.done()
+        await remover.commit()
+    await saving
+    assert await rows(handler, "SELECT title, confirmed FROM decisions") == [("שם הכנסת", True)]
+
+
+async def test_the_migration(owner, handler, name):
+    assert alembic(name, "downgrade", "0013").returncode == 0
+    async with handler.engine.begin() as connection:
+        await connection.execute(text(
+            "INSERT INTO decisions (source, external_id, title, source_url, documents, awaiting_check)"
+            " VALUES ('knesset_law', '1', 'חוק', 'https://knesset.gov.il', '[]', false)"))
+    before = await rows(handler, "SELECT * FROM decisions")
+    assert alembic(name, "upgrade", "head").returncode == 0
+    assert await rows(handler, "SELECT confirmed FROM decisions") == [(True,)]
+    assert await rows(handler, "SELECT * FROM decision_domains") == []
+    async with handler.engine.connect() as connection:
+        with pytest.raises(Exception, match="known_domain"):
+            await connection.execute(text("INSERT INTO decision_domains SELECT id, 'sport', 'person' FROM decisions"))
+
+    # Not while a law would become visible.
+    await owner.post("/api/laws", json=LAW)
+    refused = alembic(name, "downgrade", "0013")
+    assert refused.returncode != 0 and "Nothing was changed: 1 laws were added by hand" in refused.stderr
+    assert await rows(handler, "SELECT version_num FROM alembic_version") == [("0014",)]
+    assert (await owner.delete("/api/laws/by-bill/5001")).status_code == 204
+    assert alembic(name, "downgrade", "0013").returncode == 0
+    await handler.engine.dispose()
+    assert await rows(handler, "SELECT * FROM decisions") == before
+    assert alembic(name, "upgrade", "head").returncode == 0
+    check = alembic(name, "check")
+    assert "decision_domains" not in check.stdout + check.stderr and "confirmed" not in check.stdout + check.stderr

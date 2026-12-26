@@ -64,6 +64,9 @@ def lines(run: SyncRun) -> list[str]:
     section("End dates to read", [f"{e['bill']} · {e['why']}" for e in r["ends_to_read"]])
     section("Gone from the feed, until they return or someone looks into it", [
         f"{m['bill']} · {m['title']} · since {m['since']}" for m in r["still_missing"]])
+    # Reports from before laws could be added by hand don't have it.
+    section("Added by hand, and the feed doesn't have them, so the site doesn't show them", [
+        f"{a['bill']} · {a['title']} · added {a['added']}" for a in r.get("added_by_hand", [])])
     if r["returned"]:
         section("Back in the feed", ids(r["returned"]))
     if r["votes_changed_without_a_date"]:

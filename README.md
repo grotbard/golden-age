@@ -128,6 +128,81 @@ The first import reads all of them in a row, and goes on from where it stopped i
 The list of all 7,756 laws is loaded whole, so that no request says which laws someone looks at.
 It is 166 KB gzipped (26 December 2026), and a test keeps it under 500 KB.
 
+## Adding laws and subject tags through the API
+
+A person can add a law before the Knesset's feed has it, and say what any law is about, with one to
+three of eight fixed tags: `finance`, `commerce`, `social`, `health`, `education`, `justice`,
+`security` and `interior`. `GET /api/domains` describes them, and `app/domains.py` defines them.
+They are apart from the ten political topics: they never enter a result or an analysis.
+
+These routes are off until the server has a key of at least 32 characters. Make one, put it in
+`backend/.env` as `GOLDEN_SECURITY__ADMIN_KEY` (on a server, in its secret settings), and restart:
+
+```bash
+python3 -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+| Request, with the key in `X-Admin-Key` | What it does |
+| --- | --- |
+| `POST /api/laws` | Adds a law. 409 if we have the bill, and then nothing changes |
+| `PUT /api/laws/by-bill/{bill}/domains` | Replaces the tags of a law of any Knesset, also of one that isn't confirmed yet |
+| `DELETE /api/laws/by-bill/{bill}` | Removes a law that was added by mistake. 409 if the feed has it: those are never deleted |
+
+A law that was added is not confirmed. Visitors see it nowhere, and the daily sync ignores it. When
+a read of the feed finds the bill, in any Knesset, everything about it comes from the feed, only the
+tags stay, and the site shows it. The sync's report lists those that the feed still doesn't have.
+The feed is read only by the sync or the import commands, so while neither runs, no law is confirmed.
+
+One condition in `app/models.py` hides these laws from every query. The few that need them say so
+with `ALSO_UNCONFIRMED`.
+
+Required: `external_id` (the bill's number, as text), `title`, `term`, `source_url` (https, on
+knesset.gov.il) and `domains`. Optional: `official_summary`, `committee` and `published_at`
+(`YYYY-MM-DD`, the day in Israel).
+
+```bash
+curl -X POST http://localhost:8000/api/laws -H "X-Admin-Key: $KEY" -H "Content-Type: application/json" -d '{
+  "external_id": "2299999", "title": "חוק לדוגמה, התשפ״ז-2026", "term": 25, "published_at": "2026-12-20",
+  "source_url": "https://main.knesset.gov.il/Activity/Legislation/Laws/Pages/LawBill.aspx?lawitemid=2299999",
+  "domains": ["health", "finance"]}'
+```
+
+```
+201 {"id":7757,"external_id":"2299999","title":"חוק לדוגמה, התשפ״ז-2026","term":25,"source_url":"https://main.knesset.gov.il/Activity/Legislation/Laws/Pages/LawBill.aspx?lawitemid=2299999","official_summary":null,"published_at":"2026-12-20","committee":null,"domains":["finance","health"],"confirmed":false}
+```
+
+The same request again:
+
+```
+409 {"detail":{"code":"law_exists","message":"We already have a law with this bill number. Nothing was changed.","id":7757,"external_id":"2299999","confirmed":false}}
+```
+
+Setting the tags, with `{"domains": ["social"]}`, answers 200 with the law. With an unknown tag,
+`{"domains": ["sport"]}`, and with a repeated one, `{"domains": ["health", "health"]}`:
+
+```
+422 {"detail":{"code":"invalid_request","message":"Nothing was saved: the request isn't valid.","problems":[{"field":"domains.0","message":"This tag isn't known.","allowed":["finance","commerce","social","health","education","justice","security","interior"]}]}}
+422 {"detail":{"code":"invalid_request","message":"Nothing was saved: the request isn't valid.","problems":[{"field":"domains","message":"A tag is there more than once."}]}}
+```
+
+A new law with several mistakes, `{"external_id": "abc", "title": " ", "term": 25, "source_url":
+"https://example.com/", "published_at": "2026-02-30"}`:
+
+```
+422 {"detail":{"code":"invalid_request","message":"Nothing was saved: the request isn't valid.","problems":[{"field":"domains","message":"This is required."},{"field":"external_id","message":"This isn't a bill number of the Knesset, such as \"2207654\"."},{"field":"title","message":"This is empty."},{"field":"source_url","message":"This must be an https address on knesset.gov.il."},{"field":"published_at","message":"This must be a date that exists, as YYYY-MM-DD."}]}}
+```
+
+Without the right key, for a bill we don't have, and when the server has no key:
+
+```
+401 {"detail":{"code":"wrong_key","message":"The header X-Admin-Key is missing or wrong."}}
+404 {"detail":{"code":"law_not_found","message":"We don't have a law with this bill number."}}
+503 {"detail":{"code":"writes_off","message":"The server has no admin key of at least 32 characters, so this is off."}}
+```
+
+After ten wrong keys in a minute, more wrong ones get 429. The right one always works. Errors never
+repeat what was sent. Send the key only in the header: addresses are written to the server's log.
+
 ## Stack
 
 FastAPI, async SQLAlchemy, Alembic and PostgreSQL; React, TypeScript, Vite and
@@ -163,6 +238,8 @@ Alembic stop before connecting. `setup.sh` writes it to `backend/.env`, pointing
 (`createdb -h localhost -p 5434 -U golden golden_age_dev`) and change the name there.
 
 Tests: `.venv/bin/python -m pytest -q` in `backend`; `npm run typecheck && npm test` in `frontend`.
+`tests/test_postgres.py` is skipped unless `GOLDEN_TEST_POSTGRES` names a server; it makes and
+removes a database of its own there.
 
 For Google sign-in, create a Web OAuth client with the redirect URI
 `http://localhost:8000/api/auth/google/callback` and fill in `GOLDEN_GOOGLE__*`.

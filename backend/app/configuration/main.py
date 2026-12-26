@@ -114,6 +114,9 @@ class SecuritySettings(BaseSettings):
         ),
         description="Signs session JWTs. Required in production.",
     )
+    # Opens the routes that add laws and set their tags. They are off without it, or when it is
+    # shorter than security.SHORTEST_KEY.
+    admin_key: SecretStr = SecretStr("")
     session_cookie_name: str = "golden_session"
     session_ttl_hours: int = Field(default=24 * 14, ge=1)
     # Force the Secure cookie flag independently of app_env, for a proxy

@@ -8,12 +8,12 @@ from datetime import datetime, time, timezone
 from zoneinfo import ZoneInfo
 
 import httpx
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .configuration import settings
 from .covered import COVERED, FIRST_COVERED_TERM, is_covered
-from .models import Decision, DecisionSource
+from .models import ALSO_UNCONFIRMED, Decision, DecisionSource
 from .open_questions import mark_open_questions
 from .repeals import apply_repeals, queue_reviews
 from .validity import ValidityResult, apply_validity, stop_quoting
@@ -180,6 +180,7 @@ MAX_MISSING_SHARE = 0.01
 MISSING_IN_OLDER = 5
 # To look for laws that aren't where they were, by id, in one small request.
 MOST_LOOKED_FOR = 20
+ADDING_LAWS = 4_702_519  # the number of a lock: any, but not the one in sync.py
 
 
 @dataclass
@@ -219,21 +220,29 @@ async def read_moved(client: httpx.AsyncClient, absent: list[int]) -> list[dict]
     return [bill async for bill in fetch_passed_bills(client, " or ".join(f"Id eq {bill}" for bill in absent))]
 
 
+async def one_at_a_time(db: AsyncSession) -> None:
+    """Until the caller's transaction ends, nobody else adds laws. So a law that is added by hand
+    while an import saves the same one is refused, and never makes the import fail."""
+    if db.get_bind().dialect.name == "postgresql":
+        await db.execute(select(func.pg_advisory_xact_lock(ADDING_LAWS)))
+
+
 async def write_laws(db: AsyncSession, bills: list[dict], term: int | None = None) -> LawChanges:
     """Make our laws of one part say what a complete read of it says. No law is ever deleted:
     one that is gone from the feed is marked, and unmarked when it returns."""
     now = datetime.now(timezone.utc)
     read = {str(bill["Id"]) for bill in bills}
+    await one_at_a_time(db)
     # Locked, so an analysis that finishes now can't attach to a changed summary. A law that was
-    # read can be one we have in another Knesset.
+    # read can be one we have in another Knesset, or one that was added by hand.
     stored = {law.external_id: law for law in await db.scalars(
         select(Decision)
-        .where(Decision.source == DecisionSource.knesset_law, or_(_part(term), Decision.external_id.in_(read)))
-        .with_for_update(of=Decision))}
-    first_import = not any(is_covered(law.term) for law in stored.values())
+        .where(Decision.source == DecisionSource.knesset_law, or_(and_(_part(term), Decision.confirmed), Decision.external_id.in_(read)))
+        .with_for_update(of=Decision).execution_options(**ALSO_UNCONFIRMED))}
+    first_import = not any(law.confirmed and is_covered(law.term) for law in stored.values())
     result = LawChanges(read=len(bills))
     part = [law for law in stored.values()
-            if law.missing_since is None and (is_covered(law.term) if term is None else law.term == term)]
+            if law.confirmed and law.missing_since is None and (is_covered(law.term) if term is None else law.term == term)]
     result.missing = [law for law in part if law.external_id not in read]
     gone = len(result.missing)
     if gone > len(part) * MAX_MISSING_SHARE and (term is None or gone >= MISSING_IN_OLDER or gone == len(part)):
@@ -244,12 +253,17 @@ async def write_laws(db: AsyncSession, bills: list[dict], term: int | None = Non
     for bill in bills:
         external_id, fields = str(bill["Id"]), to_fields(bill)
         law = stored.get(external_id)
-        if law is None:
-            law = Decision(source=DecisionSource.knesset_law, external_id=external_id, **fields)
+        if law is None or not law.confirmed:
+            if law is None:
+                law = Decision(source=DecisionSource.knesset_law, external_id=external_id)
+                db.add(law)
+            # One that was added by hand becomes the feed's from here on, and keeps only its tags.
+            law.confirmed = True
+            for name, value in fields.items():
+                setattr(law, name, value)
             # In an empty database nothing is news, and an old law never is.
-            if not first_import and is_covered(law.term):
-                law.found_at, law.awaiting_check = now, True
-            db.add(law)
+            law.awaiting_check = not first_import and is_covered(law.term)
+            law.found_at = now if law.awaiting_check else None
             result.new.append(LawChange(law, []))
             continue
         if law.missing_since:
