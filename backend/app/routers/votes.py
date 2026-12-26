@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from ..db import get_db
+from ..kept import kept
 from ..models import MEMBERS, Decision, EarlierService, FinalVote, Person, Role, VoteMethod, VoteRecord, VoteResult
 from ..role_history import Held, government_titles, history, in_government, main_role, together
 from ..schemas import (
@@ -122,7 +123,8 @@ def _role(held: Held, member: Person, with_page: set[int]) -> RoleOut:
 
 
 @router.get("/legislators", response_model=list[LegislatorListItem])
-async def list_legislators(db: AsyncSession = Depends(get_db)):
+@kept(list[LegislatorListItem])
+async def list_legislators(db: AsyncSession):
     """Every member, alphabetically. Searched and filtered in the browser."""
     now: dict[int, list[Role]] = defaultdict(list)
     for role in await db.scalars(select(Role).where(Role.end_date == date.max)):

@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..covered import FIRST_COVERED_TERM, is_covered
 from ..db import get_db
+from ..kept import kept
 from ..models import MEMBERS, Committee, Ministry, MinistryId, Person, Role
 from ..role_history import NOT_A_MINISTRY, Held, government_titles, history, in_government, order, without_a_minister
 from ..roles import FIELD_MOVED_TO
@@ -51,7 +52,8 @@ async def _holders(db: AsyncSession, found: list[tuple[Held, Person]]) -> list[H
 
 
 @router.get("/committees", response_model=list[Named])
-async def list_committees(db: AsyncSession = Depends(get_db)):
+@kept(list[Named])
+async def list_committees(db: AsyncSession):
     """The committees that someone is on now, for the filter of the members' list."""
     now = select(Role.committee_id).where(Role.end_date == date.max, Role.committee_id.is_not(None))
     return [Named(id=c.id, name=c.name)
@@ -91,7 +93,8 @@ async def get_ministry(ministry_id: PathId, db: AsyncSession = Depends(get_db)):
 
 
 @router.get("/government/without-a-page", response_model=list[MinisterOutside])
-async def ministers_without_a_page(db: AsyncSession = Depends(get_db)):
+@kept(list[MinisterOutside])
+async def ministers_without_a_page(db: AsyncSession):
     """Who is in the government now and isn't in the list of members."""
     by_person: dict[int, list[Role]] = defaultdict(list)
     for role in await db.scalars(select(Role).join(Person).where(Role.end_date == date.max, ~MEMBERS)):

@@ -1,9 +1,7 @@
-import hashlib
-import json
 from collections import defaultdict
 from datetime import timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, not_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -14,6 +12,7 @@ from ..configuration import settings
 from ..covered import COVERED
 from ..db import get_db
 from ..excerpt import official_excerpt
+from ..kept import kept
 from ..models import Decision, DecisionDomain, DecisionSource, DecisionSubject, Effect, Ruling, Scope, Validity, domains_of
 from ..knesset import as_utc
 from ..schemas import CoverageOut, DecisionDetail, DecisionListItem, PathId
@@ -34,24 +33,14 @@ async def list_domains() -> list[dict]:
     return domains_payload()
 
 
-def _json(request: Request, value: object) -> Response:
-    """The value, or a 304 if the browser already has it. These lists are large and rarely change."""
-    body = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()
-    # Weak, since the body can also be sent compressed.
-    tag = f'W/"{hashlib.sha256(body).hexdigest()[:24]}"'
-    headers = {"ETag": tag, "Cache-Control": "no-cache"}
-    if tag in [known.strip() for known in request.headers.get("if-none-match", "").split(",")]:
-        return Response(status_code=304, headers=headers)
-    return Response(body, media_type="application/json", headers=headers)
-
-
 def _filled(fields: dict) -> dict:
     """Without what is null, false or an empty list. The browser puts those back."""
     return {name: value for name, value in fields.items() if value not in (None, False, [])}
 
 
 @router.get("/laws", responses={200: {"model": list[DecisionListItem]}})
-async def list_laws(request: Request, db: AsyncSession = Depends(get_db)):
+@kept()
+async def list_laws(db: AsyncSession):
     """Every decision with its tags, without its texts. Empty fields are left out.
 
     Unpaged on purpose: the browser computes the personal verdict and filters
@@ -85,7 +74,7 @@ async def list_laws(request: Request, db: AsyncSession = Depends(get_db)):
     ]
     # Together again, the newest first and those without a date last.
     laws.sort(key=lambda law: (law[0] is not None, as_utc(law[0]) or law[1], law[1]), reverse=True)
-    return _json(request, [_filled(fields) for *_, fields in laws])
+    return [_filled(fields) for *_, fields in laws]
 
 
 @router.get("/coverage", response_model=CoverageOut)
@@ -104,7 +93,8 @@ async def coverage(db: AsyncSession = Depends(get_db)):
 
 
 @router.get("/laws/summaries", responses={200: {"model": dict[int, dict[str, str]]}})
-async def list_summaries(request: Request, db: AsyncSession = Depends(get_db)):
+@kept()
+async def list_summaries(db: AsyncSession):
     """The short text of every law that has one, by law id: ours as "plain",
     or the start of the Knesset's as "official".
 
@@ -129,7 +119,7 @@ async def list_summaries(request: Request, db: AsyncSession = Depends(get_db)):
             text["official"] = excerpt
         if text:
             texts[id_] = text
-    return _json(request, texts)
+    return texts
 
 
 @router.get("/laws/example", response_model=DecisionDetail | None)
