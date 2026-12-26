@@ -7,7 +7,7 @@ import { TrendListPage } from './TrendListPage'
 import { TrendsPage } from './TrendsPage'
 
 const bar = (key: string, laws: number[] | null, more: Partial<Bar> = {}): Bar => ({
-  key, label: `חודש ${key}`, list_title: `החוקים של ${key}`, laws, count: laws?.length ?? 0, source_url: null, highlight: false, remark: null, month: null, ...more,
+  key, label: `חודש ${key}`, list_title: `החוקים של ${key}`, list_about: null, laws, count: laws?.length ?? 0, source_url: null, highlight: false, remark: null, month: null, ...more,
 })
 const month = (key: string, laws: number[], more: Partial<NonNullable<Bar['month']>> = {}, highlight = false) =>
   bar(key, laws, { highlight, month: { term: 25, partial: false, recess: null, ...more } })
@@ -60,6 +60,13 @@ it('says first below a chart that AI made its groups, with a link to how', () =>
   expect(said).toBeGreaterThan(0)
   expect(said).toBeLessThan(page.indexOf('לא נספרו '))
   expect(page.match(/href="\/method"/g)).toHaveLength(1)
+})
+
+it('explains a list at its top when its title is not enough', () => {
+  const lists = [bar('no-vote', [6, 7], { list_about: 'הסבר על הרשימה.' })]
+  const page = show('/trends/pace/no-vote', { ...data, charts: [{ ...pace, lists }] })
+  expect(page.indexOf('הסבר על הרשימה.')).toBeGreaterThan(page.indexOf('<h1'))
+  expect(page.indexOf('הסבר על הרשימה.')).toBeLessThan(page.indexOf('href="/laws/6"'))
 })
 
 it('gives every number in the chart and in its table', () => {

@@ -161,6 +161,27 @@ async def test_the_ai_note_stays_until_every_entry_is_confirmed(client, data, mo
         assert said in by_ai if said else by_ai is None
 
 
+async def test_a_confirmed_law_leaves_the_list_of_differing_readings(client, data, monkeypatch):
+    person = {"confirmed_by": "site owner", "confirmed_on": date(2026, 12, 26)}
+    url = "https://fs.knesset.gov.il/x.pdf"
+
+    async def differing(*entries):
+        monkeypatch.setattr("app.trends.KNOWN_VALIDITY", [*entries, *READ[2:]])
+        chart = (await charts(client))["temporary"]
+        # The sentence below the chart goes with the list.
+        assert any("הקריאות נבדלו" in text(note) for note in chart["notes"]) == any(m["key"] == "disputed" for m in chart["lists"])
+        return next((m for m in chart["lists"] if m["key"] == "disputed"), None)
+
+    summary, law = replace(READ[1], disputed=True), replace(READ[0], disputed=True, law_url=url)
+    both = await differing(law, summary)
+    assert both["count"] == 2 and "לפי כללים קבועים, ובחוק אחד לפי הנוסח שפורסם." in both["list_about"]
+    # The published law was confirmed: the sentence no longer mentions it.
+    left = await differing(replace(law, **person), summary)
+    assert left["count"] == 1 and "נקבעה לפי כללים קבועים. אדם" in left["list_about"]
+    assert "נקבעה לפי הנוסח שפורסם. אדם" in (await differing(law, replace(summary, **person)))["list_about"]
+    assert await differing(replace(law, **person), replace(summary, **person)) is None
+
+
 async def test_no_temporary_chart_before_the_list_is_imported(client, data, db):
     for row in await db.scalars(select(Validity)):
         await db.delete(row)

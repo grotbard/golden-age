@@ -284,6 +284,18 @@ def rush(data: Data) -> Chart | None:
 
 # --- 4. Laws for a limited time ----------------------------------------------
 
+def _settled(differ: list[Law]) -> str:
+    """How the answer was chosen for the laws on which the two readings differed."""
+    by_law = sum(law.entry.law_url is not None for law in differ)
+    how = "לפי כללים קבועים"
+    if by_law == len(differ):
+        how = "לפי הנוסח שפורסם"
+    elif by_law:
+        how += f", וב{'חוק אחד' if by_law == 1 else f'־{by_law} חוקים'} לפי הנוסח שפורסם"
+    return ("שתי קריאות נפרדות של בינה מלאכותית הגיעו לתשובות שונות. "
+            f"התשובה שמוצגת נקבעה {how}. אדם עוד לא אישר אותה.")
+
+
 def temporary(data: Data) -> Chart | None:
     """Each law as it was passed: what happened to it later doesn't move it."""
     laws = data.of(TERM)
@@ -312,8 +324,10 @@ def temporary(data: Data) -> Chart | None:
                        list_title="חוקים שלא נקראו, כי לא מצאנו בהם מילים שקשורות לזמן")
     untold = Measure(key="no-summary", label="בלי תקציר", laws=_ids(law for law in unread if not law.summarised),
                      list_title="חוקים בלי תקציר רשמי, שרק בשמם חיפשנו הגבלת זמן")
-    disputed = Measure(key="disputed", label="הקריאות נבדלו", list_title="חוקים ששתי הקריאות שלהם נבדלו",
-                       laws=_ids(law for law in laws if law.entry and law.entry.disputed and not law.entry.confirmed_by))
+    # A law leaves this list when a person confirms it.
+    differ = [law for law in laws if law.entry and law.entry.disputed and not law.entry.confirmed_by]
+    disputed = Measure(key="disputed", label="הקריאות נבדלו", list_title="חוקים ששתי הקריאות שלהם לא הסכימו",
+                       list_about=_settled(differ), laws=_ids(differ))
 
     notes: list[Sentence] = [["חוק שהאריך הסדר קודם נספר כחוק נוסף."]]
     found: Sentence = ["„לא מצאנו” כולל ", _link(read), " שנקראו"]
