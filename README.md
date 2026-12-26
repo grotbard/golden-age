@@ -150,6 +150,7 @@ waits to be read again. The report says what waits for a person:
 cd backend
 .venv/bin/python -m scripts.sync --db golden_age   # run now, about 4 minutes
 .venv/bin/python -m scripts.sync --report          # print the last report again
+.venv/bin/python -m scripts.sync --db golden_age --subjects   # only what each law is about, for its coloured tags
 .venv/bin/python -m scripts.sync --db golden_age --roles   # only the roles people held, the earlier ones too; not a daily check
 ```
 
@@ -168,6 +169,12 @@ The first import reads all of them in a row, and goes on from where it stopped i
 .venv/bin/python -m scripts.sync --db golden_age --older
 ```
 
+Each law has up to three topics, shown as coloured tags. They come from the Knesset's own subjects of
+the law that it sets or amends directly. `app/subjects.py` stores those as they are, once a week or
+with `scripts.sync --subjects`, and `app/domains.py` groups them into our eight, so a change in the
+grouping needs no new read. Tags that a person gave come first. All names and colours are in
+`frontend/src/lib/labels.ts`.
+
 The Knesset also keeps a list of laws that says what became of each: in force, repealed, expired
 or "נושן". `app/official_status.py` reads it once a week, or alone with `scripts.sync --statuses`.
 Only a law that is the law itself has a status there, not an amendment. The page of an older law
@@ -175,7 +182,7 @@ shows it as the Knesset's word, with the day we read it. For the 25th Knesset on
 The report lists where it differs from our own repeals, rulings and end dates, which it never changes.
 
 The list of all 7,756 laws is loaded whole, so that no request says which laws someone looks at.
-It is 166 KB gzipped (26 December 2026), and a test keeps it under 500 KB.
+It is 187 KB gzipped (26 December 2026), and a test keeps it under 500 KB.
 
 ## Adding laws and subject tags through the API
 

@@ -77,7 +77,7 @@ class Feed:
             ] if name == "KNS_PlenumVoteResult" else [],
             "KNS_KnessetDates": [{"Id": t, "KnessetNum": t, "Plenum": 1, "PlenumStart": f"{1997 + t}-11-15T00:00:00+02:00",
                                   "PlenumFinish": f"{1997 + t}-12-15T00:00:00+02:00"} for t in (25, 26)],
-            "KNS_BillUnion": [], "KNS_IsraelLaw": [], "KNS_LawBinding": [],
+            "KNS_BillUnion": [], "KNS_IsraelLaw": [], "KNS_IsraelLawClassificiation": [], "KNS_LawBinding": [],
         }[name]
 
     def answer(self, request):
@@ -232,7 +232,9 @@ async def test_nothing_personal_is_ever_deleted(feed, db):
     ("KNS_Bill", "laws"), ("KNS_PersonToPosition", "votes"), ("KNS_PlenumVoteResult", "votes"),
     ("KNS_KnessetDates", "sessions"), ("KNS_BillUnion", "counts"), ("KNS_Committee", "roles"),
 ])
-async def test_a_step_that_cant_be_read_leaves_what_was_there(feed, db, client, name, step):
+async def test_a_step_that_cant_be_read_leaves_what_was_there(feed, db, client, monkeypatch, name, step):
+    # Only the new vote is read. Which old ones have their turn depends on the day.
+    monkeypatch.setattr("app.votes.must_read", lambda _, stored, __: stored is None)
     feed.down[name] = 500
     # The roles are read from the same list as the members.
     extra = ["roles"] if name == "KNS_PersonToPosition" else []

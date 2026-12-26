@@ -9,7 +9,7 @@ const REPEAL: Law['repeal'] = { effective_on: '2026-01-01', basis: 'ai', source_
 /** Analysed and touching a topic, unless told otherwise. `to`: the next law in the chain. */
 const law = (id: number, to: number | null = null, validity: Partial<Validity> | null = {}, more: Partial<Law> = {}): Law => ({
   id, title: `חוק ${id}`, term: 25, committee: null, published_at: null, analyzed_at: '2026-01-01',
-  tags: [{ axis: 'economy', direction: 1 }], repeal: null, repeals: [],
+  tags: [{ axis: 'economy', direction: 1 }], repeal: null, repeals: [], domains: [],
   validity: validity && {
     scope: 'whole', valid_until: '2027-12-31', at_latest: false, source: 'summary', law_url: null, summary_changed: false, basis: 'ai',
     extended_by: null, extended_until: null, followed_by: null, outcome: null, followed_until: null, followed_at_latest: false,

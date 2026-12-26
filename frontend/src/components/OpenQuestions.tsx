@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { isOlder, OLDER_NOT_CHECKED } from '../lib/covered'
 import { formatDate } from '../lib/format'
 import type { Law, LawDetail, OfficialStatus } from '../lib/types'
+import { OfficialLabel } from './Tags'
 
 /** In place of "we didn't check": only what the Knesset's list says, never as our own finding. */
 const STATUS: Record<OfficialStatus['status'], (endedOn: string | null) => string> = {
@@ -12,7 +13,7 @@ const STATUS: Record<OfficialStatus['status'], (endedOn: string | null) => strin
   outdated: () => 'במאגר הכנסת החוק הזה מסומן „נושן”.',
 }
 const official = ({ status, ended_on, read_on }: OfficialStatus) => (
-  <>{STATUS[status](ended_on)} <span className="block text-sm text-ink-soft">המקור: המאגר הפתוח של הכנסת, נקרא ב־{formatDate(read_on)}.</span></>
+  <><OfficialLabel status={status} /> {STATUS[status](ended_on)} <span className="block text-sm text-ink-soft">המקור: המאגר הפתוח של הכנסת, נקרא ב־{formatDate(read_on)}.</span></>
 )
 
 /** What isn't known yet about a law, one sentence each. Only facts: nothing here says that it was repealed. */

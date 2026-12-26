@@ -1,5 +1,6 @@
 import hashlib
 import json
+from collections import defaultdict
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -13,13 +14,16 @@ from ..configuration import settings
 from ..covered import COVERED
 from ..db import get_db
 from ..excerpt import official_excerpt
-from ..models import Decision, DecisionSource, Effect, Ruling, Scope, Validity
+from ..models import Decision, DecisionDomain, DecisionSource, DecisionSubject, Effect, Ruling, Scope, Validity, domains_of
 from ..knesset import as_utc
 from ..official_status import Status, official_status, statuses_read_at
 from ..schemas import CoverageOut, DecisionDetail, DecisionListItem, OfficialStatusOut, PathId
 from ..votes import israeli_day
 
 router = APIRouter(prefix="/api", tags=["laws"])
+
+# What a law is about.
+ABOUT = selectinload(Decision.domain_rows), selectinload(Decision.subject_rows)
 
 @router.get("/axes")
 async def list_axes() -> list[dict]:
@@ -57,17 +61,27 @@ async def list_laws(request: Request, db: AsyncSession = Depends(get_db)):
     """
     order = Decision.published_at.desc().nulls_last(), Decision.id.desc()
     full = or_(COVERED, Decision.maybe_repealed_by_id.is_not(None), Decision.rulings.any())
-    covered = await db.scalars(select(Decision).where(full).options(selectinload(Decision.repeals)).order_by(*order))
+    covered = await db.scalars(select(Decision).where(full).options(selectinload(Decision.repeals), *ABOUT).order_by(*order))
     # Nothing else is known of the others, and there are thousands of them.
     older = await db.execute(
         select(Decision.id, Decision.title, Decision.term, Decision.committee, Decision.published_at, Decision.missing_since)
         .where(not_(full)).order_by(*order))
+    given, subjects = defaultdict(list), defaultdict(list)
+    for law, domain, basis in await db.execute(select(DecisionDomain.decision_id, DecisionDomain.domain, DecisionDomain.basis)):
+        given[law].append((domain, basis))
+    for law, subject in await db.execute(select(DecisionSubject.decision_id, DecisionSubject.subject)):
+        subjects[law].append(subject)
+
+    def about(id_: int) -> dict:
+        domains, by = domains_of(given[id_], subjects[id_])
+        return {"domains": domains, "domains_by": by}
+
     laws = [(law.published_at, law.id, DecisionListItem.model_validate(law).model_dump(mode="json")) for law in covered]
     laws += [
         (law.published_at, law.id, {
             "id": law.id, "title": law.title, "term": law.term, "committee": law.committee,
             "published_at": law.published_at and f"{as_utc(law.published_at).astimezone(timezone.utc):%Y-%m-%dT%H:%M:%SZ}",
-            "missing": law.missing_since is not None,
+            "missing": law.missing_since is not None, **about(law.id),
         })
         for law in older
     ]
@@ -136,13 +150,13 @@ async def get_example(db: AsyncSession = Depends(get_db)):
             Decision.maybe_repealed_by_id.is_(None),
             ~Decision.validity.has(Validity.scope != Scope.none),
         )
-        .options(selectinload(Decision.repeals), selectinload(Decision.domain_rows))
+        .options(selectinload(Decision.repeals), *ABOUT)
     )
 
 
 @router.get("/laws/{decision_id}", response_model=DecisionDetail)
 async def get_law(decision_id: PathId, db: AsyncSession = Depends(get_db)):
-    decision = await db.get(Decision, decision_id, options=[selectinload(Decision.repeals), selectinload(Decision.domain_rows)])
+    decision = await db.get(Decision, decision_id, options=[selectinload(Decision.repeals), *ABOUT])
     if decision is None:
         raise HTTPException(404, "החוק לא נמצא")
     detail = DecisionDetail.model_validate(decision)

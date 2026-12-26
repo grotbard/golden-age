@@ -19,7 +19,7 @@ const ENDED: Validity = {
 const REPEAL: Law['repeal'] = { effective_on: '2026-12-16', basis: 'ai', source_url: 'https://x', repealing: { id: 9, title: 'חוק מבטל', published_at: null } }
 const law = (more: Partial<Law> = {}): Law => ({
   id: 7, title: 'חוק לדוגמה', term: 25, committee: null, published_at: null, analyzed_at: '2025-01-01',
-  tags: [{ axis: 'economy', direction: 1 }], repeal: null, repeals: [], validity: ENDED, rulings: [RULING], ...more,
+  tags: [{ axis: 'economy', direction: 1 }], repeal: null, repeals: [], domains: [], validity: ENDED, rulings: [RULING], ...more,
 })
 const VIEWS = { economy: { position: 2, importance: 1 } }
 const text = (html: string) => html.replace(/<[^>]+>/g, '')

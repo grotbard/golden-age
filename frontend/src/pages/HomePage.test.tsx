@@ -4,7 +4,7 @@ import { render } from '../test/render'
 import { HomePage } from './HomePage'
 
 const law = (analyzed_at: string | null): Law => ({
-  id: 1, title: 'חוק לדוגמה', term: 25, repeal: null, repeals: [], validity: null, committee: null, published_at: null, analyzed_at, tags: [{ axis: 'economy', direction: 1 }],
+  id: 1, title: 'חוק לדוגמה', term: 25, repeal: null, repeals: [], domains: [], validity: null, committee: null, published_at: null, analyzed_at, tags: [{ axis: 'economy', direction: 1 }],
 })
 
 /** `laws` is undefined while loading. */

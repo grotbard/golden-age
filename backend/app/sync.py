@@ -28,6 +28,7 @@ from .official_status import compare, read_statuses, statuses_read_at, write_sta
 from .open_questions import missing_laws, what_to_check
 from .repeals import InvalidRepeal
 from .roles import RolesRead, read_older_roles, read_roles, write_roles
+from .subjects import read_subjects, subjects_read_at, write_subjects
 from .rulings import apply_rulings
 from .sessions import read_sessions, write_sessions
 from .validity import DISPUTED, InvalidValidity, ValidityResult
@@ -41,7 +42,7 @@ LOCK = 4_702_518  # any number, but always the same one
 
 DUE_AFTER = timedelta(hours=20)
 # A little under a week, so a run that starts earlier than the last one doesn't skip a day.
-OLDER_ROLES_AFTER = STATUSES_AFTER = timedelta(days=6, hours=12)
+OLDER_ROLES_AFTER = SUBJECTS_AFTER = STATUSES_AFTER = timedelta(days=6, hours=12)
 CHECK_EVERY_SECONDS = 3600
 # A step usually takes a few minutes.
 STEP_LIMIT_SECONDS = 45 * 60
@@ -92,6 +93,8 @@ class _Run:
         self.roles: RolesRead | None = None
         # The roles from before the covered Knessets: the counts and what was left out, or what went wrong.
         self.older_roles: dict = {}
+        # The Knesset's subjects of laws: what changed, or what went wrong.
+        self.subjects: dict = {}
         # What the Knesset's list of laws says became of them, or what went wrong.
         self.statuses: dict = {}
 
@@ -162,6 +165,19 @@ class _Run:
             log.warning("Sync: the older roles failed: %s", _said(exc))
             self.older_roles = {"failed": _said(exc), "last": last and israeli_day(last).isoformat()}
 
+    async def read_subjects(self) -> None:
+        """Once a week. A failure doesn't fail the run, the tags stay, and the next run tries again."""
+        async with self.handler.session() as db:
+            last = await subjects_read_at(db)
+        if last and datetime.now(timezone.utc) - last < SUBJECTS_AFTER:
+            return
+        try:
+            async with asyncio.timeout(STEP_LIMIT_SECONDS):
+                self.subjects = await save_subjects(self.handler, self.client)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Sync: the subjects of laws failed: %s", _said(exc))
+            self.subjects = {"failed": _said(exc), "last": last and israeli_day(last).isoformat()}
+
     async def read_statuses(self) -> None:
         """Once a week, like the older laws, whose pages show them. A failure doesn't fail the run,
         the last ones stay with their day, and the next run tries again."""
@@ -229,6 +245,7 @@ class _Run:
             "odd_titles": self.roles.odd_titles if self.roles else [],
             "role_corrections": self.roles.corrections if self.roles else [],
             "older_roles": self.older_roles,
+            "subjects": self.subjects,
             "statuses": self.statuses,
             "older": self.older.report(), "older_not_read": {"late": [], "failing": [], "never": []},
             "failing": [], "waiting": [], "still_missing": [], "added_by_hand": [], "no_final_vote": [],
@@ -348,6 +365,11 @@ async def run_sync(client: httpx.AsyncClient | None = None) -> SyncRun | None:
                     log.exception("Sync: the older roles could not be read")
                     run.warnings.append(f"the older roles: {_said(exc)}")
             if "laws" not in run.failed:
+                try:
+                    await run.read_subjects()
+                except Exception as exc:  # noqa: BLE001
+                    log.exception("Sync: the subjects of laws could not be read")
+                    run.warnings.append(f"the subjects of laws: {_said(exc)}")
                 try:
                     await run.read_statuses()
                 except Exception as exc:  # noqa: BLE001
@@ -472,6 +494,25 @@ async def _save_roles(handler: DatabaseHandler, read: RolesRead) -> tuple[RolesR
         counts = await write_roles(db, read)
         await db.commit()
     return read, counts
+
+
+async def run_subjects(client: httpx.AsyncClient | None = None) -> dict | None:
+    """Only the Knesset's subjects of laws. Not a daily check, like `run_roles`. None if a sync is
+    running now."""
+    handler = get_db_handler()
+    async with only_one(handler) as alone:
+        if not alone:
+            return None
+        async with client or feed_client() as feed, asyncio.timeout(STEP_LIMIT_SECONDS):
+            return await save_subjects(handler, feed)
+
+
+async def save_subjects(handler: DatabaseHandler, client: httpx.AsyncClient) -> dict:
+    read = await read_subjects(client)
+    async with handler.session() as db:
+        done = await write_subjects(db, read)
+        await db.commit()
+    return done
 
 
 async def run_statuses(client: httpx.AsyncClient | None = None) -> dict | None:

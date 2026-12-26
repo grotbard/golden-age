@@ -5,7 +5,7 @@ import { Checked } from './Checked'
 import { OpenQuestionsBanner, OpenQuestionsLabel } from './OpenQuestions'
 
 const law: Law = {
-  id: 1, title: 'חוק א', term: 25, committee: null, published_at: null, analyzed_at: null, tags: [], repeal: null, repeals: [], validity: null,
+  id: 1, title: 'חוק א', term: 25, committee: null, published_at: null, analyzed_at: null, tags: [], repeal: null, repeals: [], domains: [], validity: null,
 }
 const later = { id: 9, title: '//evil.example (ביטול)', published_at: null }
 const both = (more: Partial<Law>) => [OpenQuestionsLabel, OpenQuestionsBanner].map((Part) => render(<Part law={{ ...law, ...more }} />, '/', null, []))

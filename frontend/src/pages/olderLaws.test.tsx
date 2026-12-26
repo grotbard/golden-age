@@ -11,7 +11,7 @@ import { MethodPage } from './MethodPage'
 
 const law = (id: number, term: number, more: Partial<Law> = {}): Law => ({
   id, title: `חוק מספר ${id}`, term, committee: null, published_at: `${1997 + term}-01-01T00:00:00Z`, analyzed_at: null, tags: [],
-  repeal: null, repeals: [], validity: null, ...more,
+  repeal: null, repeals: [], domains: [], validity: null, ...more,
 })
 const text = (html: string) => html.replace(/<[^>]+>/g, '')
 const laws = [law(1, 26), law(2, 25), law(3, 20), law(4, 1)]
