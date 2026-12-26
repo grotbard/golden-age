@@ -219,6 +219,8 @@ interface MaybePage {
 interface RolePeriod extends Period {
   /** The role may have started before `start`, which is only the first day we have. */
   maybe_earlier: boolean
+  /** `end` is only the latest day on which it can have ended. */
+  at_the_latest: boolean
 }
 /** One role for one unbroken time, in the feed's words. */
 export interface Role extends RolePeriod {
@@ -249,7 +251,7 @@ export interface Ministry extends Named {
   /** The ministry that has its field today, for one without a minister. */
   field_moved_to: Named | null
   /** Over a week in which nobody was its minister, by the feed. */
-  gaps: { start: string; end: string }[]
+  gaps: { start: string; end: string; at_the_latest: boolean }[]
   holders: Holder[]
   checked_on: string | null
 }

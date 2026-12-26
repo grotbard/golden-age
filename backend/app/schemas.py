@@ -267,6 +267,8 @@ class MainRole(BaseModel):
 class RolePeriod(Period):
     # The role may have started before `start`, which is only the first day we have.
     maybe_earlier: bool
+    # `end` is only the latest day on which it can have ended.
+    at_the_latest: bool
 
 
 class RoleOut(RolePeriod):
@@ -308,6 +310,8 @@ class CommitteeOut(BaseModel):
 class Gap(BaseModel):
     start: date
     end: date
+    # The gap may have started earlier: the feed's own end of the role before it is too late.
+    at_the_latest: bool
 
 
 class MinistryOut(BaseModel):

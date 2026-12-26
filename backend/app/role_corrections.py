@@ -12,9 +12,9 @@ from .covered import FIRST_COVERED_DAY
 
 
 @dataclass(frozen=True)
-class ClosedMinistry:
-    """A role that the feed goes on listing after its ministry was closed. It ends on that day,
-    and a row that starts later isn't stored."""
+class Correction:
+    """A role that the feed lists for too long. It ends on `ends_on`, and a row that starts later
+    isn't stored."""
 
     # The row as it was when we looked.
     person_id: int
@@ -22,10 +22,12 @@ class ClosedMinistry:
     start: date
     end: date
 
-    closed_on: date
+    ends_on: date
     why: str
     basis: str
     source_url: str
+    # We don't know the day itself, only that it wasn't later. The site says so.
+    at_the_latest: bool = False
 
     @property
     def older(self) -> bool:
@@ -43,13 +45,38 @@ _WATER = (
     "whose text we have no record of reading.", _YNET)
 _IN_THE_24TH, _IN_THE_25TH = (date(2021, 6, 13), date(2022, 11, 15)), (date(2022, 11, 15), date(2022, 12, 29))
 
+
+
+def _acting(person_id: int, title: str, end: date, ends_on: date) -> Correction:
+    """Those who stood in for the ministers who left in July 2025."""
+    return Correction(
+        person_id, title, date(2025, 7, 29), end, ends_on,
+        "government decision 3290 of 29 July 2025 limits it to three months from the day the previous minister left",
+        "Not confirmed: AI didn't find the text of the decision. In a tool's reading of the article, the acting terms had expired.",
+        "https://www.haaretz.co.il/news/politi/2025-10-23/ty-article/.premium/0000019a-1177-d77b-a3ff-37f794900000", True)
+
+
+_NOVEMBER, _DECEMBER = date(2025, 11, 24), date(2025, 12, 24)
+_KATZ, _LEVIN = 556, 12951
+
 # By the feed's id of the row.
 CORRECTIONS = {
-    24216: ClosedMinistry(23594, "השר לנושאים אסטרטגיים", *_IN_THE_24TH, *_STRATEGIC),
-    30321: ClosedMinistry(23594, "השר לנושאים אסטרטגיים", *_IN_THE_25TH, *_STRATEGIC),
-    24217: ClosedMinistry(23631, "שרת משאבי המים", *_IN_THE_24TH, *_WATER),
-    30343: ClosedMinistry(23631, "שרת משאבי המים", *_IN_THE_25TH, *_WATER),
+    24216: Correction(23594, "השר לנושאים אסטרטגיים", *_IN_THE_24TH, *_STRATEGIC),
+    30321: Correction(23594, "השר לנושאים אסטרטגיים", *_IN_THE_25TH, *_STRATEGIC),
+    24217: Correction(23631, "שרת משאבי המים", *_IN_THE_24TH, *_WATER),
+    30343: Correction(23631, "שרת משאבי המים", *_IN_THE_25TH, *_WATER),
+    32366: _acting(_KATZ, "ממלא מקום שר הבריאות", _NOVEMBER, date(2025, 10, 20)),
+    32367: _acting(_KATZ, "ממלא מקום שר הרווחה והביטחון החברתי", _NOVEMBER, date(2025, 10, 20)),
+    32368: _acting(_LEVIN, "ממלא מקום שר הפנים", _DECEMBER, date(2025, 10, 22)),
+    32369: _acting(_LEVIN, "ממלא מקום שר העבודה", _NOVEMBER, date(2025, 10, 20)),
+    32370: _acting(_LEVIN, "ממלא מקום השר לשירותי דת", _NOVEMBER, date(2025, 10, 20)),
 }
+
+
+def ends_at_the_latest(id_: int, end: date) -> bool:
+    """Whether this stored end is only the latest possible one."""
+    known = CORRECTIONS.get(id_)
+    return known is not None and known.at_the_latest and end == known.ends_on
 
 
 def correct(id_: int, person_id: int, title: str, start: date, end: date) -> tuple[date | None, str] | None:
@@ -61,8 +88,10 @@ def correct(id_: int, person_id: int, title: str, start: date, end: date) -> tup
     if (person_id, title) != (known.person_id, known.title):
         # No longer the role that we know to be wrong.
         return end, f"LOOK AGAIN: the row is now of person {person_id}, „{title}”, so it is shown as in the feed"
-    ends = min(end, known.closed_on) if start <= known.closed_on else None
+    ends = min(end, known.ends_on) if start <= known.ends_on else None
     done = f"ends on {ends}" if ends else "not shown"
+    if ends and ends_at_the_latest(id_, ends):
+        done += " at the latest"
     said = f"„{title}”, {start} to {end} in the feed: {done}, since {known.why}. {known.basis} {known.source_url}"
     if (start, end) != (known.start, known.end):
         said = f"LOOK AGAIN, the feed had {known.start} to {known.end}: {said}"

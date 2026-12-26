@@ -78,7 +78,7 @@ function Page<T extends Committee | Ministry>({ query: { data, error, refetch },
         <Holders holders={data.holders} />
         {'gaps' in data && data.gaps.length > 0 && (
           <ul className="mt-6">
-            {data.gaps.map((g) => <li key={g.start}>בין {formatDate(g.start)} ל־{formatDate(g.end)} לא רשום במאגר שר במשרד.</li>)}
+            {data.gaps.map((g) => <li key={g.start}>בין {formatDate(g.start)} ל־{formatDate(g.end)} {g.at_the_latest ? 'לא ידוע לנו על שר או ממלא מקום במשרד.' : 'לא רשום במאגר שר במשרד.'}</li>)}
           </ul>
         )}
         <p className="mt-6 text-sm text-ink-soft">{note}</p>
