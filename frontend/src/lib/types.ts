@@ -80,3 +80,67 @@ export interface LawDetail extends Law {
   analysis_model: string | null
   analysis_partial: boolean
 }
+
+/** Israeli calendar days, YYYY-MM-DD. `end` is null while the period runs. */
+export interface Period {
+  start: string
+  end: string | null
+}
+export interface FactionPeriod extends Period {
+  id: number
+  /** The Knesset. Each one gives its factions new ids. */
+  term: number
+  name: string
+}
+
+export type VoteResult = 'for' | 'against' | 'abstained' | 'present'
+/** Counted from the list sent with them. */
+export type VoteTotals = Record<VoteResult | 'recorded', number>
+
+export interface MemberVote {
+  id: number
+  name: string
+  /** null: a member that day, but not recorded in this vote. */
+  result: VoteResult | null
+  /** The faction they left for this one on the day of the vote. */
+  left_faction: string | null
+}
+export interface FactionVotes {
+  id: number | null
+  name: string | null
+  members: MemberVote[]
+}
+export interface FinalVote {
+  date: string
+  method: 'electronic' | 'roll_call' | 'show_of_hands'
+  /** null when the vote was not recorded by name. */
+  totals: VoteTotals | null
+  factions: FactionVotes[]
+  replaced: { id: number; name: string }[]
+}
+export interface LawVote {
+  /** null when the feed was never searched for this law's vote. */
+  checked_at: string | null
+  vote: FinalVote | null
+}
+
+export interface LegislatorItem {
+  id: number
+  first_name: string
+  last_name: string
+  factions: FactionPeriod[]
+}
+export interface LawVoteItem {
+  law_id: number
+  title: string
+  date: string
+  result: VoteResult | null
+}
+export interface Legislator extends LegislatorItem {
+  service: Period[]
+  totals: VoteTotals
+  /** Every final vote recorded by name while they served, newest first. */
+  votes: LawVoteItem[]
+  /** Votes on the day their service began or ended, without a record of them. */
+  replaced: LawVoteItem[]
+}

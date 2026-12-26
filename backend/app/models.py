@@ -71,6 +71,8 @@ class Decision(Base):
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
     source_url: Mapped[str] = mapped_column(Text)
     documents: Mapped[list] = mapped_column(Json, default=list)
+    # When the feed was last searched for this law's final vote; null means never.
+    vote_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     # Filled by scripts/tag.py; null means "not analysed yet".
     plain_summary: Mapped[str | None] = mapped_column(Text)
@@ -82,6 +84,9 @@ class Decision(Base):
 
     tags: Mapped[list[DecisionTag]] = relationship(
         back_populates="decision", cascade="all, delete-orphan", lazy="selectin"
+    )
+    final_vote: Mapped[FinalVote | None] = relationship(
+        back_populates="decision", cascade="all, delete-orphan", passive_deletes=True
     )
     # The later law that repealed this one.
     repeal: Mapped[Repeal | None] = relationship(
@@ -193,3 +198,108 @@ class RepealReview(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     outcome: Mapped[str | None] = mapped_column(Text)
+
+
+class Legislator(Base):
+    """A member of the Knesset, now or in the past."""
+
+    __tablename__ = "legislators"
+
+    # The feed's person id.
+    id: Mapped[int] = mapped_column(BigIntPK, primary_key=True, autoincrement=False)
+    first_name: Mapped[str] = mapped_column(String(128))
+    last_name: Mapped[str] = mapped_column(String(128))
+
+    # Both in order of time.
+    service: Mapped[list[ServicePeriod]] = relationship(
+        cascade="all, delete-orphan", order_by="ServicePeriod.start_date", lazy="selectin"
+    )
+    factions: Mapped[list[FactionMembership]] = relationship(
+        cascade="all, delete-orphan",
+        order_by="FactionMembership.start_date, FactionMembership.end_date",
+        lazy="selectin",
+    )
+
+
+class ServicePeriod(Base):
+    """When someone was a member of the Knesset: Israeli days, both ends included."""
+
+    __tablename__ = "service_periods"
+
+    id: Mapped[int] = mapped_column(BigIntPK, primary_key=True)
+    legislator_id: Mapped[int] = mapped_column(
+        ForeignKey("legislators.id", ondelete="CASCADE"), index=True
+    )
+    start_date: Mapped[date] = mapped_column(Date)
+    end_date: Mapped[date] = mapped_column(Date)
+
+
+class FactionMembership(Base):
+    """Which faction a member belonged to: Israeli days, both ends included."""
+
+    __tablename__ = "faction_memberships"
+
+    id: Mapped[int] = mapped_column(BigIntPK, primary_key=True)
+    legislator_id: Mapped[int] = mapped_column(
+        ForeignKey("legislators.id", ondelete="CASCADE"), index=True
+    )
+    # The Knesset. Each one gives its factions new ids.
+    term: Mapped[int] = mapped_column(Integer)
+    # The feed's id. It survives a change of name.
+    faction_id: Mapped[int] = mapped_column(Integer)
+    faction_name: Mapped[str] = mapped_column(String(255))
+    start_date: Mapped[date] = mapped_column(Date)
+    end_date: Mapped[date] = mapped_column(Date)
+
+
+class VoteMethod(str, enum.Enum):
+    electronic = "electronic"
+    roll_call = "roll_call"
+    show_of_hands = "show_of_hands"  # never recorded by name
+
+
+class VoteResult(str, enum.Enum):
+    in_favour = "for"
+    against = "against"
+    abstained = "abstained"
+    present = "present"
+
+
+def _values(kind: type[enum.Enum]) -> list[str]:
+    return [member.value for member in kind]
+
+
+class FinalVote(Base):
+    """The vote that passed a law. Totals are counted from `records`, never stored."""
+
+    __tablename__ = "final_votes"
+
+    id: Mapped[int] = mapped_column(BigIntPK, primary_key=True)
+    decision_id: Mapped[int] = mapped_column(
+        ForeignKey("decisions.id", ondelete="CASCADE"), unique=True
+    )
+    # The feed's vote id.
+    external_id: Mapped[int] = mapped_column(BigInteger, unique=True)
+    voted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    method: Mapped[VoteMethod] = mapped_column(
+        Enum(VoteMethod, native_enum=False, length=16, values_callable=_values)
+    )
+
+    decision: Mapped[Decision] = relationship(back_populates="final_vote")
+    records: Mapped[list[VoteRecord]] = relationship(
+        cascade="all, delete-orphan", passive_deletes=True
+    )
+
+
+class VoteRecord(Base):
+    __tablename__ = "vote_records"
+
+    vote_id: Mapped[int] = mapped_column(
+        ForeignKey("final_votes.id", ondelete="CASCADE"), primary_key=True
+    )
+    legislator_id: Mapped[int] = mapped_column(
+        ForeignKey("legislators.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    result: Mapped[VoteResult] = mapped_column(
+        Enum(VoteResult, native_enum=False, length=16, values_callable=_values)
+    )

@@ -1,0 +1,136 @@
+from collections import Counter, defaultdict
+from collections.abc import Iterable
+from datetime import date
+
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from ..db import get_db
+from ..models import Decision, FinalVote, Legislator, VoteMethod, VoteRecord, VoteResult
+from ..schemas import (
+    FactionPeriod, FactionVotes, FinalVoteOut, LawVoteItem, LawVoteOut, LegislatorListItem,
+    LegislatorOut, MemberVote, Period, PersonName, VoteTotals,
+)
+from ..votes import factions_on, israeli_day, service_on
+
+router = APIRouter(prefix="/api", tags=["votes"])
+
+
+def _end(day: date) -> date | None:
+    return None if day == date.max else day
+
+
+def _full_name(member: Legislator) -> str:
+    return f"{member.first_name} {member.last_name}"
+
+
+def _by_name(member: Legislator) -> tuple[str, str]:
+    return member.last_name, member.first_name
+
+
+def _totals(results: Iterable[VoteResult | None]) -> VoteTotals:
+    count = Counter(result for result in results if result)
+    return VoteTotals(
+        in_favour=count[VoteResult.in_favour],
+        against=count[VoteResult.against],
+        abstained=count[VoteResult.abstained],
+        present=count[VoteResult.present],
+        recorded=count.total(),
+    )
+
+
+def _factions(member: Legislator) -> list[FactionPeriod]:
+    return [
+        FactionPeriod(
+            id=m.faction_id, term=m.term, name=m.faction_name,
+            start=m.start_date, end=_end(m.end_date),
+        )
+        for m in member.factions
+    ]
+
+
+@router.get("/laws/{decision_id}/vote", response_model=LawVoteOut)
+async def get_law_vote(decision_id: int, db: AsyncSession = Depends(get_db)):
+    """The vote that passed a law, with every member who served that day."""
+    law = await db.get(
+        Decision, decision_id,
+        options=[selectinload(Decision.final_vote).selectinload(FinalVote.records)],
+    )
+    if law is None:
+        raise HTTPException(404, "החוק לא נמצא")
+    vote = law.final_vote
+    if vote is None:
+        return LawVoteOut(checked_at=law.vote_checked_at, vote=None)
+
+    day = israeli_day(vote.voted_at)
+    out = FinalVoteOut(date=day, method=vote.method, totals=None, factions=[], replaced=[])
+    if vote.method is not VoteMethod.show_of_hands:
+        results = {record.legislator_id: record.result for record in vote.records}
+        groups: dict[tuple, list[MemberVote]] = defaultdict(list)
+        for member in sorted(await db.scalars(select(Legislator)), key=_by_name):
+            served, result = service_on(day, member.service), results.get(member.id)
+            if served is None:
+                continue
+            if served == "replaced" and result is None:
+                out.replaced.append(PersonName(id=member.id, name=_full_name(member)))
+                continue
+            faction, left = factions_on(day, member.factions)
+            group = (faction.faction_id, faction.faction_name) if faction else (None, None)
+            groups[group].append(MemberVote(
+                id=member.id, name=_full_name(member), result=result,
+                left_faction=left.faction_name if left else None,
+            ))
+        # The largest faction first.
+        out.factions = [
+            FactionVotes(id=id_, name=name, members=members)
+            for (id_, name), members in sorted(
+                groups.items(), key=lambda group: (-len(group[1]), group[0][1] or "")
+            )
+        ]
+        out.totals = _totals(m.result for f in out.factions for m in f.members)
+    return LawVoteOut(checked_at=law.vote_checked_at, vote=out)
+
+
+@router.get("/legislators", response_model=list[LegislatorListItem])
+async def list_legislators(db: AsyncSession = Depends(get_db)):
+    """Every member, alphabetically. Searched and filtered in the browser."""
+    return [
+        LegislatorListItem(
+            id=m.id, first_name=m.first_name, last_name=m.last_name, factions=_factions(m)
+        )
+        for m in sorted(await db.scalars(select(Legislator)), key=_by_name)
+    ]
+
+
+@router.get("/legislators/{legislator_id}", response_model=LegislatorOut)
+async def get_legislator(legislator_id: int, db: AsyncSession = Depends(get_db)):
+    member = await db.get(Legislator, legislator_id)
+    if member is None:
+        raise HTTPException(404, "חבר או חברת הכנסת לא נמצאו")
+    rows = await db.execute(
+        select(FinalVote.voted_at, Decision.id, Decision.title, VoteRecord.result)
+        .join(Decision, Decision.id == FinalVote.decision_id)
+        .outerjoin(
+            VoteRecord,
+            (VoteRecord.vote_id == FinalVote.id) & (VoteRecord.legislator_id == legislator_id),
+        )
+        .where(FinalVote.method != VoteMethod.show_of_hands)
+        .order_by(FinalVote.voted_at.desc(), Decision.id.desc())
+    )
+    votes, replaced = [], []
+    for voted_at, law_id, title, result in rows:
+        day = israeli_day(voted_at)
+        served = service_on(day, member.service)
+        if served is None:
+            continue
+        item = LawVoteItem(law_id=law_id, title=title, date=day, result=result)
+        (replaced if served == "replaced" and result is None else votes).append(item)
+    return LegislatorOut(
+        id=member.id, first_name=member.first_name, last_name=member.last_name,
+        factions=_factions(member),
+        service=[Period(start=p.start_date, end=_end(p.end_date)) for p in member.service],
+        totals=_totals(v.result for v in votes),
+        votes=votes, replaced=replaced,
+    )

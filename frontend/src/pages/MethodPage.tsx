@@ -3,6 +3,7 @@ import { LoadError, NOT_REVIEWED } from '../components/Notes'
 import { useAxes } from '../lib/queries'
 import { useTitle } from '../lib/useTitle'
 import { THRESHOLD } from '../lib/verdict'
+import { WHY_NOT_RECORDED } from '../lib/votes'
 
 export function MethodPage() {
   useTitle('איך זה עובד')
@@ -33,6 +34,11 @@ export function MethodPage() {
           </ul>
           <p>נושא שדילגת עליו, או שהעמדה שלך בו באמצע, לא נכנס לחישוב.</p>
           <p>„מתקרב” לא אומר שהחוק טוב או רע, או שהוא משתלם לך כלכלית.</p>
+        </Part>
+        <Part title="איך הצביעו חברי הכנסת">
+          <p>אנחנו מציגים רק את ההצבעה בקריאה השלישית, כפי שהכנסת פרסמה אותה. אם אין הצבעה כזאת במאגר, או שהיא נערכה בהרמת ידיים, זה מה שכתוב בדף.</p>
+          <p>{WHY_NOT_RECORDED}</p>
+          <p>אלה ספירות בלבד. אנחנו לא מדרגים חברי כנסת, לא נותנים להם ציון ולא משווים אותם לעמדות שלך.</p>
         </Part>
         <Part title="מה קורה לעמדות שלך">
           <p>ההשוואה והסינון נעשים בדפדפן. האתר תמיד טוען את כל הרשימה, כך שאי אפשר ללמוד ממנה מה סיננת. בלי חשבון, העמדות נשמרות רק בדפדפן הזה. בחשבון הן נשמרות רק אם אישרת, ואפשר למחוק אותן בכל רגע.</p>

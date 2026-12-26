@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { api } from './api'
-import type { Axis, Law, LawDetail, Summaries } from './types'
+import type { Axis, Law, LawDetail, LawVote, Legislator, LegislatorItem, Summaries } from './types'
 
 export const useAxes = () =>
   useQuery({ queryKey: ['axes'], queryFn: () => api.get<Axis[]>('/api/axes') })
@@ -19,3 +19,10 @@ export const useSummaries = () =>
 /** null until a law has been chosen as the example and analysed. */
 export const useExample = () =>
   useQuery({ queryKey: ['example'], queryFn: () => api.get<LawDetail | null>('/api/laws/example') })
+
+export const useLawVote = (id: number) =>
+  useQuery({ queryKey: ['law-vote', id], queryFn: () => api.get<LawVote>(`/api/laws/${id}/vote`) })
+export const useLegislators = () =>
+  useQuery({ queryKey: ['legislators'], queryFn: () => api.get<LegislatorItem[]>('/api/legislators') })
+export const useLegislator = (id: string) =>
+  useQuery({ queryKey: ['legislator', id], queryFn: () => api.get<Legislator>(`/api/legislators/${id}`) })

@@ -1,7 +1,8 @@
 import httpx
 import pytest
+from sqlalchemy import select
 
-from app.knesset import DOCUMENTS, IncompleteFeed, fetch_passed_bills, upsert_bill
+from app.knesset import DOCUMENTS, IncompleteFeed, fetch_passed_bills, import_laws, read_list, upsert_bill
 from app.models import Decision
 
 PAGE = 100
@@ -51,3 +52,52 @@ async def test_an_incomplete_list_stops_the_import():
     async with feed(documents=134, hidden=1) as client:
         with pytest.raises(IncompleteFeed):
             [b async for b in fetch_passed_bills(client, 25)]
+
+
+def failing(times: int, failure) -> tuple[httpx.AsyncClient, list]:
+    """A feed whose first requests fail: with a status code, or by raising."""
+    asked = []
+
+    def answer(request):
+        asked.append(request)
+        if len(asked) > times:
+            return httpx.Response(200, json={"value": [{"Id": 1}], "@odata.count": 1})
+        if isinstance(failure, int):
+            return httpx.Response(failure)
+        raise failure
+
+    return httpx.AsyncClient(transport=httpx.MockTransport(answer)), asked
+
+
+@pytest.fixture
+def pauses(monkeypatch):
+    waited = []
+
+    async def sleep(seconds):
+        waited.append(seconds)
+
+    monkeypatch.setattr("app.knesset.asyncio.sleep", sleep)
+    return waited
+
+
+@pytest.mark.parametrize("failure", [500, 503, httpx.ReadTimeout("slow"), httpx.RemoteProtocolError("dropped")])
+async def test_the_feed_fails_once_then_works(pauses, failure):
+    client, asked = failing(1, failure)
+    assert await read_list(client, "KNS_Bill", filter="x") == [{"Id": 1}]
+    assert len(asked) == 2 and asked[0].url == asked[1].url
+
+
+@pytest.mark.parametrize("failure,error", [(500, httpx.HTTPStatusError), (httpx.ConnectError("no"), httpx.ConnectError)])
+async def test_the_feed_keeps_failing(db, pauses, failure, error):
+    client, asked = failing(99, failure)
+    with pytest.raises(error):
+        await import_laws(db, client)
+    assert len(asked) == 3 and pauses == [2, 4]
+    assert (await db.scalars(select(Decision))).all() == []
+
+
+async def test_a_refused_request_is_not_repeated(pauses):
+    client, asked = failing(99, 404)
+    with pytest.raises(httpx.HTTPStatusError):
+        await read_list(client, "KNS_Bill")
+    assert len(asked) == 1

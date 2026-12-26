@@ -3,6 +3,7 @@ import { Link, useLocation, useParams } from 'react-router-dom'
 import { LoadError, NotReviewed } from '../components/Notes'
 import { RepealedBanner, Repeals } from '../components/RepealNotice'
 import { mainTag, TwoViews } from '../components/TwoViews'
+import { VoteSection } from '../components/VoteSection'
 import { VerdictBadge } from '../components/VerdictBadge'
 import { ApiError } from '../lib/api'
 import { groupDocuments, type NamedDoc, type Stage } from '../lib/documents'
@@ -61,7 +62,7 @@ export function LawPage() {
         <div className="space-y-14">
           <Repeals repeals={law.repeals} />
           <WhatChanges law={law} notReviewed={!positions && law.tags.length > 0 /* otherwise said beside the verdict */} />
-          {/* The vote result goes here, once votes are imported. */}
+          <VoteSection lawId={law.id} />
           {/* With no summary, the law's path is the best account of it. */}
           {bare && <Path law={law} stages={docs.stages} wide />}
           {law.analyzed_at && <ForYou law={law} axes={axes.data ?? []} positions={positions} />}

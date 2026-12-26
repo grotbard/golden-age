@@ -1,0 +1,79 @@
+import { Route, Routes } from 'react-router-dom'
+import { expect, it } from 'vitest'
+import { VoteSection } from '../components/VoteSection'
+import type { FinalVote, LawVote, Legislator } from '../lib/types'
+import { WHY_NOT_RECORDED } from '../lib/votes'
+import { render } from '../test/render'
+import { LegislatorPage } from './LegislatorPage'
+import { LegislatorsPage } from './LegislatorsPage'
+
+const VOTE: FinalVote = {
+  date: '2024-03-13', method: 'electronic', totals: { for: 1, against: 1, abstained: 0, present: 0, recorded: 2 },
+  factions: [
+    { id: 5, name: 'סיעה א', members: [
+      { id: 1, name: 'דנה לוי', result: 'for', left_faction: null }, { id: 2, name: 'רון כהן', result: null, left_faction: null }] },
+    { id: 6, name: 'סיעה ב', members: [{ id: 3, name: 'נועה בר', result: 'against', left_faction: 'סיעה א' }] },
+  ],
+  replaced: [{ id: 4, name: 'גיל שמש' }],
+}
+const section = (data: LawVote) => render(<VoteSection lawId={7} />, '/laws/7', null, [[['law-vote', 7], data]])
+
+it('shows the counts out of 120, and why a member may not be recorded', () => {
+  const html = section({ checked_at: 'x', vote: VOTE })
+  expect(html).toContain('בהצבעה נרשמו 2 מתוך 120 חברי הכנסת.')
+  expect(html).toContain(WHY_NOT_RECORDED)
+  expect(html).toContain('ללא רישום בהצבעה: 1')
+  expect(html).toContain('מעבר סיעה באותו יום, מ„סיעה א”')
+  expect(html).toMatch(/חילופים באותו יום:.*גיל שמש/)
+})
+
+it('tells apart a vote not found, one without names, and one never looked for', () => {
+  const none = section({ checked_at: 'x', vote: null })
+  const hands = section({ checked_at: 'x', vote: { ...VOTE, method: 'show_of_hands', totals: null, factions: [], replaced: [] } })
+  const never = section({ checked_at: null, vote: null })
+  expect(none).toContain('לא נמצאה הצבעה סופית רשומה.')
+  expect(hands).toContain('בהרמת ידיים, ולא נרשמה לפי שמות')
+  expect(hands).not.toContain('מתוך 120')
+  expect(never).toContain('עוד לא חיפשנו')
+  expect(never).not.toContain('לא נמצאה')
+})
+
+const faction = (id: number, term: number, name: string) => ({ id, term, name, start: '2022-11-15', end: null })
+const MEMBER: Legislator = {
+  id: 1, first_name: 'דנה', last_name: 'לוי', factions: [faction(5, 25, 'סיעה א'), faction(9, 26, 'סיעה א')],
+  service: [{ start: '2022-11-15', end: null }], totals: { for: 1, against: 0, abstained: 0, present: 0, recorded: 1 },
+  votes: [{ law_id: 7, title: 'חוק שבע', date: '2024-03-13', result: 'for' }, { law_id: 8, title: 'חוק שמונה', date: '2024-03-12', result: null }],
+  replaced: [],
+}
+const VIEWS = { economy: { position: 2, importance: 1 } }
+const page = (query = '', positions: typeof VIEWS | null = null) =>
+  render(<Routes><Route path="/legislators/:id" element={<LegislatorPage />} /></Routes>, `/legislators/1${query}`, positions, [
+    [['legislator', '1'], MEMBER],
+    [['laws'], [{ id: 7, title: 'חוק שבע', term: 25, committee: null, published_at: null, analyzed_at: 'x', tags: [{ axis: 'economy', direction: 1 }], repeal: null, repeals: [] }]],
+    [['axes'], [{ key: 'economy', name: 'כלכלה', negative_pole: '', positive_pole: '', statement: '', statement_sign: 1 }]],
+  ])
+
+it('lists every vote held while the member served, with its filters', () => {
+  const all = page()
+  expect(all).toContain('רישום ב־1 מתוך 2 הצבעות סופיות')
+  expect(all.indexOf('חוק שבע')).toBeLessThan(all.indexOf('חוק שמונה'))
+  for (const query of ['?vote=for', '?topic=economy']) expect(page(query)).not.toContain('חוק שמונה')
+  expect(page('?vote=none')).not.toContain('חוק שבע')
+})
+
+it('never compares a member with the visitor', () => {
+  expect(page('', VIEWS)).toBe(page('', null))
+})
+
+it('lists the factions of each Knesset apart', () => {
+  expect(page()).toMatch(/סיעות בכנסת ה־25.*סיעות בכנסת ה־26/)
+})
+
+it('finds members by name and by any faction they had', () => {
+  const others = [MEMBER, { ...MEMBER, id: 2, first_name: 'רון', last_name: 'כהן', factions: [faction(6, 25, 'סיעה ב')] }]
+  const list = (query: string) => render(<LegislatorsPage />, `/legislators${query}`, null, [[['legislators'], others]])
+  expect(list('')).toContain('2 תוצאות')
+  expect(list('').split('<option').length - 1).toBe(3) // all, and each name once
+  expect(list(`?faction=${encodeURIComponent('סיעה ב')}`)).not.toContain('לוי דנה')
+  expect(list(`?q=${encodeURIComponent('לוי')}`)).toContain('תוצאה אחת')
+})

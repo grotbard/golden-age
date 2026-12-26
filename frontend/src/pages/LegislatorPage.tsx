@@ -1,0 +1,158 @@
+import { useState } from 'react'
+import { Link, useLocation, useNavigationType, useParams, useSearchParams } from 'react-router-dom'
+import { Choices } from '../components/Choices'
+import { ListSkeleton, LoadError } from '../components/Notes'
+import { RepealedLabel } from '../components/RepealNotice'
+import { Totals } from '../components/VoteSection'
+import { ApiError } from '../lib/api'
+import { countLaws, formatDate } from '../lib/format'
+import { readPlace, writePlace } from '../lib/listState'
+import { useAxes, useLaws, useLegislator } from '../lib/queries'
+import { splitTitle } from '../lib/title'
+import type { LawVoteItem, Legislator, Period } from '../lib/types'
+import { historyEntry } from '../lib/useScroll'
+import { useTitle } from '../lib/useTitle'
+import { NOT_RECORDED, RESULT_NAME, RESULTS, WHY_NOT_RECORDED } from '../lib/votes'
+
+const PAGE = 30
+const NONE = 'none'
+const kind = (v: LawVoteItem) => v.result ?? NONE
+const LABEL: Record<string, string> = { ...RESULT_NAME, [NONE]: NOT_RECORDED }
+const dates = ({ start, end }: Period) => (end ? `${formatDate(start)} עד ${formatDate(end)}` : `מ־${formatDate(start)}`)
+
+export function LegislatorPage() {
+  const { id = '' } = useParams()
+  const { data: member, error, refetch } = useLegislator(id)
+  const missing = error instanceof ApiError && error.status === 404
+  const name = member && `${member.first_name} ${member.last_name}`
+  useTitle(missing ? 'הדף לא נמצא' : (name ?? 'חברי הכנסת'))
+
+  if (error) {
+    return (
+      <div className="wrap py-16">
+        <h1 className="text-title">{missing ? 'אין אצלנו חבר או חברת כנסת בכתובת הזאת' : 'הדף לא נטען'}</h1>
+        {!missing && <LoadError text="לא הצלחנו לטעון את ההצבעות. ייתכן שזו תקלה זמנית." onRetry={() => refetch()} />}
+        <Link to="/legislators" className="link mt-5 inline-block min-h-11 content-center font-medium">לכל חברי הכנסת</Link>
+      </div>
+    )
+  }
+  if (!member) return <div className="wrap py-10"><h1 className="sr-only">חברי הכנסת</h1><ListSkeleton /></div>
+
+  const held = member.votes.length
+  return (
+    <>
+      <header className="bg-gold">
+        <div className="wrap pb-7 pt-2">
+          <Link to="/legislators" className="link inline-block min-h-11 content-center decoration-ink/60">לכל חברי הכנסת</Link>
+          <h1 className="text-title">{name}</h1>
+          <div className="mt-3 grid gap-x-12 gap-y-4 sm:grid-cols-2">
+            {/* Apart for each Knesset: its new faction ids are not a member switching. */}
+            {[...new Set(member.factions.map((f) => f.term))].map((term) => (
+              <History key={term} title={`סיעות בכנסת ה־${term}`} rows={member.factions.filter((f) => f.term === term).map((f) => [f.name, dates(f)])} />
+            ))}
+            <History title="כהונה בכנסת" rows={member.service.map((p) => [dates(p)])} />
+          </div>
+        </div>
+      </header>
+      <div className="wrap pt-10">
+        <h2 className="text-heading">ההצבעות הסופיות על חוקים</h2>
+        {held === 0 ? <p className="mt-3 text-lg">לא נערכה הצבעה סופית שנרשמה לפי שמות בתקופת הכהונה הזאת.</p> : (
+          <>
+            <div className="mt-4"><Totals totals={member.totals} /></div>
+            <p className="mt-4 text-lg font-semibold">
+              רישום ב־{member.totals.recorded} מתוך {held} הצבעות סופיות שנערכו בזמן הכהונה.
+            </p>
+            <p className="mt-1 max-w-[42rem] text-ink-soft">
+              נספרות רק הצבעות בקריאה שלישית שנרשמו לפי שמות. {WHY_NOT_RECORDED}
+            </p>
+            <Votes member={member} />
+          </>
+        )}
+        {member.replaced.length > 0 && (
+          <section className="pt-12">
+            <h2 className="text-heading">הצבעות ביום שבו הכהונה התחילה או הסתיימה</h2>
+            <p className="mt-1 max-w-[42rem] text-ink-soft">המאגר לא מציין שעה, ולכן לא ידוע אם הכהונה כללה את ההצבעות האלה. הן לא נספרות.</p>
+            <List votes={member.replaced} />
+          </section>
+        )}
+      </div>
+    </>
+  )
+}
+
+function History({ title, rows }: { title: string; rows: string[][] }) {
+  return (
+    <section>
+      <h2 className="font-semibold">{title}</h2>
+      <ul>{rows.map((row) => <li key={row.join()}>{row.join(', ')}</li>)}</ul>
+    </section>
+  )
+}
+
+function Votes({ member }: { member: Legislator }) {
+  const laws = useLaws()
+  const axes = useAxes()
+  const [params, setParams] = useSearchParams()
+  const entry = historyEntry(useLocation())
+  const returning = useNavigationType() === 'POP'
+  const [shown, setShown] = useState(() => (returning && readPlace(entry)?.shown) || PAGE)
+  const vote = params.get('vote') ?? ''
+  const topic = params.get('topic') ?? ''
+
+  const byId = new Map(laws.data?.map((l) => [l.id, l]))
+  const about = (v: LawVoteItem, axis: string) => Boolean(byId.get(v.law_id)?.tags.some((t) => t.axis === axis))
+  const topics = (axes.data ?? [])
+    .map((a) => ({ value: a.key, label: a.name, count: member.votes.filter((v) => about(v, a.key)).length }))
+    .filter((t) => t.count > 0)
+  const found = member.votes.filter((v) => (!vote || kind(v) === vote) && (!topic || about(v, topic)))
+
+  function filter(key: 'vote' | 'topic', value: string) {
+    setShown(PAGE)
+    setParams((p) => {
+      if (value) p.set(key, value)
+      else p.delete(key)
+      return p
+    }, { replace: true })
+  }
+
+  return (
+    <>
+      <Choices label="הצבעה" value={vote} onChange={(v) => filter('vote', v)}
+        options={[...RESULTS, NONE].map((k) => ({ value: k, label: LABEL[k], count: member.votes.filter((v) => kind(v) === k).length })).filter((o) => o.count > 0)} />
+      {topics.length > 0 && <Choices label="נושא, בחוקים שניתחנו" value={topic} onChange={(v) => filter('topic', v)} options={topics} />}
+      <p role="status" className="mt-8 text-lg font-semibold">{countLaws(found.length)}</p>
+      <List votes={found.slice(0, shown)} />
+      {found.length > shown && (
+        <button className="btn-quiet mt-6 w-full" onClick={() => {
+          writePlace(entry, { shown: shown + PAGE })
+          setShown(shown + PAGE)
+        }}>עוד {countLaws(Math.min(PAGE, found.length - shown))}</button>
+      )}
+    </>
+  )
+}
+
+function List({ votes }: { votes: LawVoteItem[] }) {
+  const laws = useLaws()
+  const repeals = new Map(laws.data?.map((l) => [l.id, l.repeal]))
+  return (
+    <ul className="mt-3 divide-y divide-line border-t-2 border-ink">
+      {votes.map((v) => {
+        const { subject, details } = splitTitle(v.title)
+        const repeal = repeals.get(v.law_id)
+        return (
+          <li key={v.law_id} className="grid gap-x-8 gap-y-1 py-4 sm:grid-cols-[minmax(0,1fr)_11rem]">
+            <div>
+              {repeal && <RepealedLabel repeal={repeal} />}
+              <h3 className="font-semibold">
+                <Link to={`/laws/${v.law_id}`} className="inline-block py-0.5 decoration-gold decoration-[3px] underline-offset-4 hover:underline">{subject}</Link>
+              </h3>
+              <p className="text-sm text-ink-soft">{[formatDate(v.date), details].filter(Boolean).join(' · ')}</p>
+            </div>
+            <p className={v.result ? 'font-semibold' : 'text-ink-soft'}>{LABEL[kind(v)]}</p>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
