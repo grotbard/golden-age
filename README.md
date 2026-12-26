@@ -8,9 +8,11 @@ changes in plain Hebrew, and whether it moves toward or away from **your** views
 1. `scripts/ingest.py` imports the laws passed since the 25th Knesset from the
    Knesset's open OData feed.
 2. `scripts/tag.py` asks Claude, once per law, which policy axes the law moves
-   and in which direction. Every tag must quote the official summary; tags whose
-   quote is not found there are recorded as rejected, and the law is shown as
-   partly analysed.
+   and in which direction, and what the law is about. Every tag must quote the official
+   summary. An answer that fails a check goes back to Claude with what is wrong, up to three
+   tries, and leaving a tag out is as good as correcting it. A law whose tag was left out like
+   this is shown as partly analysed; without an accepted answer it stays unanalysed. Subject
+   tags that a person set are never replaced.
 3. The user answers ten statements (`backend/app/axes.py`).
 4. An open formula (`frontend/src/lib/verdict.ts`) compares the two in the browser.
 

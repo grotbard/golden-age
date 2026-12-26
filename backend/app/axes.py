@@ -4,12 +4,13 @@ Each axis runs from -2 (`negative_pole`) to +2 (`positive_pole`). The sign is
 a convention, not a judgement: neither pole is "good", and both are worded the
 way their own supporters would accept. Statements alternate between poles
 (`statement_sign`) so agreeing with everything does not build a coherent
-profile. Changing an axis's meaning requires bumping ANALYSIS_VERSION.
+profile. Changing an axis's meaning, or what the model is asked, requires bumping
+ANALYSIS_VERSION.
 """
 
 from dataclasses import asdict, dataclass
 
-ANALYSIS_VERSION = 1
+ANALYSIS_VERSION = 2
 
 
 @dataclass(frozen=True)

@@ -1,19 +1,22 @@
-"""Tags a law on the policy axes with Claude, once per law, for all users.
+"""Tags a law on the policy axes, and says what it is about, with Claude: once per law, for all users.
 
 The model never sees any user's views; it only describes what a law does.
 Personal verdicts come from an open formula (frontend/src/lib/verdict.ts).
 """
 
+import json
 import re
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from . import claude_cli
-from .axes import ANALYSIS_VERSION, AXES, AXES_BY_KEY
+from .axes import ANALYSIS_VERSION, AXES
 from .configuration import settings
-from .models import Decision, DecisionAnalysis, DecisionTag
+from .domains import MOST_DOMAINS, Domain
+from .models import Basis, Decision, DecisionAnalysis, DecisionDomain, DecisionTag
 
 AxisKey = Literal[tuple(axis.key for axis in AXES)]  # type: ignore[valid-type]
 
@@ -28,12 +31,17 @@ class TagDraft(BaseModel):
 class LawAnalysis(BaseModel):
     plain_summary: str
     tags: list[TagDraft]
+    # What the law is about. Never part of a verdict.
+    domains: list[Domain]
 
 
 class TaggingError(RuntimeError):
     pass
 
 
+MOST_TRIES = 3
+
+_DOMAIN_LINES = "\n".join(f"- {d.value}: {d.description}" for d in Domain)
 _AXIS_LINES = "\n".join(
     f"- {a.key} ({a.name}): -2 = {a.negative_pole}; +2 = {a.positive_pole}" for a in AXES
 )
@@ -59,6 +67,15 @@ Judge the law's effect, not who proposed it or how it was debated. Many laws are
 have broad agreement and touch no axis; return an empty tags list for those. Leave an axis out \
 when the summary does not settle its direction.
 
+domains: one to three of the subjects below that say what the law is about, the main one first. \
+This is only for finding laws, and has nothing to do with the axes.
+
+Your answer is checked. If something in it is wrong you get it back once or twice, with what is \
+wrong.
+
+Subjects:
+{_DOMAIN_LINES}
+
 Axes (the sign is only a convention; neither pole is better):
 {_AXIS_LINES}"""
 
@@ -67,66 +84,108 @@ def _normalise(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
-def check_tags(analysis: LawAnalysis, summary: str) -> tuple[list[TagDraft], list[TagDraft]]:
-    """Split into (kept, rejected): one tag per axis, with a quote really in the source."""
+def _quoted(tag: TagDraft, source: str) -> bool:
+    quote = _normalise(tag.quote)
+    return bool(quote) and quote in source
+
+
+def problems_with(analysis: LawAnalysis, summary: str) -> list[str]:
+    """What is wrong with an answer, in words for the model. Empty: it can be saved."""
     source = _normalise(summary)
-    kept: dict[str, TagDraft] = {}
-    rejected = []
-    for tag in analysis.tags:
-        quote = _normalise(tag.quote)
-        if tag.axis in AXES_BY_KEY and tag.axis not in kept and quote and quote in source:
-            kept[tag.axis] = tag
-        else:
-            rejected.append(tag)
-    return list(kept.values()), rejected
+    problems = [
+        f"tags: the quote for {tag.axis} is not in the official summary word for word"
+        for tag in analysis.tags if not _quoted(tag, source)
+    ]
+    axes = [tag.axis for tag in analysis.tags]
+    problems += [f"tags: {axis} is there more than once" for axis in dict.fromkeys(axes) if axes.count(axis) > 1]
+    if not analysis.plain_summary.strip():
+        problems.append("plain_summary: it is empty")
+    if not 1 <= len(analysis.domains) <= MOST_DOMAINS:
+        problems.append(f"domains: there must be 1 to {MOST_DOMAINS}")
+    if len(set(analysis.domains)) < len(analysis.domains):
+        problems.append("domains: one is there more than once")
+    return problems
 
 
-async def analyse(title: str, summary: str) -> tuple[LawAnalysis, str]:
-    """Returns the analysis and the model that actually produced it."""
-    answer, model = await claude_cli.ask(
-        f"<title>{title}</title>\n<summary>{summary}</summary>",
-        system=SYSTEM_PROMPT,
-        schema=LawAnalysis.model_json_schema(),
-        model=settings.ai.model,
+@dataclass
+class Accepted:
+    """An answer that passed every check."""
+
+    analysis: LawAnalysis
+    # The model that produced it.
+    model: str
+    tries: int = 1
+    # Tags whose quote was refused, and that the model then left out.
+    dropped: list[TagDraft] = field(default_factory=list)
+
+
+def _again(law: str, answer: dict, problems: list[str]) -> str:
+    """The next prompt. Leaving a tag out must be as good as correcting it, or the model would
+    look for words to defend a tag that the summary doesn't support."""
+    return (
+        f"{law}\n<your_answer>{json.dumps(answer, ensure_ascii=False)}</your_answer>\n<problems>\n"
+        + "\n".join(f"- {problem}" for problem in problems)
+        + "\n</problems>\nYour answer was not accepted. Return the whole answer again without these problems. "
+        "When the problem is a tag's quote, either copy a passage that is really there and shows the "
+        "change, or leave the tag out. Both are equally good. A law without any tags is a normal answer."
     )
-    return LawAnalysis.model_validate(answer), model
 
 
-def apply_analysis(decision: Decision, analysis: LawAnalysis, model: str) -> int:
-    """Store the result on the decision. Returns how many tags were rejected.
+async def analyse(title: str, summary: str) -> Accepted:
+    """Ask, check, and give what is wrong back to the model. TaggingError if no try was accepted.
 
-    Raises TaggingError, leaving the decision untouched, when the model tagged
-    the law but no quote checks out: that is a failed analysis, whereas an
-    empty tag list from the model means the law has no impact on any axis.
-    """
-    tags, rejected = check_tags(analysis, decision.official_summary or "")
-    if analysis.tags and not tags:
-        raise TaggingError(f"all {len(analysis.tags)} tags rejected: quotes not in source")
+    The model never says which law it is about: text from outside can't move an answer to another."""
+    prompt = law = f"<title>{title}</title>\n<summary>{summary}</summary>"
+    source, refused = _normalise(summary), {}
+    for tries in range(1, MOST_TRIES + 1):
+        answer, model = await claude_cli.ask(
+            prompt, system=SYSTEM_PROMPT, schema=LawAnalysis.model_json_schema(), model=settings.ai.model)
+        try:
+            analysis = LawAnalysis.model_validate(answer)
+        except ValidationError as exc:
+            problems = [f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors(include_input=False)]
+        else:
+            problems = problems_with(analysis, summary)
+            if not problems:
+                kept = {tag.axis for tag in analysis.tags}
+                return Accepted(analysis, model, tries, [tag for axis, tag in refused.items() if axis not in kept])
+            refused |= {tag.axis: tag for tag in analysis.tags if not _quoted(tag, source)}
+        prompt = _again(law, answer, problems)
+    raise TaggingError(f"no answer was accepted in {MOST_TRIES} tries: {'; '.join(problems)}")
+
+
+def apply_analysis(decision: Decision, accepted: Accepted) -> None:
+    """Store the result on the decision, whose `domain_rows` must be loaded."""
+    analysis = accepted.analysis
     # Reuse rows by axis: SQLAlchemy inserts before it deletes, so replacing a
     # row outright would break the one-tag-per-axis constraint.
     existing = {tag.axis: tag for tag in decision.tags}
     updated = []
-    for draft in tags:
+    for draft in analysis.tags:
         row = existing.get(draft.axis) or DecisionTag(axis=draft.axis)
         row.direction = draft.direction
         row.explanation = draft.explanation
         row.quote = draft.quote
         updated.append(row)
     decision.tags = updated
+    # What a person said a law is about stays.
+    if not any(row.basis is Basis.person for row in decision.domain_rows):
+        had = {row.domain: row for row in decision.domain_rows}
+        decision.domain_rows = [
+            had.get(domain) or DecisionDomain(domain=domain, basis=Basis.ai) for domain in analysis.domains]
     decision.plain_summary = analysis.plain_summary.strip()
     decision.analyzed_at = datetime.now(timezone.utc)
-    decision.analysis_model = model
+    decision.analysis_model = accepted.model
     decision.analysis_version = ANALYSIS_VERSION
-    decision.analysis_partial = bool(rejected)
+    decision.analysis_partial = bool(accepted.dropped)
     decision.analyses.add(
         DecisionAnalysis(
             analyzed_at=decision.analyzed_at,
-            model=model,
+            model=accepted.model,
             version=ANALYSIS_VERSION,
             source_summary=decision.official_summary or "",
             plain_summary=decision.plain_summary,
-            tags=[tag.model_dump() for tag in tags],
-            rejected_tags=[tag.model_dump() for tag in rejected],
+            tags=[tag.model_dump() for tag in analysis.tags],
+            rejected_tags=[tag.model_dump() for tag in accepted.dropped],
         )
     )
-    return len(rejected)
