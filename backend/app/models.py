@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import enum
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import (
-    BigInteger, CheckConstraint, DateTime, Enum, ForeignKey, Integer, SmallInteger,
+    BigInteger, CheckConstraint, Date, DateTime, Enum, ForeignKey, Integer, SmallInteger,
     String, Text, UniqueConstraint, false, func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -83,6 +83,16 @@ class Decision(Base):
     tags: Mapped[list[DecisionTag]] = relationship(
         back_populates="decision", cascade="all, delete-orphan", lazy="selectin"
     )
+    # The later law that repealed this one.
+    repeal: Mapped[Repeal | None] = relationship(
+        back_populates="decision", foreign_keys="Repeal.decision_id", lazy="selectin",
+        cascade="all, delete-orphan", passive_deletes=True,
+    )
+    # The earlier laws this one repealed.
+    repeals: Mapped[list[Repeal]] = relationship(
+        back_populates="repealing", foreign_keys="Repeal.repealing_id",
+        cascade="all, delete-orphan", passive_deletes=True,
+    )
     # Write-only: append without loading the history.
     analyses: WriteOnlyMapped[DecisionAnalysis] = relationship(
         cascade="all, delete-orphan", passive_deletes=True
@@ -129,3 +139,57 @@ class DecisionAnalysis(Base):
     # Both are [{axis, direction, explanation, quote}].
     tags: Mapped[list] = mapped_column(Json)
     rejected_tags: Mapped[list] = mapped_column(Json, default=list, server_default="[]")
+
+
+class RepealBasis(str, enum.Enum):
+    ai = "ai"  # read by AI, not yet confirmed
+    person = "person"
+
+
+class Repeal(Base):
+    """A law that a later law repealed. Copied from app/repeals.py by the import."""
+
+    __tablename__ = "repeals"
+    __table_args__ = (
+        CheckConstraint(
+            "(basis = 'person') = (confirmed_by IS NOT NULL AND confirmed_on IS NOT NULL)",
+            name="person_confirmed",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigIntPK, primary_key=True)
+    decision_id: Mapped[int] = mapped_column(
+        ForeignKey("decisions.id", ondelete="CASCADE"), unique=True
+    )
+    repealing_id: Mapped[int] = mapped_column(
+        ForeignKey("decisions.id", ondelete="CASCADE"), index=True
+    )
+    # The day the repeal applies from, which can be before it was published.
+    effective_on: Mapped[date] = mapped_column(Date)
+    source_url: Mapped[str] = mapped_column(Text)
+    note: Mapped[str] = mapped_column(Text, default="", server_default="")
+    basis: Mapped[RepealBasis] = mapped_column(Enum(RepealBasis, native_enum=False, length=16))
+    # A role, never a name.
+    confirmed_by: Mapped[str | None] = mapped_column(String(64))
+    confirmed_on: Mapped[date | None] = mapped_column(Date)
+
+    decision: Mapped[Decision] = relationship(
+        back_populates="repeal", foreign_keys=decision_id, lazy="joined"
+    )
+    repealing: Mapped[Decision] = relationship(
+        back_populates="repeals", foreign_keys=repealing_id, lazy="joined"
+    )
+
+
+class RepealReview(Base):
+    """A law someone should read, in case it repeals another. Never shown on the site."""
+
+    __tablename__ = "repeal_reviews"
+
+    decision_id: Mapped[int] = mapped_column(
+        ForeignKey("decisions.id", ondelete="CASCADE"), primary_key=True
+    )
+    reason: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    outcome: Mapped[str | None] = mapped_column(Text)

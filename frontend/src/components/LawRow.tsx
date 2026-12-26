@@ -3,6 +3,7 @@ import { formatDate } from '../lib/format'
 import { splitTitle } from '../lib/title'
 import type { Law, Summaries } from '../lib/types'
 import type { Verdict, VerdictKind } from '../lib/verdict'
+import { RepealedLabel, RepealsLine } from './RepealNotice'
 import { VerdictBadge } from './VerdictBadge'
 
 export interface Row {
@@ -25,12 +26,14 @@ export function LawRow({ law, verdict, summaries, showOutcome = false }: Row & {
   return (
     <li className="py-6">
       <article>
+        {law.repeal && <RepealedLabel repeal={law.repeal} />}
         {(showOutcome || LABELLED.includes(verdict.kind)) && <div className="mb-2"><VerdictBadge kind={verdict.kind} /></div>}
         <h3 className="text-xl font-semibold leading-snug">
           {/* The law page links back to the list as it was. */}
           <Link to={`/laws/${law.id}`} state={pathname === '/laws' ? { search } : undefined}
             className="decoration-gold decoration-[3px] underline-offset-4 hover:underline">{subject}</Link>
         </h3>
+        {law.repeals.length > 0 && <RepealsLine repeals={law.repeals} />}
         {summaries === null ? null : !summaries ? (
           <div data-loading className="mt-3 h-4 w-4/5 rounded bg-wash" />
         ) : text?.plain ? (
@@ -40,7 +43,7 @@ export function LawRow({ law, verdict, summaries, showOutcome = false }: Row & {
             <span className="text-ink-soft">מהתקציר הרשמי: </span>
             <span className="font-law text-[1.05rem]">{text.official}</span>
           </p>
-        ) : (
+        ) : law.repeals.length > 0 ? null : (
           <p className="mt-1.5 text-ink-soft">הכנסת עוד לא פרסמה תקציר לחוק הזה.</p>
         )}
         <p className="mt-2 text-sm text-ink-soft">

@@ -2,6 +2,7 @@
 
 import logging
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from datetime import datetime
 
 import httpx
@@ -10,9 +11,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .configuration import settings
 from .models import Decision, DecisionSource
+from .repeals import apply_repeals, queue_reviews
 
 log = logging.getLogger(__name__)
 
+FIRST_TERM = 25
 STATUS_PASSED = 118  # "התקבלה בקריאה שלישית"
 DOCUMENTS = "KNS_DocumentBill"
 BILL_PAGE = (
@@ -45,12 +48,12 @@ async def read_list(client: httpx.AsyncClient, name: str, **query: str) -> list[
     return list(rows.values())
 
 
-async def fetch_passed_bills(client: httpx.AsyncClient, term: int) -> AsyncIterator[dict]:
-    """Yield raw bills, each with all of its documents."""
+async def fetch_passed_bills(client: httpx.AsyncClient, since: int) -> AsyncIterator[dict]:
+    """Yield the raw bills of every Knesset from `since` on, each with all of its documents."""
     bills = await read_list(
         client,
         "KNS_Bill",
-        filter=f"KnessetNum eq {term} and StatusID eq {STATUS_PASSED}",
+        filter=f"KnessetNum ge {since} and StatusID eq {STATUS_PASSED}",
         expand=f"{DOCUMENTS}($count=true),KNS_Committee",
     )
     for bill in bills:
@@ -113,14 +116,24 @@ async def upsert_bill(db: AsyncSession, bill: dict) -> bool:
     return False
 
 
-async def import_term(db: AsyncSession, term: int) -> tuple[int, int]:
-    """Returns (new, refreshed)."""
-    new = refreshed = 0
-    async with httpx.AsyncClient(timeout=settings.knesset.timeout_seconds) as client:
-        async for bill in fetch_passed_bills(client, term):
-            if await upsert_bill(db, bill):
-                new += 1
-            else:
-                refreshed += 1
+@dataclass
+class ImportResult:
+    new: int = 0
+    refreshed: int = 0
+    # Laws waiting for someone to check whether they repeal another.
+    to_review: int = 0
+
+
+async def import_laws(db: AsyncSession, client: httpx.AsyncClient) -> ImportResult:
+    """Everything is saved together, or nothing is."""
+    result = ImportResult()
+    async for bill in fetch_passed_bills(client, FIRST_TERM):
+        if await upsert_bill(db, bill):
+            result.new += 1
+        else:
+            result.refreshed += 1
+    await db.flush()
+    await apply_repeals(db)
+    result.to_review = await queue_reviews(db, FIRST_TERM)
     await db.commit()
-    return new, refreshed
+    return result

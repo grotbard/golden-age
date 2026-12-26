@@ -32,13 +32,39 @@ export interface TagDetail extends Tag {
   quote: string
 }
 
+export interface LawRef {
+  id: number
+  title: string
+  published_at: string | null
+}
+
+/** "ai" until a person has confirmed the repeal. */
+export type RepealBasis = 'ai' | 'person'
+interface RepealBase {
+  /** An Israeli calendar day, YYYY-MM-DD. It can be before the repeal was published. */
+  effective_on: string
+  basis: RepealBasis
+}
+export interface Repeal extends RepealBase {
+  source_url: string
+  repealing: LawRef
+}
+export interface Repealed extends RepealBase {
+  decision: LawRef
+}
+
 export interface Law {
   id: number
   title: string
+  term: number | null
   committee: string | null
   published_at: string | null
   analyzed_at: string | null
   tags: Tag[]
+  /** Set when a later law repealed this one. */
+  repeal: Repeal | null
+  /** Earlier laws that this one repealed. */
+  repeals: Repealed[]
 }
 
 /** Ours, or the start of the Knesset's; a law with neither has no entry. */

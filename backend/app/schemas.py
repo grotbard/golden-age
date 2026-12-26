@@ -1,8 +1,9 @@
-from datetime import datetime
+from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .axes import AXES_BY_KEY
+from .models import RepealBasis
 
 
 class _Orm(BaseModel):
@@ -55,13 +56,40 @@ class TagSummary(_Orm):
     direction: int
 
 
+class LawRef(_Orm):
+    id: int
+    title: str
+    published_at: datetime | None
+
+
+class RepealOut(_Orm):
+    """How a law was repealed."""
+
+    effective_on: date
+    basis: RepealBasis
+    source_url: str
+    # The law that repealed it.
+    repealing: LawRef
+
+
+class RepealedOut(_Orm):
+    """What a law repealed."""
+
+    effective_on: date
+    basis: RepealBasis
+    decision: LawRef
+
+
 class DecisionListItem(_Orm):
     id: int
     title: str
+    term: int | None
     committee: str | None
     published_at: datetime | None
     analyzed_at: datetime | None
     tags: list[TagSummary]
+    repeal: RepealOut | None
+    repeals: list[RepealedOut]
 
 
 class DecisionDetail(DecisionListItem):

@@ -55,7 +55,7 @@ export function computeVerdict(law: { analyzed_at: string | null; tags: Tag[] },
   return { kind, score, contributions }
 }
 
-/** How many analysed laws ended in each outcome. The counts add up to `analysed`. */
+/** How many of these laws ended in each outcome. The counts add up to `analysed`. */
 export function countOutcomes(verdicts: Verdict[]): { analysed: number; counts: Record<Outcome, number> } {
   const counts = Object.fromEntries(OUTCOMES.map((o) => [o, 0])) as Record<Outcome, number>
   let analysed = 0

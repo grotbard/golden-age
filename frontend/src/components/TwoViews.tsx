@@ -43,7 +43,7 @@ export function TwoViews({ law, axis, evidence = true, children }: {
   return (
     <figure className="overflow-hidden rounded border border-ink bg-white text-ink">
       <figcaption className="px-5 pt-5 font-semibold">
-        {axis.name}: לאן החוק מזיז את המצב
+        {axis.name}: {law.repeal ? 'לאן החוק הזיז את המצב כשהתקבל' : 'לאן החוק מזיז את המצב'}
       </figcaption>
 
       <div className="relative mx-5 mt-6 h-8" aria-hidden>

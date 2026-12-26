@@ -5,11 +5,11 @@ import { MonthList } from '../components/MonthList'
 import { ListSkeleton, LoadError, NotReviewed } from '../components/Notes'
 import { mainTag, TwoViews } from '../components/TwoViews'
 import { VERDICTS } from '../components/VerdictBadge'
-import { countLaws } from '../lib/format'
+import { countLaws, theLaws } from '../lib/format'
 import { useAxes, useExample, useSummaries } from '../lib/queries'
 import { useSession } from '../lib/session'
 import { splitTitle } from '../lib/title'
-import { clearestBothWays, useRows } from '../lib/useRows'
+import { clearestBothWays, hasText, useRows } from '../lib/useRows'
 import { useTitle } from '../lib/useTitle'
 import { OUTCOMES, type Outcome } from '../lib/verdict'
 
@@ -19,7 +19,7 @@ const ENOUGH_FOR_TOTALS = 100
 
 export function HomePage() {
   useTitle()
-  const { laws, rows, topics, analysed, counts } = useRows()
+  const { laws, rows, topics, analysed, standing, repealed, counts } = useRows()
   const summaries = useSummaries()
   const { positions } = useSession()
   const failed = laws.isError || summaries.isError
@@ -27,7 +27,7 @@ export function HomePage() {
   return (
     <>
       {!positions ? <Intro />
-        : analysed > 0 ? <Result rows={rows} analysed={analysed} counts={counts} />
+        : analysed > 0 ? <Result rows={rows.filter((r) => !r.law.repeal)} {...{ analysed, standing, repealed, counts }} />
         : <Saved nothingAnalysed={laws.isSuccess} />}
 
       {topics.length > 0 && (
@@ -63,7 +63,7 @@ export function HomePage() {
 }
 
 function Latest({ rows, analysed, summaries }: { rows: Row[]; analysed: number; summaries: NonNullable<ReturnType<typeof useSummaries>['data']> }) {
-  const explained = rows.filter((r) => summaries[r.law.id])
+  const explained = rows.filter((r) => hasText(r.law, summaries))
   const waiting = rows.length - explained.length
   return (
     <>
@@ -142,7 +142,14 @@ function Saved({ nothingAnalysed }: { nothingAnalysed: boolean }) {
 }
 
 /** Shown only on this visitor's screen; nothing here goes into a link or the page title. */
-function Result({ rows, analysed, counts }: { rows: Row[]; analysed: number; counts: Record<Outcome, number> }) {
+function Result({ rows, analysed, standing, repealed, counts }: {
+  /** Without the repealed laws, which are only counted. */
+  rows: Row[]
+  analysed: number
+  standing: number
+  repealed: number
+  counts: Record<Outcome, number>
+}) {
   const summaries = useSummaries()
   const totals = analysed >= ENOUGH_FOR_TOTALS
   const clearest = clearestBothWays(rows)
@@ -160,13 +167,14 @@ function Result({ rows, analysed, counts }: { rows: Row[]; analysed: number; cou
         <div className="wrap py-9 sm:py-12">
           <h1 className="max-w-3xl text-title">{totals ? 'מה הכנסת עשתה, מול העמדות שלך' : 'החוקים שניתחנו, מול העמדות שלך'}</h1>
           <p className="mt-3 max-w-2xl text-lg">
-            זה כולל רק את {countLaws(analysed)} שניתחנו עד עכשיו. הם לא מדגם מייצג של עבודת הכנסת.
+            זה כולל רק {theLaws(analysed)} שניתחנו עד עכשיו. {analysed === 1 ? 'הוא' : 'הם'} לא מדגם מייצג של עבודת הכנסת.
           </p>
           <Link to="/views" className="link mt-2 inline-block min-h-11 content-center font-medium">עדכון העמדות שלי</Link>
         </div>
       </div>
       <div className="wrap pt-8">
-        <dl className={totals ? 'grid grid-cols-2 gap-6 sm:grid-cols-3 lg:grid-cols-6' : 'flex flex-wrap gap-x-6 gap-y-1'}>
+        <h2 className="text-heading">חוקים שלא מצאנו שבוטלו ({standing.toLocaleString('he-IL')})</h2>
+        <dl className={totals ? 'mt-3 grid grid-cols-2 gap-6 sm:grid-cols-3 lg:grid-cols-6' : 'mt-3 flex flex-wrap gap-x-6 gap-y-1'}>
           {OUTCOMES.filter((o) => counts[o] > 0).map((o) => (
             <div key={o} className={`flex ${totals ? 'flex-col-reverse justify-end' : 'flex-row-reverse items-baseline gap-1.5'} ${o === 'positive' ? 'text-match' : o === 'negative' ? 'text-clash' : ''}`}>
               <dt className="font-medium"><span aria-hidden>{VERDICTS[o].icon} </span>{VERDICTS[o].label}</dt>
@@ -174,7 +182,18 @@ function Result({ rows, analysed, counts }: { rows: Row[]; analysed: number; cou
             </div>
           ))}
         </dl>
-        <div className="mt-2"><NotReviewed /></div>
+        <p className="mt-3">
+          ייתכן שחלקם שונו, בוטלו או פקעו מאז. <Link to="/method" className="link">איך זה עובד</Link>
+        </p>
+        <div className="mt-1"><NotReviewed /></div>
+        {repealed > 0 && (
+          <>
+            <h2 className="mt-8 text-heading">חוקים שבוטלו ({repealed.toLocaleString('he-IL')})</h2>
+            <p className="mt-1">
+              ניתחנו אותם, אבל הם לא נספרים למעלה. <Link to="/laws?repealed=1" className="link">לכל החוקים שבוטלו</Link>
+            </p>
+          </>
+        )}
         {clearest.length > 0 && (
           <>
             <h2 className="mt-8 text-heading">חוקים בולטים, לכאן ולכאן</h2>

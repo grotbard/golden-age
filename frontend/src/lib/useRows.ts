@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import type { Row } from '../components/LawRow'
 import { useAxes, useLaws } from './queries'
+import type { Law, Summaries } from './types'
 import { useSession } from './session'
 import { computeVerdict, countOutcomes, type Verdict } from './verdict'
 
@@ -21,8 +22,20 @@ export function useRows() {
         .filter((t) => t.count > 0),
     [axes.data, rows],
   )
-  const outcomes = useMemo(() => countOutcomes(rows.map((r) => r.verdict)), [rows])
-  return { laws, rows, topics, ...outcomes }
+  return { laws, rows, topics, ...useMemo(() => countRows(rows), [rows]) }
+}
+
+/** Something to read in a list: a summary, or what the law repealed. */
+export const hasText = (law: Law, summaries: Summaries) => Boolean(summaries[law.id]) || law.repeals.length > 0
+
+/**
+ * Repealed laws are counted apart: the outcomes and `repealed` together
+ * account for every analysed law.
+ */
+export function countRows(rows: Row[]) {
+  const { analysed: standing, counts } = countOutcomes(rows.filter((r) => !r.law.repeal).map((r) => r.verdict))
+  const repealed = rows.filter((r) => r.law.repeal && r.law.analyzed_at).length
+  return { analysed: standing + repealed, standing, repealed, counts }
 }
 
 /** The clearest laws, taking turns between the two directions so neither hides the other. */

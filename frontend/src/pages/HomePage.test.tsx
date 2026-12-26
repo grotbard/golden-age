@@ -4,13 +4,13 @@ import { render } from '../test/render'
 import { HomePage } from './HomePage'
 
 const law = (analyzed_at: string | null): Law => ({
-  id: 1, title: 'חוק לדוגמה', committee: null, published_at: null, analyzed_at, tags: [{ axis: 'economy', direction: 1 }],
+  id: 1, title: 'חוק לדוגמה', term: 25, repeal: null, repeals: [], committee: null, published_at: null, analyzed_at, tags: [{ axis: 'economy', direction: 1 }],
 })
 
 /** `laws` is undefined while loading. */
-const home = (positions: Positions | null, laws?: Law[]) =>
+const home = (positions: Positions | null, laws?: Law[], summaries = {}) =>
   render(<HomePage />, '/', positions, [
-    [['axes'], []], [['summaries'], {}], [['example'], null], ...(laws ? [[['laws'], laws] as [string[], Law[]]] : []),
+    [['axes'], []], [['summaries'], summaries], [['example'], null], ...(laws ? [[['laws'], laws] as [string[], Law[]]] : []),
   ])
 const VIEWS = { economy: { position: 2, importance: 1 } }
 const INVITE = 'לשאלון: עשר שאלות'
@@ -37,4 +37,33 @@ it('does not claim nothing is analysed before the laws have loaded', () => {
 
 it('shows the result once a law is analysed', () => {
   expect(home(VIEWS, [law('2026-01-01')])).toContain('מול העמדות שלך')
+})
+
+it('counts repealed laws apart from the rest', () => {
+  const repeal: Law['repeal'] = {
+    effective_on: '2026-12-13', basis: 'ai', source_url: 'https://x', repealing: { id: 9, title: 'חוק (ביטול)', published_at: null },
+  }
+  const page = home(VIEWS, [law('2026-01-01'), { ...law('2026-01-01'), id: 2 }, { ...law('2026-01-01'), id: 3, repeal }])
+  expect(page).toContain('חוקים שלא מצאנו שבוטלו (2)')
+  expect(page).toContain('חוקים שבוטלו (1)')
+  expect(page).toContain('זה כולל רק את 3 החוקים שניתחנו עד עכשיו. הם')
+  expect(page.split('ייתכן שחלקם שונו, בוטלו או פקעו מאז.').length - 1).toBe(1)
+  expect(page).not.toContain('בתוקף')
+})
+
+it('speaks of one analysed law in the singular', () => {
+  expect(home(VIEWS, [law('2026-01-01')])).toContain('זה כולל רק את החוק היחיד שניתחנו עד עכשיו. הוא')
+})
+
+it('shows a repealing law among the latest, and not among those waiting for a summary', () => {
+  const repealing: Law = {
+    ...law(null), id: 7, title: 'שם שלא מזכיר ביטול',
+    repeals: [{ effective_on: '2026-12-13', basis: 'ai', decision: { id: 3, title: "חוק בתי המשפט (תיקון מס' 105), התשפ\"ה-2025", published_at: null } }],
+  }
+  const page = home(null, [repealing, { ...law(null), id: 8, title: 'חוק בלי תקציר' }])
+  expect(page).toContain('שם שלא מזכיר ביטול')
+  expect(page).toContain('מבטל את <a class="link" href="/laws/3">התיקון לחוק בתי המשפט</a>')
+  expect(page).toContain('הביטול זוהה בבינה מלאכותית וטרם אושר בידי אדם.')
+  expect(page).not.toContain('חוק בלי תקציר')
+  expect(page).toContain('עוד חוק אחד ממתין לתקציר')
 })

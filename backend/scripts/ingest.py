@@ -1,21 +1,28 @@
-"""Import passed laws.  Usage: python -m scripts.ingest [--term 25]"""
+"""Import the passed laws of every Knesset from the 25th on.
 
-import argparse
+    python -m scripts.ingest
+"""
+
 import asyncio
 
+import httpx
+
+from app.configuration import settings
 from app.db import get_db_handler
-from app.knesset import import_term
+from app.knesset import import_laws
 
 
-async def main(term: int) -> None:
+async def main() -> None:
     handler = get_db_handler()
-    async with handler.session() as db:
-        new, refreshed = await import_term(db, term)
+    async with (
+        handler.session() as db,
+        httpx.AsyncClient(timeout=settings.knesset.timeout_seconds) as client,
+    ):
+        result = await import_laws(db, client)
     await handler.dispose()
-    print(f"Knesset {term}: {new} new laws, {refreshed} refreshed")
+    print(f"{result.new} new laws, {result.refreshed} refreshed")
+    print(f"{result.to_review} laws wait for a check of whether they repeal another")
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--term", type=int, default=25)
-    asyncio.run(main(parser.parse_args().term))
+    asyncio.run(main())

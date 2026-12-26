@@ -26,10 +26,10 @@ export function useScroll() {
     previous.current = pathname
     let frame = 0
     let restoring = false
-    if (type === 'POP') {
+    const target = type === 'POP' ? readPlace(entry)?.scroll : undefined
+    if (target !== undefined) {
       // Texts that are still loading change the height, so the place is held
       // until everything marked data-loading is in and the page has settled.
-      const target = readPlace(entry)?.scroll ?? 0
       const started = performance.now()
       let height = 0
       let changed = started
@@ -45,6 +45,8 @@ export function useScroll() {
         if (restoring) frame = requestAnimationFrame(restore)
       }
       restore()
+    } else if (type === 'POP') {
+      window.scrollTo(0, 0)
     } else if (!samePage) {
       window.scrollTo(0, 0)
       document.getElementById('main')?.focus({ preventScroll: true })

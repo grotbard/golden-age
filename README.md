@@ -5,7 +5,8 @@ changes in plain Hebrew, and whether it moves toward or away from **your** views
 
 ## How a verdict is made
 
-1. `scripts/ingest.py` imports passed laws from the Knesset's open OData feed.
+1. `scripts/ingest.py` imports the laws passed since the 25th Knesset from the
+   Knesset's open OData feed.
 2. `scripts/tag.py` asks Claude, once per law, which policy axes the law moves
    and in which direction. Every tag must quote the official summary; tags whose
    quote is not found there are recorded as rejected, and the law is shown as
@@ -16,6 +17,16 @@ changes in plain Hebrew, and whether it moves toward or away from **your** views
 Views are never sent to an AI provider. Without an account they stay in the
 browser; signed-in users can choose to save them, and can delete them any time.
 Google sign-in provides identity only: Google does not share political views.
+
+## Repealed laws
+
+The feed doesn't say when a later law repeals an earlier one, so
+`backend/app/repeals.py` lists the known repeals, each with its published text.
+The import copies the list, and prints how many laws wait for a check
+(`repeal_reviews`): those with "ביטול" in the title, and every law of a newer
+Knesset. A title alone never marks a law as repealed. A repeal read by AI says so
+on the site until a person has confirmed it. Later amendments and expiry are not
+tracked, so the site never says that a law is in force.
 
 ## Stack
 
