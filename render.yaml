@@ -1,20 +1,24 @@
 # One web service serves the API and the SPA, so the session cookie is same-origin.
 databases:
-  - name: golden-age-db
+  - name: golden-age-il-db
     databaseName: golden_age
     user: golden
-    plan: free
+    plan: 0.1c-256mb   # $6 a month; the free one is deleted after 30 days
+    diskSizeGB: 1      # $0.30 a month; without this Render takes 15
+    storageAutoscalingEnabled: false
     postgresMajorVersion: "16"
     region: frankfurt   # must match the web service
+    ipAllowList: []     # nothing outside Render reaches it
 
 services:
   - type: web
-    name: golden-age
+    name: golden-age-il
     runtime: docker
     dockerfilePath: ./Dockerfile
     plan: free
     region: frankfurt
     healthCheckPath: /api/health
+    autoDeployTrigger: "off"   # a deploy migrates the database, so a person starts it, after a backup
     envVars:
       - key: GOLDEN_APP_ENV
         value: production
@@ -22,17 +26,15 @@ services:
         value: "true"
       - key: GOLDEN_DB__URL
         fromDatabase:
-          name: golden-age-db
+          name: golden-age-il-db
           property: connectionString
       - key: GOLDEN_SECURITY__SECRET_KEY
         generateValue: true
       - key: GOLDEN_SECURITY__COOKIE_SECURE
         value: "true"
-      - key: GOLDEN_PUBLIC_API_URL   # https://<service>.onrender.com
-        sync: false
-      - key: GOLDEN_FRONTEND_URL     # same host
-        sync: false
-      - key: GOLDEN_GOOGLE__CLIENT_ID
-        sync: false
-      - key: GOLDEN_GOOGLE__CLIENT_SECRET
-        sync: false
+      - key: GOLDEN_PUBLIC_API_URL
+        value: https://golden-age-il.onrender.com
+      - key: GOLDEN_FRONTEND_URL
+        value: https://golden-age-il.onrender.com
+      - key: GOLDEN_NOINDEX   # until the site is announced
+        value: "true"

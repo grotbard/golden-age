@@ -6,6 +6,7 @@ import httpx
 import pytest
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.configuration import settings
 from app.main import app as real
 from app.site import add_site
 
@@ -106,3 +107,17 @@ async def test_nothing_personal_is_kept(site):
 async def test_an_address_that_cannot_exist_is_missing(site, path):
     for odd in ("x", "1.5", "0", "-1", "9" * 12, "9" * 25, "-" + "9" * 25):
         assert (await site.get(f"/api/{path.format(odd)}")).status_code == 404, odd
+
+
+@pytest.mark.parametrize("on", [True, False])
+async def test_search_engines_are_asked_to_stay_out_only_when_set(site, monkeypatch, on):
+    monkeypatch.setattr(settings, "noindex", on)
+    page = await site.get("/laws")
+    answers = [
+        page, await site.get("/laws", headers={"If-None-Match": page.headers["etag"]}), await site.get("/assets/a-1.js"),
+        await site.get("/robots.txt"), await site.get("/assets/none.js"), await site.get("/api/laws"), await site.get("/api/none"),
+        await site.post("/api/auth/logout", headers={"Origin": "https://other.example"}),
+        await site.options("/api/laws", headers={"Origin": settings.frontend_url, "Access-Control-Request-Method": "GET"}),
+    ]
+    assert [a.status_code for a in answers] == [200, 304, 200, 200, 404, 200, 404, 403, 200]
+    assert {a.headers.get("x-robots-tag") for a in answers} == {"noindex, nofollow" if on else None}
