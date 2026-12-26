@@ -79,7 +79,7 @@ async def test_other_files_are_asked_about(site):
 
 
 async def test_the_api(site, monkeypatch):
-    for path, status in (("/api/axes", 200), ("/api/laws/999", 404), ("/api/laws/x", 422), ("/api/nothing/here", 404), ("/api", 404)):
+    for path, status in (("/api/axes", 200), ("/api/laws/999", 404), ("/api/laws/x", 404), ("/api/nothing/here", 404), ("/api", 404)):
         answer = await site.get(path)
         assert (answer.status_code, rule(answer)) == (status, "no-cache"), path
         assert answer.headers["content-type"] == "application/json"
@@ -100,3 +100,9 @@ async def test_nothing_personal_is_kept(site):
     # Refused before it reaches the route.
     refused = await site.post("/api/auth/logout", headers={"Origin": "https://evil.example"})
     assert (refused.status_code, rule(refused)) == (403, "no-store")
+
+
+@pytest.mark.parametrize("path", ["laws/{}", "laws/{}/vote", "legislators/{}", "committees/{}", "ministries/{}"])
+async def test_an_address_that_cannot_exist_is_missing(site, path):
+    for odd in ("x", "1.5", "0", "-1", "9" * 12, "9" * 25, "-" + "9" * 25):
+        assert (await site.get(f"/api/{path.format(odd)}")).status_code == 404, odd

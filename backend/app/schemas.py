@@ -1,6 +1,7 @@
 from datetime import date, datetime
-from typing import Literal
+from typing import Annotated, Literal
 
+from fastapi import Path
 from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
 
 from .axes import AXES_BY_KEY
@@ -238,6 +239,10 @@ class Named(BaseModel):
 
     id: int
     name: str
+
+
+# An id in an address. The database has no larger numbers.
+PathId = Annotated[int, Path(le=2**63 - 1, ge=-(2**63))]
 
 
 class CommitteeRef(Named):

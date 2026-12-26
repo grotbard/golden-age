@@ -13,7 +13,7 @@ from ..role_history import Held, government_titles, history, in_government, main
 from ..schemas import (
     CommitteeRef, MainRole, Named, RoleOut,
     FactionPeriod, FactionVotes, FinalVoteOut, LawVoteItem, LawVoteOut, LegislatorListItem,
-    LegislatorOut, MemberVote, Period, PersonName, VoteTotals,
+    LegislatorOut, MemberVote, PathId, Period, PersonName, VoteTotals,
 )
 from .roles import checked_on
 from ..votes import factions_on, israeli_day, service_on
@@ -55,7 +55,7 @@ def _factions(member: Person) -> list[FactionPeriod]:
 
 
 @router.get("/laws/{decision_id}/vote", response_model=LawVoteOut)
-async def get_law_vote(decision_id: int, db: AsyncSession = Depends(get_db)):
+async def get_law_vote(decision_id: PathId, db: AsyncSession = Depends(get_db)):
     """The vote that passed a law, with every member who served that day."""
     law = await db.get(
         Decision, decision_id,
@@ -133,7 +133,7 @@ async def list_legislators(db: AsyncSession = Depends(get_db)):
 
 
 @router.get("/legislators/{legislator_id}", response_model=LegislatorOut)
-async def get_legislator(legislator_id: int, db: AsyncSession = Depends(get_db)):
+async def get_legislator(legislator_id: PathId, db: AsyncSession = Depends(get_db)):
     member = await db.get(Person, legislator_id)
     if member is None or not member.service:
         raise HTTPException(404, "חבר או חברת הכנסת לא נמצאו")

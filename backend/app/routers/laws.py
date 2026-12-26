@@ -15,7 +15,7 @@ from ..db import get_db
 from ..excerpt import official_excerpt
 from ..models import Decision, DecisionSource, Effect, Ruling, Scope, Validity
 from ..knesset import as_utc
-from ..schemas import CoverageOut, DecisionDetail, DecisionListItem
+from ..schemas import CoverageOut, DecisionDetail, DecisionListItem, PathId
 
 router = APIRouter(prefix="/api", tags=["laws"])
 
@@ -139,7 +139,7 @@ async def get_example(db: AsyncSession = Depends(get_db)):
 
 
 @router.get("/laws/{decision_id}", response_model=DecisionDetail)
-async def get_law(decision_id: int, db: AsyncSession = Depends(get_db)):
+async def get_law(decision_id: PathId, db: AsyncSession = Depends(get_db)):
     decision = await db.get(Decision, decision_id, options=[selectinload(Decision.repeals), selectinload(Decision.domain_rows)])
     if decision is None:
         raise HTTPException(404, "החוק לא נמצא")
