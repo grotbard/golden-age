@@ -133,6 +133,10 @@ class Decision(Base):
         back_populates="repealing", foreign_keys="Repeal.repealing_id",
         cascade="all, delete-orphan", passive_deletes=True,
     )
+    # What the High Court ruled on it.
+    rulings: Mapped[list[Ruling]] = relationship(
+        lazy="selectin", order_by="Ruling.ruled_on", cascade="all, delete-orphan", passive_deletes=True,
+    )
     # Whether the law was passed for a limited time.
     validity: Mapped[Validity | None] = relationship(
         foreign_keys="Validity.decision_id", lazy="selectin",
@@ -298,6 +302,8 @@ class Repeal(Base):
     effective_on: Mapped[date] = mapped_column(Date)
     source_url: Mapped[str] = mapped_column(Text)
     note: Mapped[str] = mapped_column(Text, default="", server_default="")
+    # The repealed law had not come into force yet.
+    before_start: Mapped[bool] = mapped_column(default=False, server_default=false())
     basis: Mapped[Basis] = mapped_column(Enum(Basis, native_enum=False, length=16))
     # A role, never a name.
     confirmed_by: Mapped[str | None] = mapped_column(String(64))
@@ -323,6 +329,50 @@ class RepealReview(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     outcome: Mapped[str | None] = mapped_column(Text)
+
+
+class Effect(str, enum.Enum):
+    """What a ruling did to a law."""
+
+    void = "void"  # all of it
+    partly_void = "partly_void"
+    postponed = "postponed"
+    # Part of it, until a final ruling.
+    frozen = "frozen"
+
+
+class Ruling(Base):
+    """What the High Court of Justice ruled on a law. Copied from app/rulings.py by the import."""
+
+    __tablename__ = "rulings"
+    __table_args__ = (
+        UniqueConstraint("decision_id", "case_number"),
+        CheckConstraint("effect <> 'partly_void' OR void_part IS NOT NULL", name="part_is_named"),
+        CheckConstraint("effect <> 'postponed' OR effective_on IS NOT NULL", name="postponed_until"),
+        CheckConstraint("effect <> 'frozen' OR checked_on IS NOT NULL", name="frozen_when_checked"),
+        CheckConstraint(
+            "(basis = 'person') = (confirmed_by IS NOT NULL AND confirmed_on IS NOT NULL)",
+            name="person_confirmed",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigIntPK, primary_key=True)
+    decision_id: Mapped[int] = mapped_column(ForeignKey("decisions.id", ondelete="CASCADE"))
+    case_number: Mapped[str] = mapped_column(String(32))
+    ruled_on: Mapped[date] = mapped_column(Date)
+    effect: Mapped[Effect] = mapped_column(
+        Enum(Effect, native_enum=False, length=16, create_constraint=True, name="known_effect"))
+    # Null: the ruling doesn't name a day.
+    effective_on: Mapped[date | None] = mapped_column(Date)
+    void_part: Mapped[str | None] = mapped_column(Text)
+    # When someone last looked whether a frozen part got its final ruling.
+    checked_on: Mapped[date | None] = mapped_column(Date)
+    quote: Mapped[str] = mapped_column(Text)
+    source_url: Mapped[str] = mapped_column(Text)
+    basis: Mapped[Basis] = mapped_column(Enum(Basis, native_enum=False, length=16))
+    # A role, never a name.
+    confirmed_by: Mapped[str | None] = mapped_column(String(64))
+    confirmed_on: Mapped[date | None] = mapped_column(Date)
 
 
 class Scope(str, enum.Enum):

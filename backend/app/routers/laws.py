@@ -13,7 +13,7 @@ from ..configuration import settings
 from ..covered import COVERED
 from ..db import get_db
 from ..excerpt import official_excerpt
-from ..models import Decision, DecisionSource, Scope, Validity
+from ..models import Decision, DecisionSource, Effect, Ruling, Scope, Validity
 from ..knesset import as_utc
 from ..schemas import CoverageOut, DecisionDetail, DecisionListItem
 
@@ -54,7 +54,7 @@ async def list_laws(request: Request, db: AsyncSession = Depends(get_db)):
     by it, so a visitor's political views never have to be sent here.
     """
     order = Decision.published_at.desc().nulls_last(), Decision.id.desc()
-    full = or_(COVERED, Decision.maybe_repealed_by_id.is_not(None))
+    full = or_(COVERED, Decision.maybe_repealed_by_id.is_not(None), Decision.rulings.any())
     covered = await db.scalars(select(Decision).where(full).options(selectinload(Decision.repeals)).order_by(*order))
     # Nothing else is known of the others, and there are thousands of them.
     older = await db.execute(
@@ -121,7 +121,7 @@ async def list_summaries(request: Request, db: AsyncSession = Depends(get_db)):
 @router.get("/laws/example", response_model=DecisionDetail | None)
 async def get_example(db: AsyncSession = Depends(get_db)):
     """The law the home page explains the site with, once chosen and analysed.
-    Never a repealed or temporary one."""
+    Never a repealed, void or temporary one."""
     if not settings.example_bill:
         return None
     return await db.scalar(
@@ -130,6 +130,7 @@ async def get_example(db: AsyncSession = Depends(get_db)):
             Decision.external_id == settings.example_bill,
             Decision.analyzed_at.is_not(None),
             ~Decision.repeal.has(),
+            ~Decision.rulings.any(Ruling.effect == Effect.void),
             Decision.maybe_repealed_by_id.is_(None),
             ~Decision.validity.has(Validity.scope != Scope.none),
         )

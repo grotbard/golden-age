@@ -33,6 +33,14 @@ Knesset. A title alone never marks a law as repealed. A repeal read by AI says s
 on the site until a person has confirmed it. Later amendments are not tracked, and
 end dates only partly, so the site never says that a law is in force.
 
+## Laws that the High Court voided
+
+The feed has no court rulings, so `backend/app/rulings.py` lists the known ones by
+hand, each with its quote and the ruling's address at the court. The list may not be
+complete. The import and the daily check copy it, and name an entry whose law isn't
+stored. A void law isn't a repealed one: it has its own notice and its own group in
+the visitor's results, and its end date is no longer shown.
+
 ## Laws with an end date
 
 `backend/app/known_validity.py` lists what each official summary says about the

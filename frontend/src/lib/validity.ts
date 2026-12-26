@@ -17,13 +17,16 @@ export const isPermanent = (v: Validity) => v.outcome?.startsWith('permanent') ?
 export const isPastDate = (law: Law, today = israeliToday()) =>
   law.validity?.scope === 'whole' && !isPermanent(law.validity) && isBefore(lastDate(law.validity), today)
 
-/**
- * Every law is in exactly one group. One that was both repealed and passed its
- * date is repealed. "standing" says only that we found neither.
- */
-export type Group = 'standing' | 'past_date' | 'repealed'
-export const groupOf = (law: Law, today = israeliToday()): Group =>
-  law.repeal ? 'repealed' : isPastDate(law, today) ? 'past_date' : 'standing'
+/** The ruling that voided all of the law. */
+export const voidedBy = (law: Law) => law.rulings?.find((r) => r.effect === 'void')
 
-/** A law that was repealed or passed its date, or that nobody checked since, is described as it was when passed. */
+/**
+ * Every law is in exactly one group: the first that fits of void, repealed and
+ * past its date. "standing" says only that we found none of them.
+ */
+export type Group = 'standing' | 'past_date' | 'repealed' | 'void'
+export const groupOf = (law: Law, today = israeliToday()): Group =>
+  voidedBy(law) ? 'void' : law.repeal ? 'repealed' : isPastDate(law, today) ? 'past_date' : 'standing'
+
+/** A law that was voided, repealed or passed its date, or that nobody checked since, is described as it was when passed. */
 export const isDescribedAsPassed = (law: Law) => isOlder(law) || groupOf(law) !== 'standing'

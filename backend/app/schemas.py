@@ -5,7 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validat
 
 from .axes import AXES_BY_KEY
 from .domains import Domain
-from .models import Basis, Scope, Step, Validity, VoteMethod, VoteResult
+from .models import Basis, Effect, Scope, Step, Validity, VoteMethod, VoteResult
 
 
 class _Orm(BaseModel):
@@ -69,6 +69,8 @@ class RepealOut(_Orm):
     effective_on: date
     basis: Basis
     source_url: str
+    # The repealed law had not come into force yet.
+    before_start: bool
     # The law that repealed it.
     repealing: LawRef
 
@@ -79,6 +81,16 @@ class RepealedOut(_Orm):
     effective_on: date
     basis: Basis
     decision: LawRef
+
+
+class RulingOut(_Orm):
+    """What the High Court ruled on a law."""
+
+    case_number: str
+    ruled_on: date
+    effect: Effect
+    source_url: str
+    basis: Basis
 
 
 class ValidityOut(_Orm):
@@ -125,6 +137,7 @@ class DecisionListItem(_Orm):
     tags: list[TagSummary]
     repeal: RepealOut | None
     repeals: list[RepealedOut]
+    rulings: list[RulingOut]
     # Null unless the law, or part of it, is known to be temporary.
     validity: ValidityOut | None
     # New, and nobody has checked whether it repeals another law or is temporary.

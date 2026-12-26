@@ -254,7 +254,7 @@ def rush(data: Data) -> Chart | None:
             remark=_percent(len(end), len(during)) if during else None,
         ))
         if ended:
-            ending = [f"המושב האחרון הסתיים ב־{_day(session.end_date)}, לפני הבחירות. זה היה גם סוף הכנסת ה־{TERM}, "
+            ending = [f"המושב האחרון הסתיים ב־{_day(session.end_date)}, לפני הבחירות. זה היה המושב האחרון של הכנסת ה־{TERM}, "
                       f"ולכן קיץ {year} לא טיפוסי."]
     notes: list[Sentence] = [["האחוז ליד כל קיץ הוא מתוך כל החוקים שעברו באותו מושב."]]
     if ended:

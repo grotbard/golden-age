@@ -7,7 +7,7 @@ import httpx
 import pytest
 from sqlalchemy import func, select
 
-from app import knesset, open_questions, repeals, sync, validity, votes
+from app import knesset, open_questions, repeals, rulings, sync, validity, votes
 from app.configuration import settings
 from app.known_validity import KnownValidity
 from app.main import app, lifespan
@@ -92,6 +92,7 @@ def lists(monkeypatch):
         monkeypatch.setattr(repeals, "KNOWN_REPEALS", known_repeals)
         monkeypatch.setattr(validity, "KNOWN_VALIDITY", known_validity)
         monkeypatch.setattr(validity, "KNOWN_OUTCOMES", ())
+        monkeypatch.setattr(rulings, "KNOWN_RULINGS", ())
     fill()
     return fill
 

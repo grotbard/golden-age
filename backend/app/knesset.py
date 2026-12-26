@@ -16,6 +16,7 @@ from .covered import COVERED, FIRST_COVERED_TERM, is_covered
 from .models import ALSO_UNCONFIRMED, Decision, DecisionSource
 from .open_questions import mark_open_questions
 from .repeals import apply_repeals, queue_reviews
+from .rulings import apply_rulings
 from .validity import ValidityResult, apply_validity, stop_quoting
 
 log = logging.getLogger(__name__)
@@ -286,6 +287,8 @@ class ImportResult:
     # Laws waiting for someone to check whether they repeal another.
     to_review: int
     validity: ValidityResult
+    # Bills in app/rulings.py that aren't stored.
+    unknown_rulings: list[int]
 
 
 async def apply_lists(db: AsyncSession) -> tuple[int, ValidityResult]:
@@ -302,6 +305,7 @@ async def import_laws(db: AsyncSession, client: httpx.AsyncClient) -> ImportResu
     bills = await read_laws(client)
     bills += await read_moved(client, await absent(db, bills))
     laws = await write_laws(db, bills)
+    unknown_rulings = await apply_rulings(db)
     to_review, validity = await apply_lists(db)
     await db.commit()
-    return ImportResult(laws, to_review, validity)
+    return ImportResult(laws, to_review, validity, unknown_rulings)

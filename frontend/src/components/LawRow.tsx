@@ -6,9 +6,9 @@ import { splitTitle } from '../lib/title'
 import type { Law, Summaries } from '../lib/types'
 import type { Verdict, VerdictKind } from '../lib/verdict'
 import { BasicLawLabel } from './BasicLawLabel'
-import { EndDateLabel } from './EndDateNotice'
 import { OpenQuestionsLabel } from './OpenQuestions'
-import { RepealedLabel, RepealsLine } from './RepealNotice'
+import { RepealsLine } from './RepealNotice'
+import { EndedLabel } from './RulingNotice'
 import { VerdictBadge } from './VerdictBadge'
 
 export interface Row {
@@ -35,7 +35,7 @@ export function LawRow({ law, verdict, summaries, showOutcome = false, votedOn, 
   return (
     <li className="py-6">
       <article>
-        {law.repeal ? <RepealedLabel repeal={law.repeal} /> : <EndDateLabel validity={law.validity} />}
+        <EndedLabel law={law} />
         <OpenQuestionsLabel law={law} />
         {(showOutcome || LABELLED.includes(verdict.kind)) && <div className="mb-2"><VerdictBadge kind={verdict.kind} /></div>}
         <h3 className="text-xl font-semibold leading-snug">

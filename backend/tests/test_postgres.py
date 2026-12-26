@@ -143,9 +143,10 @@ async def test_the_migration(owner, handler, name):
 
     # Not while a law would become visible.
     await owner.post("/api/laws", json=LAW)
+    version = await rows(handler, "SELECT version_num FROM alembic_version")
     refused = alembic(name, "downgrade", "0013")
     assert refused.returncode != 0 and "Nothing was changed: 1 laws were added by hand" in refused.stderr
-    assert await rows(handler, "SELECT version_num FROM alembic_version") == [("0014",)]
+    assert await rows(handler, "SELECT version_num FROM alembic_version") == version
     assert (await owner.delete("/api/laws/by-bill/5001")).status_code == 204
     assert alembic(name, "downgrade", "0013").returncode == 0
     await handler.engine.dispose()
