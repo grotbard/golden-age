@@ -1,8 +1,9 @@
-import { Link, NavLink, Outlet } from 'react-router'
+import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import { useSession } from '../lib/session'
-import { useScroll } from '../lib/useScroll'
+import { historyEntry, useScroll } from '../lib/useScroll'
 import { BrowserViewsNotice } from './BrowserViewsNotice'
 import { Checked } from './Checked'
+import { CatchCrash } from './ErrorPage'
 import { NOT_REVIEWED } from './Notes'
 import { SignInLink } from './SignInLink'
 
@@ -22,6 +23,7 @@ const nav = ({ isActive }: { isActive: boolean }) =>
 
 export function Layout() {
   const { user, loading, logout, epoch } = useSession()
+  const place = historyEntry(useLocation())
   useScroll()
   return (
     <div className="flex min-h-screen flex-col">
@@ -56,7 +58,7 @@ export function Layout() {
       </header>
 
       <BrowserViewsNotice key={`${user?.id}-${epoch}`} />
-      <main id="main" tabIndex={-1} className="flex-1 outline-none"><Outlet /></main>
+      <main id="main" tabIndex={-1} className="flex-1 outline-none"><CatchCrash place={place}><Outlet /></CatchCrash></main>
 
       <footer className="mt-20 bg-ink text-white">
         <div className="wrap grid gap-8 py-12 sm:grid-cols-3">
