@@ -1,4 +1,4 @@
-import { Route, Routes } from 'react-router-dom'
+import { Route, Routes } from 'react-router'
 import { expect, it } from 'vitest'
 import { VoteSection } from '../components/VoteSection'
 import type { FinalVote, LawVote, Legislator } from '../lib/types'

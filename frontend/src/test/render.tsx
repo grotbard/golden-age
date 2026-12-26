@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { StaticRouter } from 'react-router-dom/server'
+import { StaticRouter } from 'react-router'
 import { vi } from 'vitest'
 import { SessionProvider } from '../lib/session'
 import type { Positions } from '../lib/types'
@@ -17,5 +17,6 @@ export function render(page: ReactNode, location: string, positions: Positions |
     </QueryClientProvider>,
   )
   vi.unstubAllGlobals()
-  return html
+  // The router's own mark on every link, for a feature we don't use.
+  return html.replaceAll(' data-discover="true"', '')
 }

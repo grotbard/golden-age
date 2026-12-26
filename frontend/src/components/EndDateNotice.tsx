@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { formatDate } from '../lib/format'
 import type { Outcome, Validity, ValidityDetail } from '../lib/types'
 import { isBefore, isPermanent, lastDate } from '../lib/validity'

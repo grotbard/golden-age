@@ -1,5 +1,5 @@
 import { useDeferredValue, useMemo, useState } from 'react'
-import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router'
 import { Choices } from '../components/Choices'
 import { KnessetSelect } from '../components/KnessetSelect'
 import { MonthList } from '../components/MonthList'

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { BrowserRouter } from 'react-router-dom'
+import { Router } from '../components/Router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Positions } from './types'
 
@@ -59,7 +59,7 @@ async function openTab(address = '/views') {
   const root = createRoot(document.body.appendChild(document.createElement('div')))
   tabs.push(root)
   act(() => root.render(
-    <BrowserRouter><SessionProvider><Look />{address.startsWith('/login') && <LoginPage />}</SessionProvider></BrowserRouter>,
+    <Router><SessionProvider><Look />{address.startsWith('/login') && <LoginPage />}</SessionProvider></Router>,
   ))
   await settle()
   return {

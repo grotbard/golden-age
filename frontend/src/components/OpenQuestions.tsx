@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { isOlder, OLDER_NOT_CHECKED } from '../lib/covered'
 import type { Law } from '../lib/types'
 

@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { Mark } from '../components/Layout'
 import { LawRow, type Row } from '../components/LawRow'
 import { MonthList } from '../components/MonthList'

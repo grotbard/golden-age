@@ -1,5 +1,5 @@
 import { useDeferredValue } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router'
 import { ListSkeleton, LoadError } from '../components/Notes'
 import { useLegislators } from '../lib/queries'
 import { useTitle } from '../lib/useTitle'

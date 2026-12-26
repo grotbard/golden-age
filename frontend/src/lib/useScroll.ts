@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { useLocation, useNavigationType, type Location } from 'react-router-dom'
+import { useLocation, useNavigationType, type Location } from 'react-router'
 import { readPlace, writePlace } from './listState'
 
 const GIVE_UP_AFTER = 10_000

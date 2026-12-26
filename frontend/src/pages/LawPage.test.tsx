@@ -1,4 +1,4 @@
-import { Route, Routes } from 'react-router-dom'
+import { Route, Routes } from 'react-router'
 import { expect, it } from 'vitest'
 import { NOT_REVIEWED } from '../components/Notes'
 import { formatDate } from '../lib/format'

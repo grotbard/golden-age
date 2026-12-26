@@ -1,4 +1,4 @@
-import { Route, Routes } from 'react-router-dom'
+import { Route, Routes } from 'react-router'
 import { expect, it } from 'vitest'
 import { listAddress, measures, toPanels } from '../lib/trends'
 import type { Bar, Chart, Law, Trends } from '../lib/types'

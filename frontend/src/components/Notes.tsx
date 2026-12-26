@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 
 export const NOT_REVIEWED = 'הניתוח נעשה בבינה מלאכותית ועוד לא נבדק בידי גורם בלתי תלוי.'
 

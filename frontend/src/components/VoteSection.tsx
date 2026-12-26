@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { formatDate } from '../lib/format'
 import { useLawVote } from '../lib/queries'
 import type { FactionVotes, FinalVote, VoteTotals } from '../lib/types'

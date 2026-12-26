@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Link, useLocation } from 'react-router-dom'
+import { Link, useLocation } from 'react-router'
 import { rememberReturn } from '../lib/returnTo'
 
 /** To the sign-in page, and back here afterwards. */
