@@ -106,6 +106,8 @@ def _problem(entry: KnownValidity, law: Decision, changed: bool) -> str | None:
         and (changed or entry.summary_until in dates_in(summary))
     ):
         return "`summary_until` is for a published law whose summary states another year"
+    if entry.at_latest and not entry.valid_until:
+        return "`at_latest` needs a date"
     if entry.quote is None:
         if entry.valid_until:
             return "a date needs a quote"
@@ -231,6 +233,10 @@ async def check_validity(
                 result.to_read[step.earlier] = f"followed by bill {step.bill}, which was repealed"
             else:
                 ends[step.earlier] = step
+    # The results count a chain by its last law, which only its own repeal can settle.
+    for bill, (next_bill, _) in following.items():
+        if laws[bill].id in repealed:
+            result.to_read[bill] = f"repealed, yet bill {next_bill} came after it"
     if errors:
         raise InvalidValidity("app/known_validity.py: " + "; ".join(errors))
 
@@ -254,6 +260,7 @@ async def check_validity(
         result.rows[laws[entry.bill].id] = {
             "scope": entry.scope,
             "valid_until": entry.valid_until,
+            "at_latest": entry.at_latest,
             "quote": entry.quote,
             "law_url": entry.law_url,
             "summary_until": entry.summary_until,
@@ -262,7 +269,7 @@ async def check_validity(
             "followed_by_id": laws[end.bill].id if end else None,
             "outcome": end.how if end else None,
             "followed_until": new.valid_until if new else None,
-            "followed_at_latest": bool(end and end.at_latest),
+            "followed_at_latest": bool(new and new.at_latest),
             "next_id": laws[next_bill].id if next_bill else None,
             "next_step": next_step,
             "basis": Basis.person if confirmed else Basis.ai,

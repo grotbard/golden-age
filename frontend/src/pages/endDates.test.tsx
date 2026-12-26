@@ -15,8 +15,9 @@ beforeEach(() => void vi.useFakeTimers({ now: new Date('2025-12-31T22:30:00Z') }
 afterEach(() => void vi.useRealTimers())
 
 const until = (valid_until: string | null, more: Partial<Validity> = {}): Validity =>
-  ({ scope: 'whole', valid_until, source: 'summary', law_url: null, basis: 'ai', extended_by: null, extended_until: null,
-    followed_by: null, outcome: null, followed_until: null, followed_at_latest: false, ...more })
+  ({ scope: 'whole', valid_until, at_latest: false, source: 'summary', law_url: null, basis: 'ai', extended_by: null, extended_until: null,
+    followed_by: null, outcome: null, followed_until: null, followed_at_latest: false,
+    next_id: null, next_step: null, ...more })
 const later = { id: 9, title: 'חוק מאריך', published_at: null }
 const REPEAL: Law['repeal'] = { effective_on: '2025-01-01', basis: 'ai', source_url: 'https://x', repealing: later }
 const law = (validity: Validity | null, more: Partial<Law> = {}): Law => ({
@@ -151,6 +152,17 @@ it.each([
   expect(groupOf(law(old))).toBe('past_date')
   expect(text(row(law(old)))).toContain(`תוקף החוק היה עד ${day('2024-03-31')}. ${said}`)
   expect(text(row(law(old)))).not.toContain('ייתכן שהוארך')
+})
+
+it('says that the later law was found by AI too, together with the date when one is shown', () => {
+  const next = { followed_by: later, outcome: 'permanent' } as const
+  expect(text(page(until('2024-03-31', next)))).toContain('ההגבלה בזמן והחוק המאוחר זוהו בבינה מלאכותית וטרם אושרו בידי אדם.')
+  expect(text(page(until('2024-03-31', { ...next, outcome: 'replaced' })))).toContain('התאריך והחוק המאוחר זוהו בבינה מלאכותית וטרם אושרו בידי אדם.')
+  expect(text(page(until('2024-03-31', { ...next, basis: 'person' })))).not.toContain('זוהו בבינה מלאכותית')
+})
+
+it('says when a law can end before its date', () => {
+  expect(text(row(law(until('2029-04-01', { at_latest: true }))))).toContain(`לפי התקציר, החוק נקבע עד ${day('2029-04-01')} לכל המאוחר.`)
 })
 
 it('says on the law page when the summary states another year', () => {

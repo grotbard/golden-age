@@ -51,6 +51,21 @@ it('counts repealed laws apart from the rest', () => {
   expect(page).not.toContain('בתוקף')
 })
 
+it('counts a chain once, and links to the laws that are not counted', () => {
+  const validity: Law['validity'] = {
+    scope: 'whole', valid_until: null, at_latest: false, source: 'summary', law_url: null, basis: 'ai', extended_by: null, extended_until: null,
+    followed_by: null, outcome: null, followed_until: null, followed_at_latest: false, next_id: 2, next_step: 'extended',
+  }
+  const chain = [{ ...law('2026-01-01'), validity }, { ...law('2026-01-01'), id: 2, validity: { ...validity, next_id: 3 } }]
+  const page = home(VIEWS, [...chain, { ...law('2026-01-01'), id: 3 }])
+  expect(page).toContain('חוקים שלא מצאנו שבוטלו או הסתיימו (1)')
+  expect(page).toContain('חוקים מהסדרים שכבר נספרו (2)')
+  expect(page).toContain('href="/laws?continued=1"')
+  expect(page).toContain('הסדר שהוארך כמה פעמים, או שהפך לקבוע, נספר פעם אחת.')
+  expect(page).not.toContain('שעוד לא ניתחנו')
+  expect(home(VIEWS, [...chain, { ...law(null), id: 3 }])).toContain('חוק אחד שנספר הוארך או הפך לקבוע בחוק מאוחר יותר שעוד לא ניתחנו.')
+})
+
 it('speaks of one analysed law in the singular', () => {
   expect(home(VIEWS, [law('2026-01-01')])).toContain('זה כולל רק את החוק היחיד שניתחנו עד עכשיו. הוא')
 })

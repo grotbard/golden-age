@@ -1,9 +1,9 @@
 import { useMemo } from 'react'
 import type { Row } from '../components/LawRow'
+import { countChains, type Counted, type ResultGroup } from './chains'
 import { useAxes, useLaws } from './queries'
 import type { Law, Summaries } from './types'
 import { useSession } from './session'
-import { groupOf, israeliToday, type Group } from './validity'
 import { computeVerdict, countOutcomes, type Verdict } from './verdict'
 
 /** Every law with this visitor's verdict, worked out in the browser. */
@@ -30,22 +30,34 @@ export function useRows() {
 export const hasText = (law: Law, summaries: Summaries) => Boolean(summaries[law.id]) || law.repeals.length > 0
 
 /**
- * Repealed laws, and laws past their stated date, are counted apart: the three
- * groups together account for every analysed law, and outcomes cover the first.
+ * Repealed laws, laws past their stated date, and laws whose chain is counted by
+ * another law are counted apart: the four groups together account for every
+ * analysed law, and outcomes cover the first.
  */
 export function countRows(rows: Row[]) {
-  const today = israeliToday()
-  const groups: Record<Group, Row[]> = { standing: [], past_date: [], repealed: [] }
-  for (const row of rows) if (row.law.analyzed_at) groups[groupOf(row.law, today)].push(row)
-  const { analysed: standing, counts } = countOutcomes(groups.standing.map((r) => r.verdict))
-  const [pastDate, repealed] = [groups.past_date.length, groups.repealed.length]
-  return { analysed: standing + pastDate + repealed, standing, pastDate, repealed, counts }
+  const { groups, chains, lastNotAnalysed } = countChains(rows.map((r) => r.law))
+  const size = (group: ResultGroup) => [...groups.values()].filter((g) => g === group).length
+  const { analysed: standing, counts } = countOutcomes(rows.filter((r) => groups.get(r.law.id) === 'standing').map((r) => r.verdict))
+  const [pastDate, repealed, continued] = [size('past_date'), size('repealed'), size('continued')]
+  return { analysed: standing + pastDate + repealed + continued, standing, pastDate, repealed, continued, counts, groups, chains, lastNotAnalysed }
 }
 
-/** The clearest laws, taking turns between the two directions so neither hides the other. */
-export function clearestBothWays<T extends { verdict: Verdict }>(rows: T[], limit = 4): T[] {
-  const side = (kind: 'positive' | 'negative') =>
-    rows.filter((r) => r.verdict.kind === kind).sort((a, b) => Math.abs(b.verdict.score) - Math.abs(a.verdict.score))
+/**
+ * The clearest laws, taking turns between the two directions so neither hides
+ * the other. At most one from each chain.
+ */
+export function clearestBothWays<T extends { law: { id: number }; verdict: Verdict }>(rows: T[], chains: Counted['chains'], limit = 4): T[] {
+  const seen = new Set<number>()
+  const clear = rows
+    .filter((r) => r.verdict.kind === 'positive' || r.verdict.kind === 'negative')
+    .sort((a, b) => Math.abs(b.verdict.score) - Math.abs(a.verdict.score))
+    .filter(({ law }) => {
+      const own = chains.get(law.id) ?? []
+      if (own.some((chain) => seen.has(chain))) return false
+      own.forEach((chain) => seen.add(chain))
+      return true
+    })
+  const side = (kind: 'positive' | 'negative') => clear.filter((r) => r.verdict.kind === kind)
   const [toward, away] = [side('positive'), side('negative')]
   const mixed: T[] = []
   for (let i = 0; i < limit; i++) mixed.push(...toward.slice(i, i + 1), ...away.slice(i, i + 1))
