@@ -46,12 +46,12 @@ async def main(limit: int) -> None:
             decision = await db.get_one(Decision, decision_id)
             try:
                 analysis, model = await analyse(client, decision.title, decision.official_summary)
+                rejected = apply_analysis(decision, analysis, model)
             except (TaggingError, ValidationError, anthropic.APIConnectionError,
                     anthropic.RateLimitError, anthropic.InternalServerError) as exc:
                 failed += 1
                 print(f"✗ {decision.title}: {type(exc).__name__}: {exc}")
                 return
-            rejected = apply_analysis(decision, analysis, model)
             await db.commit()
             note = f" ({rejected} rejected: quote not in source)" if rejected else ""
             print(f"✓ {decision.title}: {len(decision.tags)} tags{note}")

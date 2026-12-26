@@ -98,8 +98,15 @@ async def analyse(client: AsyncAnthropic, title: str, summary: str) -> tuple[Law
 
 
 def apply_analysis(decision: Decision, analysis: LawAnalysis, model: str) -> int:
-    """Store the result on the decision. Returns how many tags were rejected."""
+    """Store the result on the decision. Returns how many tags were rejected.
+
+    Raises TaggingError, leaving the decision untouched, when the model tagged
+    the law but no quote checks out: that is a failed analysis, whereas an
+    empty tag list from the model means the law has no impact on any axis.
+    """
     tags = supported_tags(analysis, decision.official_summary or "")
+    if analysis.tags and not tags:
+        raise TaggingError(f"all {len(analysis.tags)} tags rejected: quotes not in source")
     # Reuse rows by axis: SQLAlchemy inserts before it deletes, so replacing a
     # row outright would break the one-tag-per-axis constraint.
     existing = {tag.axis: tag for tag in decision.tags}
