@@ -28,6 +28,7 @@ async def _run_migrations() -> None:
     def upgrade() -> None:
         cfg = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
         cfg.set_main_option("script_location", str(Path(__file__).resolve().parents[1] / "alembic"))
+        cfg.attributes["configure_logger"] = False
         command.upgrade(cfg, "head")
 
     log.info("Applying database migrations")

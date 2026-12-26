@@ -60,3 +60,18 @@ async def test_unusable_model_output_is_an_error():
     fake = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(parse=AsyncMock(return_value=reply))))
     with pytest.raises(TaggingError):
         await analyse(fake, "t", "s")
+
+
+async def test_retagging_replaces_tags(db):
+    await upsert_bill(db, BILL)
+    await db.commit()
+    apply_analysis(await load(db), analysis(("welfare", -2, "קצבת הנכות"), ("economy", -1, "החוק")), "old")
+    await db.commit()
+
+    # Same axis again (unique per law), one axis gone, one new.
+    apply_analysis(await load(db), analysis(("welfare", -1, "החוק מרחיב"), ("judiciary", 1, "החוק")), "new")
+    await db.commit()
+    law = await load(db)
+    assert {(t.axis, t.direction, t.quote) for t in law.tags} == {
+        ("welfare", -1, "החוק מרחיב"), ("judiciary", 1, "החוק")}
+    assert law.analysis_model == "new"

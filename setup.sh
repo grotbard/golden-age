@@ -84,7 +84,7 @@ cat <<'NEXT'
 Setup complete. Next steps:
 
   1. Optional: add Google OAuth credentials to backend/.env.
-     See docs/SETUP.md for how to create the Google OAuth client.
+     See README.md for how to create the Google OAuth client.
 
   2. Start Postgres (listens on 5434 to avoid clashing with a local install):
        ./db.sh start            # native, data in ~/pgdata/golden-age

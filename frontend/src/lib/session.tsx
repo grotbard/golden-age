@@ -69,8 +69,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       await api.put('/api/profile', { positions: next, consent: true })
       writeLocal(null)
     } else {
-      // Withdrawing consent also removes the copy saved earlier.
-      if (savedToAccount) await api.del('/api/profile')
+      // Without consent no server copy may remain, even one we failed to load.
+      if (user) await api.del('/api/profile')
       writeLocal(next)
     }
     setPositions(next)
@@ -78,7 +78,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }
 
   async function clearPositions() {
-    if (savedToAccount) await api.del('/api/profile')
+    if (user) await api.del('/api/profile')
     forget()
   }
 

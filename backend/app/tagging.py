@@ -100,7 +100,17 @@ async def analyse(client: AsyncAnthropic, title: str, summary: str) -> tuple[Law
 def apply_analysis(decision: Decision, analysis: LawAnalysis, model: str) -> int:
     """Store the result on the decision. Returns how many tags were rejected."""
     tags = supported_tags(analysis, decision.official_summary or "")
-    decision.tags = [DecisionTag(**tag.model_dump()) for tag in tags]
+    # Reuse rows by axis: SQLAlchemy inserts before it deletes, so replacing a
+    # row outright would break the one-tag-per-axis constraint.
+    existing = {tag.axis: tag for tag in decision.tags}
+    updated = []
+    for draft in tags:
+        row = existing.get(draft.axis) or DecisionTag(axis=draft.axis)
+        row.direction = draft.direction
+        row.explanation = draft.explanation
+        row.quote = draft.quote
+        updated.append(row)
+    decision.tags = updated
     decision.plain_summary = analysis.plain_summary.strip()
     decision.analyzed_at = datetime.now(timezone.utc)
     decision.analysis_model = model
