@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { api, ApiError } from './api'
+import { clearListState } from './listState'
 import type { Positions, User } from './types'
 
 /**
@@ -84,12 +85,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   function forget() {
     writeLocal(null)
+    clearListState()
     setPositions(null)
     setSaved(false)
   }
 
   async function logout() {
     await api.post('/api/auth/logout')
+    clearListState()
     if (savedToAccount) forget()
     setUser(null)
   }

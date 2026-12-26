@@ -1,0 +1,180 @@
+import { Link } from 'react-router-dom'
+import { Mark } from '../components/Layout'
+import { LawRow, type Row } from '../components/LawRow'
+import { MonthList } from '../components/MonthList'
+import { ListSkeleton, LoadError, NotReviewed } from '../components/Notes'
+import { mainTag, TwoViews } from '../components/TwoViews'
+import { VERDICTS } from '../components/VerdictBadge'
+import { countLaws } from '../lib/format'
+import { useAxes, useExample, useSummaries } from '../lib/queries'
+import { useSession } from '../lib/session'
+import { splitTitle } from '../lib/title'
+import { clearestBothWays, useRows } from '../lib/useRows'
+import { useTitle } from '../lib/useTitle'
+import { OUTCOMES, type Outcome } from '../lib/verdict'
+
+const LATEST = 8
+/** With fewer analysed laws, big totals would claim more than they show. */
+const ENOUGH_FOR_TOTALS = 100
+
+export function HomePage() {
+  useTitle()
+  const { laws, rows, topics, analysed, counts } = useRows()
+  const summaries = useSummaries()
+  const { positions } = useSession()
+  const failed = laws.isError || summaries.isError
+
+  return (
+    <>
+      {positions && analysed > 0
+        ? <Result rows={rows} analysed={analysed} counts={counts} />
+        : <Intro />}
+
+      {topics.length > 0 && (
+        <section className="wrap pt-14">
+          <h2 className="text-heading">לפי נושא</h2>
+          <ul className="mt-4 flex flex-wrap gap-2.5">
+            {topics.map(({ axis, count }) => (
+              <li key={axis.key}>
+                <Link to={`/laws?topic=${axis.key}`} className="pill">
+                  {axis.name} <span aria-label={countLaws(count)}>{count}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <section className="wrap pt-14">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-6">
+          <h2 className="text-title">החוקים האחרונים</h2>
+          <Link to="/laws" className="link min-h-11 content-center font-medium">לכל החוקים</Link>
+        </div>
+        {failed ? (
+          <LoadError text="לא הצלחנו לטעון את החוקים." onRetry={() => Promise.all([laws.refetch(), summaries.refetch()])} />
+        ) : !laws.data || !summaries.data ? (
+          <ListSkeleton />
+        ) : (
+          <Latest rows={rows} analysed={analysed} summaries={summaries.data} />
+        )}
+      </section>
+    </>
+  )
+}
+
+function Latest({ rows, analysed, summaries }: { rows: Row[]; analysed: number; summaries: NonNullable<ReturnType<typeof useSummaries>['data']> }) {
+  const explained = rows.filter((r) => summaries[r.law.id])
+  const waiting = rows.length - explained.length
+  return (
+    <>
+      <p className="text-ink-soft">
+        {analysed === 0 ? 'עדיין לא ניתחנו את החוקים, ולכן מוצג התקציר הרשמי של הכנסת.'
+          : analysed < rows.length && `ניתחנו ${countLaws(analysed)} מתוך ${rows.length.toLocaleString('he-IL')}. בשאר מוצג התקציר הרשמי.`}
+      </p>
+      <MonthList rows={explained.slice(0, LATEST)} summaries={summaries} />
+      {waiting > 0 && (
+        <p className="border-t border-line pt-5">
+          <Link to="/laws?waiting=1" className="link inline-block min-h-11 content-center font-medium">
+            {waiting === 1 ? 'עוד חוק אחד ממתין לתקציר של הכנסת' : `עוד ${countLaws(waiting)} ממתינים לתקציר של הכנסת`}
+          </Link>
+        </p>
+      )}
+    </>
+  )
+}
+
+function Intro() {
+  const example = useExample()
+  const axes = useAxes()
+  const law = example.data
+  const axis = law && axes.data?.find((a) => a.key === mainTag(law.tags)?.axis)
+  const title = law && splitTitle(law.title)
+  return (
+    <section className="overflow-hidden bg-gold">
+      <div className="wrap relative grid items-center gap-10 py-10 sm:py-16 lg:min-h-[30rem] lg:grid-cols-[5fr_6fr] lg:gap-14">
+        <div className="relative z-[1]">
+          <h1 className="text-display">אותו חוק,<br />שתי דעות</h1>
+          <p className="mt-5 max-w-lg text-lg">
+            כאן רואים מה כל חוק של הכנסת משנה בפועל, ואם הוא מתקרב לעמדות שלך או מתרחק מהן.
+          </p>
+          <div className="mt-7 flex flex-wrap items-center gap-x-6 gap-y-3">
+            <Link to="/views" className="btn-primary px-7 text-lg">לשאלון: עשר שאלות</Link>
+            <Link to="/laws" className="link min-h-11 content-center font-medium">לכל החוקים</Link>
+          </div>
+          <p className="mt-4 text-sm">בלי הרשמה. התשובות נשארות בדפדפן שלך.</p>
+        </div>
+        {law && axis && title ? (
+          <div className="min-w-0">
+            <p className="mb-3 text-lg font-semibold leading-snug">
+              <Link to={`/laws/${law.id}`} className="link decoration-ink/60">{title.subject}</Link>
+              {title.details && <span className="block text-sm font-normal">{title.details}</span>}
+            </p>
+            <TwoViews law={law} axis={axis} />
+          </div>
+        ) : (
+          // The two halves of the logo, large: the page is whole without an example.
+          <Mark className="hidden h-[26rem] w-[26rem] justify-self-center lg:block" />
+        )}
+      </div>
+    </section>
+  )
+}
+
+/** Shown only on this visitor's screen; nothing here goes into a link or the page title. */
+function Result({ rows, analysed, counts }: { rows: Row[]; analysed: number; counts: Record<Outcome, number> }) {
+  const summaries = useSummaries()
+  const totals = analysed >= ENOUGH_FOR_TOTALS
+  const clearest = clearestBothWays(rows)
+  const topics = (useAxes().data ?? [])
+    .map((axis) => {
+      const points = rows.flatMap((r) => r.verdict.contributions.filter((c) => c.tag.axis === axis.key).map((c) => c.points))
+      return { axis, toward: points.filter((p) => p > 0).length, away: points.filter((p) => p < 0).length }
+    })
+    .filter((t) => t.toward + t.away > 0)
+    .sort((a, b) => b.toward + b.away - a.toward - a.away)
+
+  return (
+    <section>
+      <div className="bg-gold">
+        <div className="wrap py-9 sm:py-12">
+          <h1 className="max-w-3xl text-title">{totals ? 'מה הכנסת עשתה, מול העמדות שלך' : 'החוקים שניתחנו, מול העמדות שלך'}</h1>
+          <p className="mt-3 max-w-2xl text-lg">
+            זה כולל רק את {countLaws(analysed)} שניתחנו עד עכשיו. הם לא מדגם מייצג של עבודת הכנסת.
+          </p>
+          <Link to="/views" className="link mt-2 inline-block min-h-11 content-center font-medium">עדכון העמדות שלי</Link>
+        </div>
+      </div>
+      <div className="wrap pt-8">
+        <dl className={totals ? 'grid grid-cols-2 gap-6 sm:grid-cols-3 lg:grid-cols-6' : 'flex flex-wrap gap-x-6 gap-y-1'}>
+          {OUTCOMES.filter((o) => counts[o] > 0).map((o) => (
+            <div key={o} className={`flex ${totals ? 'flex-col-reverse justify-end' : 'flex-row-reverse items-baseline gap-1.5'} ${o === 'positive' ? 'text-match' : o === 'negative' ? 'text-clash' : ''}`}>
+              <dt className="font-medium"><span aria-hidden>{VERDICTS[o].icon} </span>{VERDICTS[o].label}</dt>
+              <dd className={totals ? 'text-4xl font-bold' : 'font-bold'}>{counts[o].toLocaleString('he-IL')}</dd>
+            </div>
+          ))}
+        </dl>
+        <div className="mt-2"><NotReviewed /></div>
+        {clearest.length > 0 && (
+          <>
+            <h2 className="mt-8 text-heading">חוקים בולטים, לכאן ולכאן</h2>
+            <ul className="mt-3 divide-y divide-line border-t-2 border-ink">
+              {clearest.map((r) => <LawRow key={r.law.id} {...r} summaries={summaries.data ?? (summaries.isError ? null : undefined)} />)}
+            </ul>
+            <h2 className="mt-4 text-heading">הנושאים שמאחורי זה</h2>
+            <ul className="mt-2 grid gap-x-10 sm:grid-cols-2">
+              {topics.map(({ axis, toward, away }) => (
+                <li key={axis.key} className="flex items-baseline justify-between gap-4 border-b border-line py-1">
+                  <Link className="link min-h-11 content-center" to={`/laws?topic=${axis.key}`}>{axis.name}</Link>
+                  <span className="shrink-0 font-semibold">
+                    <span className="text-match">▲ {toward}<span className="sr-only"> מתקרבים</span></span>{' '}
+                    <span className="ms-2 text-clash">▼ {away}<span className="sr-only"> מתרחקים</span></span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </div>
+    </section>
+  )
+}

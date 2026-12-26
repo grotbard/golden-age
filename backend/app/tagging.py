@@ -67,15 +67,18 @@ def _normalise(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
-def supported_tags(analysis: LawAnalysis, summary: str) -> list[TagDraft]:
-    """Keep one tag per axis, and only those whose quote is really in the source."""
+def check_tags(analysis: LawAnalysis, summary: str) -> tuple[list[TagDraft], list[TagDraft]]:
+    """Split into (kept, rejected): one tag per axis, with a quote really in the source."""
     source = _normalise(summary)
     kept: dict[str, TagDraft] = {}
+    rejected = []
     for tag in analysis.tags:
         quote = _normalise(tag.quote)
-        if tag.axis in AXES_BY_KEY and quote and quote in source:
-            kept.setdefault(tag.axis, tag)
-    return list(kept.values())
+        if tag.axis in AXES_BY_KEY and tag.axis not in kept and quote and quote in source:
+            kept[tag.axis] = tag
+        else:
+            rejected.append(tag)
+    return list(kept.values()), rejected
 
 
 async def analyse(title: str, summary: str) -> tuple[LawAnalysis, str]:
@@ -96,7 +99,7 @@ def apply_analysis(decision: Decision, analysis: LawAnalysis, model: str) -> int
     the law but no quote checks out: that is a failed analysis, whereas an
     empty tag list from the model means the law has no impact on any axis.
     """
-    tags = supported_tags(analysis, decision.official_summary or "")
+    tags, rejected = check_tags(analysis, decision.official_summary or "")
     if analysis.tags and not tags:
         raise TaggingError(f"all {len(analysis.tags)} tags rejected: quotes not in source")
     # Reuse rows by axis: SQLAlchemy inserts before it deletes, so replacing a
@@ -114,6 +117,7 @@ def apply_analysis(decision: Decision, analysis: LawAnalysis, model: str) -> int
     decision.analyzed_at = datetime.now(timezone.utc)
     decision.analysis_model = model
     decision.analysis_version = ANALYSIS_VERSION
+    decision.analysis_partial = bool(rejected)
     decision.analyses.add(
         DecisionAnalysis(
             analyzed_at=decision.analyzed_at,
@@ -122,6 +126,7 @@ def apply_analysis(decision: Decision, analysis: LawAnalysis, model: str) -> int
             source_summary=decision.official_summary or "",
             plain_summary=decision.plain_summary,
             tags=[tag.model_dump() for tag in tags],
+            rejected_tags=[tag.model_dump() for tag in rejected],
         )
     )
-    return len(analysis.tags) - len(tags)
+    return len(rejected)

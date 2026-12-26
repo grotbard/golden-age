@@ -1,35 +1,81 @@
 import { Link, NavLink, Outlet } from 'react-router-dom'
 import { googleLoginUrl } from '../lib/api'
 import { useSession } from '../lib/session'
+import { useScroll } from '../lib/useScroll'
+import { NOT_REVIEWED } from './Notes'
+import { SignInMessage } from './SignInMessage'
+
+/** One square, two opposite halves: the same law from two sides. */
+export function Mark({ className = '' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 32 32" className={className} aria-hidden>
+      <rect width="32" height="32" rx="3" className="fill-gold" />
+      <path d="M16 6a10 10 0 0 1 0 20z" className="fill-ink" />
+      <path d="M16 6a10 10 0 0 0 0 20z" className="fill-white" />
+    </svg>
+  )
+}
 
 const nav = ({ isActive }: { isActive: boolean }) =>
-  isActive ? 'font-bold underline underline-offset-8' : 'hover:underline underline-offset-8'
+  `flex min-h-11 items-center border-b-[3px] pt-[3px] ${isActive ? 'border-gold font-semibold' : 'border-transparent hover:border-line'}`
 
 export function Layout() {
   const { user, googleEnabled, logout } = useSession()
+  useScroll()
   return (
-    <>
-      <header className="border-b border-line bg-white">
-        <div className="mx-auto flex max-w-4xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-4">
-          <Link to="/" className="font-display text-2xl font-bold text-brand">תור הזהב</Link>
-          <nav className="flex gap-5">
-            <NavLink to="/" end className={nav}>חוקים</NavLink>
+    <div className="flex min-h-screen flex-col">
+      <a href="#main" className="btn-primary absolute start-4 top-2 z-10 -translate-y-20 focus:translate-y-0">דילוג לתוכן</a>
+      <header className="border-b border-line">
+        <div className="wrap flex flex-wrap items-center gap-x-8 pt-3 sm:pt-0">
+          <Link to="/" className="flex items-center gap-2.5 text-xl font-bold sm:py-4">
+            <Mark className="h-8 w-8" />תור הזהב
+          </Link>
+          <nav aria-label="ראשי" className="order-last flex w-full gap-6 sm:order-none sm:w-auto">
+            <NavLink to="/laws" className={nav}>כל החוקים</NavLink>
             <NavLink to="/views" className={nav}>העמדות שלי</NavLink>
             <NavLink to="/method" className={nav}>איך זה עובד</NavLink>
           </nav>
           <div className="ms-auto text-sm">
             {user ? (
               <span className="flex items-center gap-3">
-                {user.full_name || user.email}
-                <button className="underline" onClick={() => void logout()}>יציאה</button>
+                <span className="max-w-32 truncate">{user.full_name || user.email}</span>
+                <button className="link min-h-11" onClick={() => void logout()}>יציאה</button>
               </span>
             ) : (
-              googleEnabled && <a className="btn-quiet" href={googleLoginUrl}>כניסה עם Google</a>
+              googleEnabled && <a className="btn-quiet" href={googleLoginUrl}>כניסה</a>
             )}
           </div>
         </div>
       </header>
-      <main className="mx-auto max-w-4xl px-4 py-8"><Outlet /></main>
-    </>
+
+      <SignInMessage />
+      <main id="main" tabIndex={-1} className="flex-1 outline-none"><Outlet /></main>
+
+      <footer className="mt-20 bg-ink text-white">
+        <div className="wrap grid gap-8 py-12 sm:grid-cols-3">
+          <section>
+            <h2 className="font-semibold text-gold">המקור</h2>
+            <p className="mt-2 text-white/85">
+              החוקים, התקצירים הרשמיים והמסמכים מגיעים מהמאגר הפתוח של הכנסת. האתר עצמאי ואינו אתר רשמי של הכנסת.
+            </p>
+          </section>
+          <section>
+            <h2 className="font-semibold text-gold">השיטה</h2>
+            <p className="mt-2 text-white/85">בינה מלאכותית מסמנת מה כל חוק משנה, עם ציטוט. נוסחה גלויה משווה את זה לעמדות. {NOT_REVIEWED}</p>
+            <Link to="/method" className="mt-2 inline-block underline underline-offset-4">איך זה עובד</Link>
+          </section>
+          <section>
+            <h2 className="font-semibold text-gold">הפרטיות</h2>
+            <p className="mt-2 text-white/85">
+              ההשוואה לעמדות שלך נעשית בדפדפן. העמדות נשמרות בחשבון רק אם ביקשת, ואפשר למחוק אותן בכל רגע.
+            </p>
+            <Link to="/views" className="mt-2 inline-block underline underline-offset-4">העמדות שלי</Link>
+          </section>
+        </div>
+        <div className="wrap pb-6 text-sm text-white/85">
+          <p className="flex items-center gap-2 border-t border-white/20 pt-5"><Mark className="h-5 w-5" />תור הזהב</p>
+        </div>
+      </footer>
+    </div>
   )
 }

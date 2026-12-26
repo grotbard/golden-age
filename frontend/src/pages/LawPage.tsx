@@ -1,93 +1,265 @@
-import { Link, useParams } from 'react-router-dom'
+import type { ReactNode } from 'react'
+import { Link, useLocation, useParams } from 'react-router-dom'
+import { LoadError, NotReviewed } from '../components/Notes'
+import { mainTag, TwoViews } from '../components/TwoViews'
 import { VerdictBadge } from '../components/VerdictBadge'
-import { formatDate, useAxes, useLaw } from '../lib/queries'
+import { ApiError } from '../lib/api'
+import { groupDocuments, type NamedDoc, type Stage } from '../lib/documents'
+import { formatDate } from '../lib/format'
+import { useAxes, useLaw } from '../lib/queries'
 import { useSession } from '../lib/session'
+import { splitTitle } from '../lib/title'
+import type { Axis, LawDetail, Positions } from '../lib/types'
+import { useTitle } from '../lib/useTitle'
 import { computeVerdict } from '../lib/verdict'
 
 export function LawPage() {
   const { id = '' } = useParams()
-  const { data: law, isPending } = useLaw(id)
+  const { data: law, error, refetch } = useLaw(id)
+  // Back to the list with the search and topic it had.
+  const list = `/laws${(useLocation().state as { search?: string } | null)?.search ?? ''}`
   const axes = useAxes()
   const { positions } = useSession()
+  const missing = error instanceof ApiError && error.status === 404
+  useTitle(missing ? 'החוק לא נמצא' : error ? 'החוק לא נטען' : law ? splitTitle(law.title).subject : 'חוק')
 
-  if (isPending) return <p>טוען…</p>
-  if (!law) return <p role="alert">החוק לא נמצא. <Link className="underline" to="/">לכל החוקים</Link></p>
+  if (error) {
+    return (
+      <div className="wrap py-16">
+        <h1 className="text-title">{missing ? 'החוק לא נמצא' : 'החוק לא נטען'}</h1>
+        {missing ? <p className="mt-3 text-lg">אין אצלנו חוק בכתובת הזאת.</p>
+          : <LoadError text="לא הצלחנו לטעון את פרטי החוק. ייתכן שזו תקלה זמנית." onRetry={() => refetch()} />}
+        <Link to={list} className="link mt-5 inline-block min-h-11 content-center font-medium">לכל החוקים</Link>
+      </div>
+    )
+  }
+  if (!law) return <Skeleton />
 
-  const verdict = computeVerdict(law, positions ?? {})
+  const { subject } = splitTitle(law.title)
+  const docs = groupDocuments(law.documents)
+  const bare = !law.plain_summary && !law.official_summary
+  const tag = mainTag(law.tags)
+  const axis = axes.data?.find((a) => a.key === tag?.axis)
+
   return (
-    <article className="space-y-6">
-      <header>
-        <Link to="/" className="text-sm underline">לכל החוקים</Link>
-        <h1 className="mt-3 text-3xl font-bold">{law.title}</h1>
-        <p className="mt-2 text-ink/75">
-          {[formatDate(law.published_at), law.committee, law.initiative && `יוזמה: ${law.initiative}`]
-            .filter(Boolean).join(' · ')}
-        </p>
+    <article>
+      <header className="bg-gold">
+        <div className="wrap pb-6 pt-2">
+          <Link to={list} className="link inline-block min-h-11 content-center decoration-ink/60">לכל החוקים</Link>
+          <h1 className="max-w-4xl text-title">{subject}</h1>
+          <p className="mt-2 max-w-4xl">השם הרשמי: {law.title}</p>
+          <p className="mt-1">
+            {[law.published_at && `פורסם ב־${formatDate(law.published_at)}`, law.committee, law.initiative && `יוזמה ${law.initiative}`]
+              .filter(Boolean).join(' · ')}
+          </p>
+        </div>
       </header>
 
-      {law.plain_summary && (
-        <section>
-          <h2 className="text-xl font-bold">בקצרה</h2>
-          <p className="mt-2 text-lg">{law.plain_summary}</p>
-        </section>
-      )}
-
-      <section className="card">
-        <div className="flex flex-wrap items-center gap-3">
-          <h2 className="text-xl font-bold">מה זה אומר לגביך</h2>
-          {(positions || !law.analyzed_at) && <VerdictBadge kind={verdict.kind} />}
+      <div className="wrap grid gap-x-14 gap-y-12 pt-12 lg:grid-cols-[minmax(0,1fr)_19rem]">
+        <div className="space-y-14">
+          <WhatChanges law={law} />
+          {/* The vote result goes here, once votes are imported. */}
+          {/* With no summary, the law's path is the best account of it. */}
+          {bare && <Path law={law} stages={docs.stages} wide />}
+          {law.analyzed_at && <ForYou law={law} axes={axes.data ?? []} positions={positions} />}
+          {axis && (
+            <section>
+              <h2 className="text-heading">שני צדדים של אותו חוק</h2>
+              <p className="mb-5 mt-1 text-ink-soft">שתי עמדות לדוגמה, זהות לכל מי שנכנס לדף.</p>
+              <TwoViews law={law} axis={axis} evidence={!positions /* with views, the reasons are listed above */} />
+            </section>
+          )}
+          {law.plain_summary && law.official_summary && (
+            <details className="border-y border-line py-3">
+              <summary className="min-h-11 cursor-pointer content-center text-lg font-semibold">התקציר הרשמי המלא</summary>
+              <p className="max-w-[42rem] whitespace-pre-line pb-3 pt-2 font-law text-lg leading-relaxed">{law.official_summary}</p>
+            </details>
+          )}
         </div>
-        {!law.analyzed_at && <p className="mt-3">עוד לא ניתחנו את החוק הזה. אפשר לקרוא את התקציר והמסמכים הרשמיים.</p>}
-        {law.analyzed_at && law.tags.length === 0 && <p className="mt-3">לא מצאנו בחוק שינוי באף אחד מהנושאים שבשאלון.</p>}
-        {!positions && law.tags.length > 0 && (
-          <p className="mt-3">כדי לקבל תשובה אישית, <Link to="/views" className="underline">מלאו את השאלון</Link>.</p>
-        )}
-        <ul className="mt-4 divide-y divide-line">
-          {law.tags.map((tag) => {
-            const axis = axes.data?.find((a) => a.key === tag.axis)
-            const points = verdict.contributions.find((c) => c.tag === tag)?.points
-            return (
-              <li key={tag.axis} className="py-4">
-                <p className="font-bold">{axis?.name}</p>
-                <p>
-                  {Math.abs(tag.direction) === 2 ? 'שינוי מרכזי' : 'שינוי מוגבל'} לכיוון:{' '}
-                  {tag.direction > 0 ? axis?.positive_pole : axis?.negative_pole}
-                </p>
-                <p className="mt-1">{tag.explanation}</p>
-                <blockquote className="mt-2 border-s-2 border-line ps-3 text-ink/75">
-                  „{tag.quote}” <span className="text-sm">(מתוך התקציר הרשמי)</span>
-                </blockquote>
-                {positions && (
-                  <p className="mt-2 text-sm font-medium">
-                    {points === undefined ? 'לא נספר: אין לך עמדה בנושא'
-                      : points > 0 ? 'מתקרב לעמדה שלך'
-                      : points < 0 ? 'מתרחק מהעמדה שלך' : 'העמדה שלך ניטרלית'}
-                  </p>
-                )}
-              </li>
-            )
-          })}
-        </ul>
-        {law.analyzed_at && (
-          <p className="text-sm text-ink/75">
-            התקציר והסיווג נוצרו בבינה מלאכותית ({law.analysis_model}) ועלולים לטעות.{' '}
-            <Link to="/method" className="underline">איך זה עובד</Link>
-          </p>
-        )}
-      </section>
-
-      <section>
-        <h2 className="text-xl font-bold">המקור הרשמי</h2>
-        {law.official_summary
-          ? <p className="mt-2 whitespace-pre-line">{law.official_summary}</p>
-          : <p className="mt-2">הכנסת לא פרסמה תקציר לחוק הזה.</p>}
-        <ul className="mt-4 space-y-1">
-          <li><a className="underline" href={law.source_url} target="_blank" rel="noreferrer">דף החוק באתר הכנסת</a></li>
-          {law.documents.map((d) => (
-            <li key={d.url}><a className="underline" href={d.url} target="_blank" rel="noreferrer">{d.title} ({d.format})</a></li>
-          ))}
-        </ul>
-      </section>
+        <Sources law={law} docs={docs} showPath={!bare} />
+      </div>
     </article>
+  )
+}
+
+function WhatChanges({ law }: { law: LawDetail }) {
+  if (law.plain_summary) {
+    return (
+      <section>
+        <h2 className="text-heading">מה משתנה</h2>
+        <p className="mt-3 max-w-[42rem] text-xl leading-relaxed">{law.plain_summary}</p>
+        <div className="mt-3 space-y-1">
+          <NotReviewed>
+            המקור הוא התקציר הרשמי, והמודל {law.analysis_model}. נותח ב־{formatDate(law.analyzed_at)}.{' '}
+            <Link to="/method" className="link">איך זה עובד</Link>
+          </NotReviewed>
+          {law.analysis_partial && (
+            <p className="text-sm font-medium">הניתוח חלקי: חלק מהסימונים של המודל נפסלו בבדיקה האוטומטית.</p>
+          )}
+        </div>
+      </section>
+    )
+  }
+  if (law.official_summary) {
+    return (
+      <section>
+        <h2 className="text-heading">מה משתנה, לפי התקציר הרשמי</h2>
+        <p className="mt-3 max-w-[42rem] whitespace-pre-line font-law text-xl leading-relaxed">{law.official_summary}</p>
+        <p className="mt-4 text-ink-soft">עוד לא ניתחנו את החוק הזה, ולכן אין כאן השוואה לעמדות.</p>
+      </section>
+    )
+  }
+  return (
+    <section>
+      <h2 className="text-heading">עוד אין תקציר לחוק הזה</h2>
+      <p className="mt-3 max-w-[42rem] text-xl leading-relaxed">
+        הכנסת עוד לא פרסמה תקציר, ובלעדיו אנחנו לא מנתחים את החוק ולא משווים אותו לעמדות. הנוסח המלא והדרך שעבר בכנסת נמצאים כאן בדף.
+      </p>
+    </section>
+  )
+}
+
+function ForYou({ law, axes, positions }: { law: LawDetail; axes: Axis[]; positions: Positions | null }) {
+  if (law.tags.length === 0) {
+    return (
+      <section>
+        <h2 className="text-heading">מה זה אומר לגביך</h2>
+        <p className="mt-3 text-lg">לא מצאנו בחוק הזה שינוי באף אחד מהנושאים שבשאלון.</p>
+        <div className="mt-2"><NotReviewed /></div>
+      </section>
+    )
+  }
+  if (!positions) {
+    return (
+      <section className="flex flex-wrap items-center justify-between gap-4 rounded bg-wash p-5 sm:p-6">
+        <div>
+          <h2 className="text-heading">מה זה אומר לגביך</h2>
+          <p className="mt-1">עשר שאלות קצרות, בלי הרשמה, והתשובה תופיע כאן.</p>
+        </div>
+        <Link to="/views" className="btn-primary">לשאלון</Link>
+      </section>
+    )
+  }
+  const verdict = computeVerdict(law, positions)
+  return (
+    <section>
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 className="text-heading">מה זה אומר לגביך</h2>
+        <VerdictBadge kind={verdict.kind} />
+      </div>
+      <ul className="mt-4 divide-y divide-line border-y border-line">
+        {law.tags.map((tag) => {
+          const axis = axes.find((a) => a.key === tag.axis)
+          const points = verdict.contributions.find((c) => c.tag === tag)?.points
+          return (
+            <li key={tag.axis} className="py-5">
+              <div className="flex flex-wrap justify-between gap-x-6">
+                <h3 className="font-semibold">{axis?.name}</h3>
+                <p className={`font-semibold ${points ? (points > 0 ? 'text-match' : 'text-clash') : 'text-ink-soft'}`}>
+                  {points === undefined ? 'לא נספר: דילגת על הנושא'
+                    : points > 0 ? '▲ מתקרב לעמדות שלך'
+                    : points < 0 ? '▼ מתרחק מהעמדות שלך' : 'לא נספר: העמדה שלך באמצע'}
+                </p>
+              </div>
+              <p className="mt-1">
+                {Math.abs(tag.direction) === 2 ? 'שינוי מרכזי' : 'שינוי מוגבל'} לכיוון: {tag.direction > 0 ? axis?.positive_pole : axis?.negative_pole}
+              </p>
+              <p className="mt-1 text-ink-soft">{tag.explanation}</p>
+              <blockquote className="mt-2 border-s-4 border-gold ps-4 font-law text-lg">„{tag.quote}”</blockquote>
+            </li>
+          )
+        })}
+      </ul>
+      <div className="mt-3"><NotReviewed /></div>
+    </section>
+  )
+}
+
+function Sources({ law, docs, showPath }: { law: LawDetail; docs: ReturnType<typeof groupDocuments>; showPath: boolean }) {
+  return (
+    <aside aria-labelledby="sources" className="lg:border-s lg:border-line lg:ps-8">
+      <h2 id="sources" className="text-heading">המקור הרשמי</h2>
+      {docs.final && (
+        <a className="btn-primary mt-4 w-full" href={docs.final.url} target="_blank" rel="noreferrer">הנוסח שפורסם ({docs.final.format})</a>
+      )}
+      <ul className="mt-3 space-y-1">
+        {docs.unofficial && <li><DocLink url={docs.unofficial.url}>נוסח נוח לקריאה, לא רשמי ({docs.unofficial.format})</DocLink></li>}
+        <li><DocLink url={law.source_url}>דף החוק באתר הכנסת</DocLink></li>
+      </ul>
+
+      {showPath && <div className="mt-8"><Path law={law} stages={docs.stages} /></div>}
+
+      {docs.background.length > 0 && (
+        <details className="mt-3 border-t border-line pt-3">
+          <summary className="min-h-11 cursor-pointer content-center font-medium">חומרי רקע ({docs.background.length})</summary>
+          <p className="text-sm text-ink-soft">הכנסת לא נותנת שמות לרוב המסמכים האלה, ולכן הם ממוספרים.</p>
+          <ul className="mt-1 text-sm">
+            {docs.background.map((d, n) => <li key={d.url}><DocLink url={d.url}>{n + 1}. {d.title} ({d.format})</DocLink></li>)}
+          </ul>
+        </details>
+      )}
+    </aside>
+  )
+}
+
+function Path({ law, stages, wide = false }: { law: LawDetail; stages: Stage[]; wide?: boolean }) {
+  if (stages.length === 0) return null
+  const steps: Stage[] = [...stages, { name: 'פורסם כחוק', docs: [] }]
+  // Side by side on a wide column, stacked on phones and in the sidebar.
+  const row = wide ? 'sm:flex-1 sm:pb-0 sm:ps-0 sm:pt-7' : ''
+  return (
+    <section>
+      <h2 className={wide ? 'text-heading' : 'font-semibold'}>הדרך בכנסת</h2>
+      <ol className={`mt-3 ${wide ? 'sm:mt-5 sm:flex' : ''}`}>
+        {steps.map((stage, i) => {
+          const last = i === steps.length - 1
+          return (
+            <li key={stage.name} className={`relative pb-5 ps-7 ${row}`}>
+              {!last && (
+                <span aria-hidden className={`absolute bottom-0 start-[7px] top-3 w-0.5 bg-line ${wide ? 'sm:bottom-auto sm:end-0 sm:start-3 sm:top-[7px] sm:h-0.5 sm:w-auto' : ''}`} />
+              )}
+              <span aria-hidden className={`absolute start-0 top-1.5 h-4 w-4 rounded-full border-[3px] border-ink ${wide ? 'sm:top-0' : ''} ${last ? 'bg-gold' : 'bg-white'}`} />
+              <span className="font-medium">{stage.name}</span>
+              {last && law.published_at && <span className="block text-sm text-ink-soft">{formatDate(law.published_at)}</span>}
+              <StageDocs docs={stage.docs} />
+            </li>
+          )
+        })}
+      </ol>
+    </section>
+  )
+}
+
+/** The first document of each name; more under the same name are folded away. */
+function StageDocs({ docs }: { docs: NamedDoc[] }) {
+  const first = docs.filter((d, i) => docs.findIndex((x) => x.name === d.name) === i)
+  const rest = docs.filter((d) => !first.includes(d))
+  const links = (list: NamedDoc[]) => list.map((d) => (
+    <span key={d.url} className="block text-sm"><DocLink url={d.url}>{d.name} ({d.format})</DocLink></span>
+  ))
+  return (
+    <>
+      {links(first)}
+      {rest.length > 0 && (
+        <details className="text-sm">
+          <summary className="min-h-8 cursor-pointer content-center">עוד גרסאות ({rest.length})</summary>
+          {links(rest)}
+        </details>
+      )}
+    </>
+  )
+}
+
+const DocLink = ({ url, children }: { url: string; children: ReactNode }) => (
+  <a className="link inline-block py-1" href={url} target="_blank" rel="noreferrer">{children}</a>
+)
+
+function Skeleton() {
+  return (
+    <div role="status">
+      <span className="sr-only">טוען את החוק</span>
+      <div className="bg-gold"><div className="wrap space-y-4 py-9"><div className="h-10 w-2/3 rounded bg-ink/15" /><div className="h-5 w-1/3 rounded bg-ink/15" /></div></div>
+      <div className="wrap space-y-4 motion-safe:animate-pulse pt-12"><div className="h-7 w-40 rounded bg-line" /><div className="h-5 max-w-2xl rounded bg-wash" /><div className="h-5 max-w-xl rounded bg-wash" /></div>
+    </div>
   )
 }

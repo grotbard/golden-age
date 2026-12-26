@@ -1,9 +1,10 @@
+import logging
 import secrets
 from urllib.parse import urlencode
 
 import httpx
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,6 +20,7 @@ from ..security import (
     set_session_cookie,
 )
 
+log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -26,6 +28,18 @@ GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
 GOOGLE_JWKS_URL = "https://www.googleapis.com/oauth2/v3/certs"
 
 OAUTH_STATE_COOKIE = "golden_oauth_state"
+
+
+class SignInFailed(Exception):
+    """Google sign-in could not be completed."""
+
+
+def _back_to_site(outcome: str) -> RedirectResponse:
+    """The visitor came by a link, so every outcome is a page, never raw JSON.
+    The site turns `outcome` (ok, cancelled, failed) into a message."""
+    response = RedirectResponse(f"{settings.frontend_url}/?login={outcome}")
+    response.delete_cookie(OAUTH_STATE_COOKIE, path="/")
+    return response
 
 
 @router.get("/config")
@@ -37,10 +51,8 @@ async def auth_config() -> dict:
 @router.get("/google/login")
 async def google_login() -> RedirectResponse:
     if not settings.google.configured:
-        raise HTTPException(
-            status.HTTP_503_SERVICE_UNAVAILABLE,
-            "Google OAuth is not configured on this server",
-        )
+        log.error("Google sign-in requested, but it is not configured")
+        return _back_to_site("failed")
     state = secrets.token_urlsafe(24)
     params = {
         "client_id": settings.google.client_id,
@@ -82,27 +94,16 @@ async def _verify_google_id_token(id_token: str) -> dict:
             issuer=["https://accounts.google.com", "accounts.google.com"],
         )
     except (StopIteration, KeyError, jwt.PyJWTError) as exc:
-        raise HTTPException(
-            status.HTTP_401_UNAUTHORIZED, f"Invalid Google identity token: {exc}"
-        ) from exc
+        raise SignInFailed(f"invalid identity token: {exc}") from exc
 
 
-@router.get("/google/callback")
-async def google_callback(
-    request: Request,
-    code: str | None = None,
-    state: str | None = None,
-    error: str | None = None,
-    db: AsyncSession = Depends(get_db),
-) -> RedirectResponse:
-    if error:
-        return RedirectResponse(f"{settings.frontend_url}/?login=failed")
-    if not code:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Missing authorization code")
-
+async def _google_claims(request: Request, code: str | None, state: str | None) -> dict:
+    """Exchange the callback's code for the verified identity behind it."""
     expected_state = request.cookies.get(OAUTH_STATE_COOKIE)
     if not expected_state or not state or not secrets.compare_digest(state, expected_state):
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "OAuth state mismatch")
+        raise SignInFailed("state mismatch")
+    if not code:
+        raise SignInFailed("no authorization code")
 
     async with httpx.AsyncClient(timeout=10) as client:
         token_res = await client.post(
@@ -116,17 +117,32 @@ async def google_callback(
             },
         )
     if token_res.status_code != 200:
-        raise HTTPException(
-            status.HTTP_401_UNAUTHORIZED, "Google token exchange failed"
-        )
-
+        raise SignInFailed(f"token exchange returned {token_res.status_code}")
     id_token = token_res.json().get("id_token")
     if not id_token:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Google response had no id_token")
+        raise SignInFailed("no id_token in the response")
 
     claims = await _verify_google_id_token(id_token)
     if not claims.get("email_verified", False):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Google email is not verified")
+        raise SignInFailed("email is not verified")
+    return claims
+
+
+@router.get("/google/callback")
+async def google_callback(
+    request: Request,
+    code: str | None = None,
+    state: str | None = None,
+    error: str | None = None,
+    db: AsyncSession = Depends(get_db),
+) -> RedirectResponse:
+    if error:
+        return _back_to_site("cancelled" if error == "access_denied" else "failed")
+    try:
+        claims = await _google_claims(request, code, state)
+    except (SignInFailed, httpx.HTTPError, ValueError) as exc:
+        log.warning("Google sign-in failed: %s", exc)
+        return _back_to_site("failed")
 
     user = (
         await db.execute(select(User).where(User.google_sub == claims["sub"]))
@@ -141,9 +157,8 @@ async def google_callback(
 
     # Google shares identity only, never political views. The frontend loads
     # the saved profile next and offers the questionnaire if there is none.
-    response = RedirectResponse(f"{settings.frontend_url}/?login=ok")
+    response = _back_to_site("ok")
     set_session_cookie(response, create_session_token(user))
-    response.delete_cookie(OAUTH_STATE_COOKIE, path="/")
     return response
 
 

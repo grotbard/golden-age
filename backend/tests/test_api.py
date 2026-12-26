@@ -1,6 +1,10 @@
+import httpx
+import pytest
 from sqlalchemy import func, select
 
+from app.configuration import settings
 from app.models import PoliticalProfile
+from app.routers import auth as auth_router
 
 VIEWS = {"economy": {"position": 2, "importance": 1}}
 
@@ -36,6 +40,33 @@ async def test_deleting_account_deletes_views(client, auth, db):
     assert (await client.get("/api/auth/me", headers=auth)).status_code == 401
 
 
-async def test_google_callback_rejects_forged_state(client):
-    res = await client.get("/api/auth/google/callback?code=x&state=forged")
-    assert res.status_code == 400
+@pytest.mark.parametrize("query,outcome", [
+    ("error=access_denied", "cancelled"),
+    ("error=server_error", "failed"),
+    ("code=x&state=forged", "failed"),
+    ("", "failed"),
+])
+async def test_failed_google_sign_in_returns_to_the_site(client, query, outcome):
+    res = await client.get(f"/api/auth/google/callback?{query}")
+    assert res.status_code == 307
+    assert res.headers["location"] == f"{settings.frontend_url}/?login={outcome}"
+    assert "golden_session" not in res.headers.get("set-cookie", "")
+
+
+async def test_google_errors_return_to_the_site(client, monkeypatch):
+    async def unreachable(*args):
+        raise httpx.ConnectError("no network")
+
+    monkeypatch.setattr(auth_router, "_google_claims", unreachable)
+    res = await client.get("/api/auth/google/callback?code=x&state=y")
+    assert res.headers["location"].endswith("/?login=failed")
+
+
+async def test_google_sign_in_opens_a_session(client, monkeypatch):
+    async def claims(*args):
+        return {"sub": "g9", "email": "New@example.com"}
+
+    monkeypatch.setattr(auth_router, "_google_claims", claims)
+    res = await client.get("/api/auth/google/callback?code=x&state=y")
+    assert res.headers["location"].endswith("/?login=ok")
+    assert (await client.get("/api/auth/me")).json()["email"] == "new@example.com"

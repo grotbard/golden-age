@@ -1,36 +1,65 @@
+import type { ReactNode } from 'react'
+import { LoadError, NOT_REVIEWED } from '../components/Notes'
 import { useAxes } from '../lib/queries'
+import { useTitle } from '../lib/useTitle'
 import { THRESHOLD } from '../lib/verdict'
 
 export function MethodPage() {
+  useTitle('איך זה עובד')
   const axes = useAxes()
   return (
-    <div className="space-y-8">
-      <h1 className="text-3xl font-bold">איך זה עובד</h1>
-      <section className="space-y-2">
-        <h2 className="text-xl font-bold">מאיפה המידע</h2>
-        <p>רשימת החוקים, התקצירים הרשמיים והמסמכים מגיעים מהמאגר הפתוח של הכנסת. כרגע האתר כולל חוקים שהתקבלו בקריאה שלישית, ועדיין לא החלטות ממשלה.</p>
-      </section>
-      <section className="space-y-2">
-        <h2 className="text-xl font-bold">איך חוק מסווג</h2>
-        <p>מודל בינה מלאכותית קורא את התקציר הרשמי ומסמן באילו נושאים החוק משנה את המצב, לאיזה כיוון ובאיזו עוצמה. כל סימון חייב לכלול ציטוט, וסימון שהציטוט שלו לא מופיע בתקציר נמחק. המודל לא מקבל שום מידע עליך. הוא עלול לטעות, ולכן המקור מוצג תמיד.</p>
-      </section>
-      <section className="space-y-2">
-        <h2 className="text-xl font-bold">איך מחושבת התוצאה שלך</h2>
-        <p>בכל נושא מכפילים את כיוון החוק (בין ‎−2 ל־2) בעמדה שלך (בין ‎−2 ל־2) ובחשיבות (1 או 2). מחברים את הנושאים ומחלקים בסכום הגבוה ביותר האפשרי, כך שהתוצאה היא בין ‎−1 ל־1.</p>
-        <p>תוצאה של {THRESHOLD} ומעלה היא חיובית עבורך, <span dir="ltr">−{THRESHOLD}</span> ומטה שלילית עבורך, וביניהן מעורבת. החישוב נעשה בדפדפן שלך.</p>
-        <p>„חיובי” פירושו שהחוק מתקרב לעמדות שסימנת. זו לא קביעה שהחוק טוב או רע, או שהוא משתלם לך כלכלית.</p>
-      </section>
-      <section>
-        <h2 className="text-xl font-bold">הנושאים</h2>
-        <ul className="mt-2 divide-y divide-line">
-          {axes.data?.map((a) => (
-            <li key={a.key} className="py-3">
-              <p className="font-bold">{a.name}</p>
-              <p>{a.negative_pole} <span aria-label="מול">↔</span> {a.positive_pole}</p>
-            </li>
-          ))}
-        </ul>
-      </section>
+    <div className="wrap py-10">
+      <h1 className="text-title">איך זה עובד</h1>
+      <p className="mt-3 max-w-2xl text-lg">מהמאגר של הכנסת, דרך ניתוח עם ציטוט, להשוואה שנעשית בדפדפן שלך.</p>
+      <div className="mt-8 divide-y divide-line border-t-2 border-ink">
+        <Part title="מאיפה המידע">
+          <p>רשימת החוקים, התקצירים הרשמיים והמסמכים מגיעים מהמאגר הפתוח של הכנסת. האתר כולל כרגע חוקים שהתקבלו בקריאה שלישית, ועדיין לא החלטות ממשלה.</p>
+        </Part>
+        <Part title="איך מנתחים חוק">
+          <p>מודל בינה מלאכותית קורא את התקציר הרשמי ומסמן באילו נושאים החוק משנה את המצב, לאיזה כיוון ובאיזו עוצמה. המודל לא מקבל שום מידע עליך.</p>
+          <p>כל סימון חייב לכלול ציטוט. אם הציטוט לא מופיע בתקציר, הסימון נפסל, ובדף החוק כתוב שהניתוח חלקי.</p>
+          <p>הבדיקה הזאת מוודאת שהציטוט אמיתי, לא שהמודל הבין אותו נכון. {NOT_REVIEWED} לכן המקור מוצג תמיד.</p>
+        </Part>
+        <Part title="איך משווים לעמדות שלך">
+          <p>בכל נושא מכפילים את כיוון החוק (בין <N>−2</N> ל־<N>2</N>) בעמדה שלך (בין <N>−2</N> ל־<N>2</N>) ובחשיבות (1, או 2 לנושא שחשוב לך במיוחד). מחברים את הנושאים ומחלקים בסכום הגבוה ביותר האפשרי, כך שהתוצאה היא בין <N>−1</N> ל־<N>1</N>.</p>
+          <ul className="list-disc space-y-1 ps-5">
+            <li>תוצאה של <N>{THRESHOLD}</N> ומעלה: החוק מתקרב לעמדות שלך.</li>
+            <li>תוצאה של <N>−{THRESHOLD}</N> ומטה: החוק מתרחק מהעמדות שלך.</li>
+            <li>ביניהן: מעורב. נושאים שונים בחוק מושכים לכיוונים מנוגדים.</li>
+          </ul>
+          <p>נושא שדילגת עליו, או שהעמדה שלך בו באמצע, לא נכנס לחישוב.</p>
+          <p>„מתקרב” לא אומר שהחוק טוב או רע, או שהוא משתלם לך כלכלית.</p>
+        </Part>
+        <Part title="מה קורה לעמדות שלך">
+          <p>ההשוואה והסינון נעשים בדפדפן. האתר תמיד טוען את כל הרשימה, כך שאי אפשר ללמוד ממנה מה סיננת. בלי חשבון, העמדות נשמרות רק בדפדפן הזה. בחשבון הן נשמרות רק אם אישרת, ואפשר למחוק אותן בכל רגע.</p>
+        </Part>
+        <Part title="הנושאים">
+          <p>לכל נושא שני קצוות. אף אחד מהם אינו „הנכון”.</p>
+          {axes.isError && <LoadError text="לא הצלחנו לטעון את הנושאים." onRetry={() => axes.refetch()} />}
+          <ul className="divide-y divide-line">
+            {axes.data?.map((a) => (
+              <li key={a.key} className="py-4">
+                <h3 className="font-semibold">{a.name}</h3>
+                <div className="mt-1 grid grid-cols-2 gap-4">
+                  <p>{a.negative_pole}</p>
+                  <p className="border-s border-line ps-4">{a.positive_pole}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </Part>
+      </div>
     </div>
+  )
+}
+
+const N = ({ children }: { children: ReactNode }) => <span dir="ltr">{children}</span>
+
+function Part({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="grid gap-x-10 gap-y-3 py-8 md:grid-cols-[14rem_minmax(0,1fr)]">
+      <h2 className="text-heading">{title}</h2>
+      <div className="max-w-2xl space-y-3">{children}</div>
+    </section>
   )
 }

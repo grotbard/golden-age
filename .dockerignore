@@ -1,0 +1,15 @@
+# The image needs only the two source trees; secrets and local state stay out.
+.git
+.claude
+**/.env
+**/.env.*
+!**/.env.example
+**/secrets
+**/passwords
+**/*.secrets
+**/*.pem
+**/.venv
+**/node_modules
+**/dist
+**/__pycache__
+**/.pytest_cache
