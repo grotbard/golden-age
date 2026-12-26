@@ -26,9 +26,9 @@ export function HomePage() {
 
   return (
     <>
-      {positions && analysed > 0
-        ? <Result rows={rows} analysed={analysed} counts={counts} />
-        : <Intro />}
+      {!positions ? <Intro />
+        : analysed > 0 ? <Result rows={rows} analysed={analysed} counts={counts} />
+        : <Saved nothingAnalysed={laws.isSuccess} />}
 
       {topics.length > 0 && (
         <section className="wrap pt-14">
@@ -115,6 +115,27 @@ function Intro() {
           // The two halves of the logo, large: the page is whole without an example.
           <Mark className="hidden h-[26rem] w-[26rem] justify-self-center lg:block" />
         )}
+      </div>
+    </section>
+  )
+}
+
+/** The visitor has answered, but there is nothing to compare the answers with. */
+function Saved({ nothingAnalysed }: { nothingAnalysed: boolean }) {
+  return (
+    <section className="bg-gold">
+      <div className="wrap py-9 sm:py-12">
+        <h1 className="text-title">העמדות שלך נשמרו</h1>
+        {/* Said only once the laws have loaded and it is known to be true. */}
+        {nothingAnalysed && (
+          <p className="mt-3 max-w-2xl text-lg">
+            עוד לא ניתחנו אף חוק, ולכן אין עדיין למה להשוות אותן. כשיהיו חוקים מנותחים, ההשוואה תופיע כאן.
+          </p>
+        )}
+        <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3">
+          <Link to="/laws" className="btn-primary">לכל החוקים</Link>
+          <Link to="/views" className="link min-h-11 content-center font-medium">עדכון העמדות שלי</Link>
+        </div>
       </div>
     </section>
   )
