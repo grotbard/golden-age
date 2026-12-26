@@ -1,7 +1,7 @@
 import pytest
 from sqlalchemy import select
 
-from app.knesset import upsert_bill
+from app.knesset import write_laws
 from app.models import Decision, DecisionAnalysis
 from app.tagging import LawAnalysis, TaggingError, apply_analysis
 
@@ -24,7 +24,7 @@ async def load(db):
 
 
 async def test_import_tag_and_reimport(client, db):
-    assert await upsert_bill(db, BILL) is True
+    assert len((await write_laws(db, [BILL])).new) == 1
     await db.commit()
     law = await load(db)
     assert law.documents[0]["url"] == "https://fs.knesset.gov.il/25/law/a.pdf"
@@ -43,17 +43,18 @@ async def test_import_tag_and_reimport(client, db):
     assert (await client.get("/api/laws/999")).status_code == 404
 
     # Same summary keeps the analysis; a changed one invalidates it.
-    assert await upsert_bill(db, BILL) is False
+    again = await write_laws(db, [BILL])
+    assert not again.new and not again.changed
     await db.commit()
     assert len((await load(db)).tags) == 1
-    await upsert_bill(db, BILL | {"SummaryLaw": "אחר"})
+    await write_laws(db, [BILL | {"SummaryLaw": "אחר"}])
     await db.commit()
     law = await load(db)
     assert law.tags == [] and law.analyzed_at is None
 
 
 async def test_retagging_replaces_tags(db):
-    await upsert_bill(db, BILL)
+    await write_laws(db, [BILL])
     await db.commit()
     apply_analysis(await load(db), analysis(("welfare", -2, "קצבת הנכות"), ("economy", -1, "החוק")), "old")
     await db.commit()
@@ -74,7 +75,7 @@ async def test_retagging_replaces_tags(db):
 
 
 async def test_all_quotes_rejected_is_a_failure_not_no_impact(db):
-    await upsert_bill(db, BILL)
+    await write_laws(db, [BILL])
     await db.commit()
     law = await load(db)
     with pytest.raises(TaggingError):

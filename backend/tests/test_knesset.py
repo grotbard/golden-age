@@ -2,7 +2,7 @@ import httpx
 import pytest
 from sqlalchemy import select
 
-from app.knesset import DOCUMENTS, IncompleteFeed, fetch_passed_bills, import_laws, read_list, upsert_bill
+from app.knesset import DOCUMENTS, IncompleteFeed, fetch_passed_bills, import_laws, read_list, write_laws
 from app.models import Decision
 
 PAGE = 100
@@ -42,7 +42,7 @@ async def test_reads_every_law_and_every_document(db):
     assert len(bills) == 101
     assert all(len(b[DOCUMENTS]) == 234 for b in bills)
 
-    await upsert_bill(db, bills[0])
+    await write_laws(db, bills[:1])
     await db.commit()
     law = await db.get(Decision, 1)
     assert len({d["url"] for d in law.documents}) == 234

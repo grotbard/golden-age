@@ -157,6 +157,17 @@ class KnessetSettings(BaseSettings):
     timeout_seconds: float = Field(default=60, ge=1)
 
 
+class SyncSettings(BaseSettings):
+    """The task inside the API that reads the Knesset's feed every day."""
+
+    model_config = _BASE_CONFIG | SettingsConfigDict(env_prefix="GOLDEN_SYNC__")
+
+    enabled: bool = False
+    # The name of the database it may write to. It runs only when the API is
+    # connected to that one, as the commands do with --db.
+    database: str = ""
+
+
 class AiSettings(BaseSettings):
     """Law analysis, run by hand through the logged-in Claude Code CLI."""
 
@@ -211,6 +222,7 @@ class Settings(BaseSettings):
     security: SecuritySettings = Field(default_factory=SecuritySettings)
     google: GoogleOAuthSettings = Field(default_factory=GoogleOAuthSettings)
     knesset: KnessetSettings = Field(default_factory=KnessetSettings)
+    sync: SyncSettings = Field(default_factory=SyncSettings)
     ai: AiSettings = Field(default_factory=AiSettings)
 
     @computed_field

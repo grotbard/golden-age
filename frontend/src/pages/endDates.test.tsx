@@ -15,7 +15,7 @@ beforeEach(() => void vi.useFakeTimers({ now: new Date('2025-12-31T22:30:00Z') }
 afterEach(() => void vi.useRealTimers())
 
 const until = (valid_until: string | null, more: Partial<Validity> = {}): Validity =>
-  ({ scope: 'whole', valid_until, at_latest: false, source: 'summary', law_url: null, basis: 'ai', extended_by: null, extended_until: null,
+  ({ scope: 'whole', valid_until, at_latest: false, source: 'summary', law_url: null, summary_changed: false, basis: 'ai', extended_by: null, extended_until: null,
     followed_by: null, outcome: null, followed_until: null, followed_at_latest: false,
     next_id: null, next_step: null, ...more })
 const later = { id: 9, title: 'חוק מאריך', published_at: null }
@@ -52,6 +52,25 @@ it('says a passed date before the verdict and the title, in lists and on the pag
   const full = page(until('2024-03-31'))
   expect(text(full)).toContain(said)
   expect(full.indexOf('לפי התקציר, תוקף')).toBeLessThan(full.indexOf('<h1'))
+})
+
+it('names the previous summary when its words are gone, and says on the page alone that nobody read the new one', () => {
+  const NOT_READ = 'התקציר הרשמי השתנה, ועוד לא בדקנו מחדש את מה שכתוב כאן על תוקף החוק.'
+  const permanent = { followed_by: later, outcome: 'permanent' as const }
+  for (const [more, said] of [
+    [{}, `לפי התקציר הקודם, תוקף החוק היה עד ${day('2024-03-31')}. ייתכן שהוארך.`],
+    [{ scope: 'part' }, `לפי התקציר הקודם, חלק מהחוק נקבע לזמן מוגבל, עד ${day('2024-03-31')}.`],
+    [{ ...permanent }, 'לפי התקציר הקודם, החוק נקבע לזמן מוגבל. ההסדר הפך לקבוע'],
+    [{ ...permanent, scope: 'part' }, 'לפי התקציר הקודם, חלק מהחוק נקבע לזמן מוגבל. ההסדר הפך לקבוע'],
+  ] as [Partial<Validity>, string][]) {
+    const old = until('2024-03-31', { ...more, summary_changed: true })
+    if (old.scope === 'whole') expect(text(row(law(old)))).toContain(said)
+    expect(text(row(law(old)))).not.toContain(NOT_READ)
+    expect(text(page(old))).toContain(said)
+    expect(text(page(old))).toContain(NOT_READ)
+    expect(groupOf(law(old))).toBe(groupOf(law({ ...old, summary_changed: false })))
+  }
+  expect(text(page(until('2024-03-31')))).not.toMatch(/הקודם|השתנה/)
 })
 
 it('describes a law past its date as it was passed, extended or not, and no other', () => {

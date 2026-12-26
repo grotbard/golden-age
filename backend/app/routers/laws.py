@@ -70,6 +70,7 @@ async def get_example(db: AsyncSession = Depends(get_db)):
             Decision.external_id == settings.example_bill,
             Decision.analyzed_at.is_not(None),
             ~Decision.repeal.has(),
+            Decision.maybe_repealed_by_id.is_(None),
             ~Decision.validity.has(Validity.scope != Scope.none),
         )
         .options(selectinload(Decision.repeals))

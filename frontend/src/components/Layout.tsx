@@ -2,6 +2,7 @@ import { Link, NavLink, Outlet } from 'react-router-dom'
 import { useSession } from '../lib/session'
 import { useScroll } from '../lib/useScroll'
 import { BrowserViewsNotice } from './BrowserViewsNotice'
+import { Checked } from './Checked'
 import { NOT_REVIEWED } from './Notes'
 import { SignInLink } from './SignInLink'
 
@@ -79,7 +80,10 @@ export function Layout() {
           </section>
         </div>
         <div className="wrap pb-6 text-sm text-white/85">
-          <p className="flex items-center gap-2 border-t border-white/20 pt-5"><Mark className="h-5 w-5" />תור הזהב</p>
+          <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-2 border-t border-white/20 pt-5">
+            <p className="flex items-center gap-2"><Mark className="h-5 w-5" />תור הזהב</p>
+            <Checked />
+          </div>
         </div>
       </footer>
     </div>

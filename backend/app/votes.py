@@ -17,7 +17,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .configuration import settings
-from .knesset import read_list
+from .knesset import as_utc, read_list
 from .models import (
     Decision, DecisionSource, FactionMembership, FinalVote, Legislator, ServicePeriod,
     VoteMethod, VoteRecord, VoteResult,
@@ -42,6 +42,8 @@ RESULTS = {
     8: VoteResult.against,
     9: VoteResult.abstained,
 }
+
+CODES = {result: code for code, result in RESULTS.items()}
 
 
 class UnexpectedVotes(Exception):
@@ -210,49 +212,135 @@ def _to_final_vote(vote: dict, rows: list[dict], members: dict[int, Legislator])
     )
 
 
-async def import_votes(db: AsyncSession, client: httpx.AsyncClient) -> dict[str, int]:
-    """Replace all members and votes with what the feed says now, for every
-    Knesset that has laws in the database."""
-    imported = select(Decision).where(Decision.source == DecisionSource.knesset_law)
-    laws = (await db.scalars(imported)).all()
-    if not laws:
-        raise UnexpectedVotes("there are no laws to find votes for: import the laws first")
-    bills = {int(law.external_id) for law in laws}
-    terms = sorted({law.term for law in laws})
-    # Reading takes minutes; no transaction stays open meanwhile.
-    await db.rollback()
+@dataclass
+class Subject:
+    """The laws whose votes are read, and the Knessets they belong to."""
 
-    members = {m.id: m for m in await _read_members(client, terms)}
+    bills: set[int]
+    terms: list[int]
+
+
+async def stored_subject(db: AsyncSession) -> Subject:
+    laws = (await db.execute(select(Decision.external_id, Decision.term).where(
+        Decision.source == DecisionSource.knesset_law))).tuples().all()
+    return Subject({int(bill) for bill, _ in laws}, sorted({term for _, term in laws if term}))
+
+
+@dataclass
+class StoredVote:
+    feed_updated_at: datetime | None
+    results: dict[int, VoteResult]
+
+
+async def stored_votes(db: AsyncSession) -> dict[int, StoredVote]:
+    """By the feed's vote id."""
+    votes = {
+        id_: (vote, StoredVote(as_utc(updated), {}))
+        for id_, vote, updated in (await db.execute(
+            select(FinalVote.id, FinalVote.external_id, FinalVote.feed_updated_at))).tuples()
+    }
+    for id_, member, result in (await db.execute(
+            select(VoteRecord.vote_id, VoteRecord.legislator_id, VoteRecord.result))).tuples():
+        votes[id_][1].results[member] = result
+    return {vote: stored for vote, stored in votes.values()}
+
+
+@dataclass
+class VotesRead:
+    bills: set[int]
+    members: dict[int, Legislator]
+    # By bill.
+    final: dict[int, FinalVote]
+    # Votes whose results changed although the feed gave the vote no new date.
+    changed_silently: list[int]
+
+
+# How many days it takes until the results of every old vote were read again.
+ROUND_DAYS = 7
+
+
+def must_read(vote: dict, stored: StoredVote | None, today: date) -> bool:
+    """Whether to ask for a vote's results. Each needs a request of its own, and there are
+    hundreds, so of those the feed doesn't call new or changed, a seventh is read each day."""
+    if stored is None or vote["Id"] % ROUND_DAYS == today.toordinal() % ROUND_DAYS:
+        return True
+    updated = _updated(vote)
+    # Without a date of ours there is nothing to compare: its turn comes within a week.
+    return None not in (updated, stored.feed_updated_at) and updated != stored.feed_updated_at
+
+
+def _updated(vote: dict) -> datetime | None:
+    value = vote.get("LastUpdatedDate")
+    return datetime.fromisoformat(value).astimezone(timezone.utc) if value else None
+
+
+async def read_votes(
+    client: httpx.AsyncClient, subject: Subject, stored: dict[int, StoredVote] | None = None,
+) -> VotesRead:
+    """Read all members and votes. With `stored`, results that needn't be read are taken from there,
+    and checked with the others."""
+    stored = stored or {}
+    members = {m.id: m for m in await _read_members(client, subject.terms)}
     since = min(period.start_date for m in members.values() for period in m.service)
-    votes = await _read_final_votes(client, since, bills)
+    votes = await _read_final_votes(client, since, subject.bills)
     limit = asyncio.Semaphore(PARALLEL_REQUESTS)
+    today = datetime.now(ISRAEL).date()
+    asked = {vote["Id"] for vote in votes if must_read(vote, stored.get(vote["Id"]), today)}
 
     async def results(vote: dict) -> list[dict]:
+        if vote["Id"] not in asked:
+            return [{"MkId": member, "ResultCode": CODES[result]} for member, result in stored[vote["Id"]].results.items()]
         async with limit:
             return await read_list(client, "KNS_PlenumVoteResult", filter=f"VoteID eq {vote['Id']}")
 
     rows = await asyncio.gather(*(results(vote) for vote in votes))
-    final = {v["ItemID"]: _to_final_vote(v, r, members) for v, r in zip(votes, rows)}
+    read = VotesRead(subject.bills, members, {}, [])
+    for vote, results_ in zip(votes, rows):
+        final = read.final[vote["ItemID"]] = _to_final_vote(vote, results_, members)
+        ours = stored.get(vote["Id"])
+        # Not looked at: the date stays the one that belongs to these results.
+        final.feed_updated_at = _updated(vote) if vote["Id"] in asked else ours.feed_updated_at
+        if (
+            ours and vote["Id"] in asked and ours.feed_updated_at in (None, final.feed_updated_at)
+            and {r.legislator_id: r.result for r in final.records} != ours.results
+        ):
+            read.changed_silently.append(vote["ItemID"])
+    return read
 
+
+async def write_votes(db: AsyncSession, read: VotesRead) -> dict[str, int]:
+    """Replace all members and votes. The caller commits."""
     for table in (VoteRecord, FinalVote, ServicePeriod, FactionMembership, Legislator):
         await db.execute(delete(table))
-    db.add_all(members.values())
+    db.add_all(read.members.values())
     await db.flush()
     now = datetime.now(timezone.utc)
-    for law in await db.scalars(imported):
+    for law in await db.scalars(select(Decision).where(Decision.source == DecisionSource.knesset_law)):
         bill = int(law.external_id)
-        if bill not in bills:
+        if bill not in read.bills:
             continue  # imported while we were reading: not checked yet
         law.vote_checked_at = now
-        if bill in final:
-            final[bill].decision_id = law.id
-            db.add(final[bill])
-    await db.commit()
-    named = [v for v in final.values() if v.records]
+        if bill in read.final:
+            read.final[bill].decision_id = law.id
+            db.add(read.final[bill])
+    await db.flush()
+    named = [v for v in read.final.values() if v.records]
     return {
-        "laws": len(bills), "final votes": len(final), "recorded by name": len(named),
-        "10 or fewer recorded": sum(len(v.records) <= 10 for v in named), "members": len(members),
+        "laws": len(read.bills), "final votes": len(read.final), "recorded by name": len(named),
+        "10 or fewer recorded": sum(len(v.records) <= 10 for v in named), "members": len(read.members),
     }
+
+
+async def import_votes(db: AsyncSession, client: httpx.AsyncClient) -> dict[str, int]:
+    """Read every vote again, for every Knesset that has laws in the database."""
+    subject = await stored_subject(db)
+    if not subject.bills:
+        raise UnexpectedVotes("there are no laws to find votes for: import the laws first")
+    # Reading takes minutes; no transaction stays open meanwhile.
+    await db.rollback()
+    counts = await write_votes(db, await read_votes(client, subject))
+    await db.commit()
+    return counts
 
 
 def feed_client() -> httpx.AsyncClient:

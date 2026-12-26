@@ -5,10 +5,12 @@ from datetime import date, datetime
 
 from sqlalchemy import (
     BigInteger, CheckConstraint, Date, DateTime, Enum, ForeignKey, Integer, SmallInteger,
-    String, Text, UniqueConstraint, false, func,
+    String, Text, UniqueConstraint, and_, exists, false, func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import DeclarativeBase, Mapped, WriteOnlyMapped, mapped_column, relationship
+from sqlalchemy.orm import (
+    DeclarativeBase, Mapped, WriteOnlyMapped, column_property, mapped_column, relationship,
+)
 from sqlalchemy.types import JSON
 
 # BigInteger autoincrements on Postgres but not on SQLite, which tests use.
@@ -75,6 +77,16 @@ class Decision(Base):
     documents: Mapped[list] = mapped_column(Json, default=list)
     # When the feed was last searched for this law's final vote; null means never.
     vote_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # When an import first found the law. Null for those that were here before imports kept it.
+    found_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # New, and nobody has checked yet whether it repeals another law or is temporary.
+    awaiting_check: Mapped[bool] = mapped_column(default=False)
+    # When the law was first absent from a complete read of the feed.
+    missing_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # A law with this one's name plus "(ביטול)", until someone checks what it repeals.
+    maybe_repealed_by_id: Mapped[int | None] = mapped_column(
+        ForeignKey("decisions.id", ondelete="SET NULL", name="decisions_maybe_repealed_by_id_fkey")
+    )
 
     # Filled by scripts/tag.py; null means "not analysed yet".
     plain_summary: Mapped[str | None] = mapped_column(Text)
@@ -84,6 +96,9 @@ class Decision(Base):
     # Some tags failed the checks, so the ones shown may not tell the whole story.
     analysis_partial: Mapped[bool] = mapped_column(default=False, server_default=false())
 
+    maybe_repealed_by: Mapped[Decision | None] = relationship(
+        foreign_keys=maybe_repealed_by_id, remote_side=id, lazy="selectin", join_depth=1,
+    )
     tags: Mapped[list[DecisionTag]] = relationship(
         back_populates="decision", cascade="all, delete-orphan", lazy="selectin"
     )
@@ -151,6 +166,47 @@ class DecisionAnalysis(Base):
     # Both are [{axis, direction, explanation, quote}].
     tags: Mapped[list] = mapped_column(Json)
     rejected_tags: Mapped[list] = mapped_column(Json, default=list, server_default="[]")
+
+
+# There was an analysis and there is none now: the summary it quoted has changed.
+Decision.analysis_removed = column_property(
+    and_(
+        Decision.analyzed_at.is_(None),
+        exists().where(DecisionAnalysis.decision_id == Decision.id).correlate_except(DecisionAnalysis),
+    )
+)
+
+
+class SyncOutcome(str, enum.Enum):
+    running = "running"
+    success = "success"
+    failed = "failed"
+
+
+class SyncRun(Base):
+    """One attempt to bring the laws up to date with the Knesset's feed. See app/sync.py."""
+
+    __tablename__ = "sync_runs"
+
+    id: Mapped[int] = mapped_column(BigIntPK, primary_key=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    outcome: Mapped[SyncOutcome] = mapped_column(Enum(SyncOutcome, native_enum=False, length=16))
+    # Set once the laws were read and written, whatever happened to the other steps.
+    laws_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # {step: what went wrong}
+    failed: Mapped[dict] = mapped_column(Json, default=dict)
+    new: Mapped[int | None] = mapped_column(Integer)
+    # Laws whose stored fields really changed.
+    changed: Mapped[int | None] = mapped_column(Integer)
+    # Laws that went missing in this run.
+    missing: Mapped[int | None] = mapped_column(Integer)
+    feed_count: Mapped[int | None] = mapped_column(Integer)
+    # Ours, without those that are missing from the feed.
+    our_count: Mapped[int | None] = mapped_column(Integer)
+    # Requests that had to be tried again.
+    retried: Mapped[int | None] = mapped_column(Integer)
+    report: Mapped[dict | None] = mapped_column(Json)
 
 
 class Basis(str, enum.Enum):
@@ -270,6 +326,8 @@ class Validity(Base):
     law_url: Mapped[str | None] = mapped_column(Text)
     # The end the summary states instead, when it isn't the published law's.
     summary_until: Mapped[date | None] = mapped_column(Date)
+    # The quote is gone from the summary, and nobody has read the new one.
+    summary_changed: Mapped[bool] = mapped_column(default=False)
     # The last known law that extended it, and that law's own date, if it states one.
     extended_by_id: Mapped[int | None] = mapped_column(
         ForeignKey("decisions.id", ondelete="CASCADE"), index=True
@@ -295,6 +353,11 @@ class Validity(Base):
 
     extended_by: Mapped[Decision | None] = relationship(foreign_keys=extended_by_id, lazy="joined")
     followed_by: Mapped[Decision | None] = relationship(foreign_keys=followed_by_id, lazy="joined")
+
+    @property
+    def quote_shown(self) -> str | None:
+        """Never words that are no longer there."""
+        return None if self.summary_changed else self.quote
 
     @property
     def source(self) -> str:
@@ -383,6 +446,8 @@ class FinalVote(Base):
     # The feed's vote id.
     external_id: Mapped[int] = mapped_column(BigInteger, unique=True)
     voted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # When the feed last changed the vote, as it said when the members' results were read.
+    feed_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     method: Mapped[VoteMethod] = mapped_column(
         Enum(VoteMethod, native_enum=False, length=16, values_callable=_values)
     )

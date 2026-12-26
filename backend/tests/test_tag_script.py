@@ -9,7 +9,7 @@ from sqlalchemy import select
 
 from app import claude_cli
 from app.db import get_db_handler
-from app.knesset import upsert_bill
+from app.knesset import write_laws
 from app.models import Decision
 from scripts import tag as tag_script
 
@@ -86,9 +86,8 @@ def claude(tmp_path, monkeypatch):
 @pytest.fixture
 async def laws(db, monkeypatch):
     """Three laws; the in-memory database must outlive the script."""
-    for n in (1, 2, 3):
-        await upsert_bill(db, BILL | {"Id": n, "Name": f"חוק {n}",
-                                      "PublicationDate": f"2026-01-0{n}T00:00:00+02:00"})
+    await write_laws(db, [
+        BILL | {"Id": n, "Name": f"חוק {n}", "PublicationDate": f"2026-01-0{n}T00:00:00+02:00"} for n in (1, 2, 3)])
     await db.commit()
 
     async def keep_open():
