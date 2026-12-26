@@ -8,6 +8,13 @@ export function BrowserViewsNotice() {
   const [closed, setClosed] = useState(false)
   const remove = session.deleteBrowserViews
 
+  if (session.logoutFailed) {
+    return (
+      <div className="wrap">
+        <LoadError text="היציאה לא הצליחה, והחשבון עדיין פתוח בדפדפן הזה. כדאי לנסות שוב." onRetry={session.logout} />
+      </div>
+    )
+  }
   if (session.accountFailed) {
     return <div className="wrap"><LoadError text="לא הצלחנו לטעון את העמדות השמורות בחשבון, ולכן הן לא מוצגות." onRetry={session.reload} /></div>
   }

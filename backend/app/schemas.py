@@ -15,7 +15,6 @@ class UserOut(_Orm):
     id: int
     email: str
     full_name: str
-    picture_url: str | None
 
 
 class Position(BaseModel):

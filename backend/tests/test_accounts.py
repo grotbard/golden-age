@@ -19,7 +19,7 @@ from app.routers import auth as auth_router
 
 VIEWS = {"economy": {"position": -2, "importance": 1}}
 KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-PERSON = {"sub": "g1", "email": "One@Example.com", "email_verified": True, "name": "אחת"}
+PERSON = {"sub": "g1", "email": "One@Example.com", "email_verified": True, "name": "אחת", "picture": "https://x/p.jpg"}
 
 
 @pytest.fixture
@@ -55,7 +55,8 @@ async def test_signs_in_and_out(client, google):
     assert await sign_in(client) == "ok"
     assert google.asked["redirect_uri"] == [settings.google_redirect_uri]
     me = await client.get("/api/auth/me")
-    assert me.json()["email"] == "one@example.com" and me.headers["cache-control"] == "no-store"
+    assert me.json() == {"id": 1, "email": "one@example.com", "full_name": "אחת"}
+    assert me.headers["cache-control"] == "no-store"
     await client.post("/api/auth/logout")
     assert (await client.get("/api/auth/me")).status_code == 401
 
@@ -80,12 +81,15 @@ async def test_the_same_email_never_opens_another_persons_account(client, google
     await client.put("/api/profile", json={"positions": VIEWS, "consent": True})
     await client.post("/api/auth/logout")
 
+    # Another person with the same email gets an account of their own.
     google.claims["sub"] = "g2"
-    assert await sign_in(client) == "failed"
-    assert (await client.get("/api/profile")).status_code == 401
+    assert await sign_in(client) == "ok"
+    assert (await client.get("/api/profile")).json() is None
+    assert await db.scalar(select(func.count()).select_from(User)) == 2
+    assert (await client.delete("/api/auth/me")).status_code == 204
     assert "one@example.com" not in caplog.text.lower()
 
-    # The same person with a new email keeps the account.
+    # The first one, with a new email, still has theirs.
     google.claims.update(sub="g1", email="new@example.com")
     assert await sign_in(client) == "ok"
     assert (await client.get("/api/profile")).json()["positions"] == VIEWS

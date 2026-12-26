@@ -147,14 +147,14 @@ async def google_callback(
         return _back_to_site("failed")
 
     try:
-        # Only ever by Google's own id. An email can pass to another person.
+        # Only ever by Google's own id, never by email.
         user = await db.scalar(select(User).where(User.google_sub == claims["sub"]))
         if user is None:
             user = User(google_sub=claims["sub"])
             db.add(user)
         user.email = claims["email"].strip().lower()
+        # Google sends a picture with the name. We don't show it, so we don't keep it.
         user.full_name = claims.get("name", "")
-        user.picture_url = claims.get("picture")
         await db.commit()
     except SQLAlchemyError as exc:
         # Its text can hold the email.

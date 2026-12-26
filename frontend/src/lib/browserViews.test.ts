@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import { ASKING, whoseViews, type Account } from './browserViews'
 import type { Positions } from './types'
 
-const user = { id: 7, email: 'a@example.com', full_name: 'א', picture_url: null }
+const user = { id: 7, email: 'a@example.com', full_name: 'א' }
 const mine: Positions = { economy: { position: 2, importance: 1 } }
 const other: Positions = { economy: { position: -2, importance: 1 } }
 const account = (positions: Positions | null): Account => ({ state: 'ready', positions })

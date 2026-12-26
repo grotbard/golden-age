@@ -20,7 +20,7 @@ const nav = ({ isActive }: { isActive: boolean }) =>
   `flex min-h-11 items-center border-b-[3px] pt-[3px] ${isActive ? 'border-gold font-semibold' : 'border-transparent hover:border-line'}`
 
 export function Layout() {
-  const { user, logout, epoch } = useSession()
+  const { user, loading, logout, epoch } = useSession()
   useScroll()
   return (
     <div className="flex min-h-screen flex-col">
@@ -44,6 +44,9 @@ export function Layout() {
                 <span className="max-w-32 truncate">{user.full_name || user.email}</span>
                 <button className="link min-h-11" onClick={() => void logout()}>יציאה</button>
               </span>
+            ) : loading ? (
+              // Its place, until we know who is here.
+              <span aria-hidden className="btn-quiet invisible">כניסה</span>
             ) : (
               <SignInLink className="btn-quiet">כניסה</SignInLink>
             )}

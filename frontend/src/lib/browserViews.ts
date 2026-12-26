@@ -8,6 +8,8 @@ const KEY = 'golden_positions'
 /** The account whose owner said the answers are theirs, or ASKING while the question is open. */
 const OWNER = 'golden_positions_owner'
 export const ASKING = 'asking'
+/** null is what clearing the whole storage reports. */
+export const isBrowserKey = (key: string | null) => key === null || key === KEY || key === OWNER
 
 function read(key: string): string | null {
   try {

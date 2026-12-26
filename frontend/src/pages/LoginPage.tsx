@@ -52,7 +52,7 @@ function Google() {
     <>
       <a className="btn-primary w-full justify-center text-center" href={googleLoginUrl}>כניסה עם Google</a>
       <p className="mt-4 text-ink-soft">
-        אנחנו מקבלים מ־Google את השם, האימייל והתמונה שלך, ולא מוסרים לה את העמדות שלך. הכניסה לא שומרת אותן: הן נשמרות בחשבון רק אם ביקשת.
+        אנחנו שומרים מ־Google רק את השם והאימייל שלך. את העמדות שלך אנחנו לא מוסרים ל־Google. הכניסה לא שומרת אותן: הן נשמרות בחשבון רק אם ביקשת.
       </p>
     </>
   )

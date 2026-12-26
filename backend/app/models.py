@@ -29,10 +29,10 @@ class User(Base):
     __tablename__ = "users"
 
     id: Mapped[int] = mapped_column(BigIntPK, primary_key=True)
-    email: Mapped[str] = mapped_column(String(320), unique=True)
+    # Not unique, and never used to find an account: an email can pass to another person.
+    email: Mapped[str] = mapped_column(String(320))
     google_sub: Mapped[str] = mapped_column(String(255), unique=True)
     full_name: Mapped[str] = mapped_column(String(255), default="")
-    picture_url: Mapped[str | None] = mapped_column(Text)
     # Raising it ends every session opened before.
     session_version: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
