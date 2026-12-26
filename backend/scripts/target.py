@@ -18,7 +18,7 @@ def add_target(parser: argparse.ArgumentParser) -> None:
 def confirm_target(name: str | None, how: str = "--db ") -> None:
     """Print the target, and stop unless `name` is its name."""
     database = make_url(settings.database.url).database
-    print(f"Database: {settings.database.safe_url}")
+    print(f"Database: {settings.database.safe_url}", flush=True)
     if not name:
         raise SystemExit(f"Nothing was written. To write to this database, add: {how}{database}")
     if name != database:
