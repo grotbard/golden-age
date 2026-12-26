@@ -14,7 +14,7 @@ from .configuration import settings
 from .models import Decision, DecisionSource
 from .open_questions import mark_open_questions
 from .repeals import apply_repeals, queue_reviews
-from .validity import ValidityResult, apply_validity
+from .validity import ValidityResult, apply_validity, stop_quoting
 
 log = logging.getLogger(__name__)
 
@@ -149,18 +149,6 @@ def _update(law: Decision, fields: dict) -> LawChange | None:
     return LawChange(law, changed, removed) if changed else None
 
 
-async def upsert_bill(db: AsyncSession, bill: dict) -> bool:
-    """Insert or refresh one law. Returns True when it is new."""
-    external_id, fields = str(bill["Id"]), to_fields(bill)
-    law = await db.scalar(select(Decision).where(
-        Decision.source == DecisionSource.knesset_law, Decision.external_id == external_id))
-    if law is None:
-        db.add(Decision(source=DecisionSource.knesset_law, external_id=external_id, **fields))
-        return True
-    _update(law, fields)
-    return False
-
-
 class TooManyMissing(Exception):
     """More laws are gone from the feed than can be true."""
 
@@ -212,6 +200,7 @@ async def write_laws(db: AsyncSession, bills: list[dict]) -> LawChanges:
             result.changed.append(change)
     await db.flush()
     await mark_open_questions(db)
+    await stop_quoting(db)
     return result
 
 

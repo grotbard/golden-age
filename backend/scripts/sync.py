@@ -26,8 +26,10 @@ def lines(run: SyncRun) -> list[str]:
     def ids(bills: list[int]) -> list[str]:
         return [", ".join(map(str, bills))] if bills else []
 
+    section("A CHANGED SUMMARY MAY STATE ANOTHER END. The site still shows ours", [
+        f"{e['bill']}: ours is {e['ours'] or 'no date'}, the summary has {', '.join(e['summary'])}" for e in r["other_ends"]])
     section("FAILING FOR DAYS", [f"{f['step']}: {f['days']} days, since {f['since']}" for f in r["failing"]])
-    section("OUR LISTS NO LONGER FIT. The repeals and end dates on the site are from before", r["warnings"])
+    section("NEEDS FIXING. If an entry of ours doesn't fit, the repeals and end dates on the site are from before", r["warnings"])
     section("Failed in this run", [f"{step}: {why}" for step, why in r["failed"].items()])
     out += ["", f"{run.new} new, {run.changed} changed, {run.missing} gone missing. "
             f"The feed has {run.feed_count} laws and we have {run.our_count}. {run.retried} requests were tried again."]

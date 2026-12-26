@@ -16,7 +16,7 @@ from sqlalchemy import select
 from app.db import get_db_handler
 from app.known_validity import KNOWN_OUTCOMES, KNOWN_VALIDITY
 from app.models import Basis, Decision, Scope, Step, Validity
-from app.validity import check_validity
+from app.validity import DISPUTED as TWO_READINGS, check_validity
 from app.votes import ISRAEL
 
 SAMPLE = 20
@@ -44,7 +44,7 @@ def entry(law: Decision, row: Validity) -> str:
         f"- Temporary: {SCOPES[row.scope]}",
         f"- Until: {until}",
         f"- Afterwards: {after}",
-        f"- Quote: {row.quote or ('none' if row.scope is Scope.none else 'none: temporary by its title only')}",
+        f"- Quote{' (no longer in the summary)' if row.summary_changed else ''}: {row.quote or ('none' if row.scope is Scope.none else 'none: temporary by its title only')}",
         f"- Quoted from: {row.law_url or 'the official summary'}",
         f"- Text: {law.source_url}",
         "- [ ] Correct",
@@ -83,9 +83,9 @@ async def main(seed: int) -> None:
     print("\n".join(entry(*r) for r in required))
     print(f"# Random others ({len(sample)} of {len(others)}, seed {seed})\n")
     print("\n".join(entry(*r) for r in sample))
-    print(f"# Waiting to be read ({sum(str(bill) not in DISPUTED for bill in to_read)})\n")
+    print(f"# Waiting to be read ({sum(reason != TWO_READINGS for reason in to_read.values())})\n")
     for bill, reason in sorted(to_read.items()):
-        if str(bill) in DISPUTED:
+        if reason == TWO_READINGS:
             continue
         print(f"- {bill} · {titles[str(bill)]} · {reason}")
 

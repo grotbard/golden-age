@@ -91,6 +91,8 @@ class ValidityOut(_Orm):
     # Which text says so, and where the published law is if that is the one.
     source: Literal["summary", "title", "law"]
     law_url: str | None
+    # The quote is gone from the summary, and nobody has read the new one. So this is from the previous one.
+    summary_changed: bool
     basis: Basis
     # The last known extension. Its date is null when its summary states none.
     extended_by: LawRef | None
@@ -107,7 +109,7 @@ class ValidityOut(_Orm):
 
 
 class ValidityDetail(ValidityOut):
-    quote: str | None
+    quote: str | None = Field(validation_alias="quote_shown")
     # The end the summary states, when it isn't the published law's.
     summary_until: date | None
 

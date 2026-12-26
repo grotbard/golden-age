@@ -53,7 +53,7 @@ it('counts repealed laws apart from the rest', () => {
 
 it('counts a chain once, and links to the laws that are not counted', () => {
   const validity: Law['validity'] = {
-    scope: 'whole', valid_until: null, at_latest: false, source: 'summary', law_url: null, basis: 'ai', extended_by: null, extended_until: null,
+    scope: 'whole', valid_until: null, at_latest: false, source: 'summary', law_url: null, summary_changed: false, basis: 'ai', extended_by: null, extended_until: null,
     followed_by: null, outcome: null, followed_until: null, followed_at_latest: false, next_id: 2, next_step: 'extended',
   }
   const chain = [{ ...law('2026-01-01'), validity }, { ...law('2026-01-01'), id: 2, validity: { ...validity, next_id: 3 } }]

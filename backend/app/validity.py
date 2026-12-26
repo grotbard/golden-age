@@ -19,6 +19,11 @@ from .known_validity import KNOWN_OUTCOMES, KNOWN_VALIDITY, KnownOutcome, KnownV
 from .models import Basis, Decision, DecisionSource, Repeal, Scope, Step, Validity
 
 
+# Why someone has to read a law.
+GONE = "the summary changed, and the words we quoted are gone"
+DISPUTED = "the two readings differed"
+
+
 class InvalidValidity(Exception):
     """The list doesn't fit the laws in the database."""
 
@@ -33,6 +38,9 @@ class ValidityResult:
     rows: dict[int, dict] = field(default_factory=dict)
     # {bill id: why someone has to read it}
     to_read: dict[int, str] = field(default_factory=dict)
+
+    # {bill id: (our date, the dates its changed summary has)}. The site never uses them.
+    other_ends: dict[int, tuple[date | None, list[date]]] = field(default_factory=dict)
 
     @property
     def undated(self) -> int:
@@ -92,9 +100,8 @@ NEW_END = (Step.renewed, Step.replaced)
 KNESSET_FILES = "https://fs.knesset.gov.il/"
 
 
-def _problem(entry: KnownValidity, law: Decision, changed: bool) -> str | None:
-    """Why the entry can't be shown, or None."""
-    summary = law.official_summary or ""
+def _problem(entry: KnownValidity) -> str | None:
+    """What is wrong with the entry itself, whatever the law says now, or None."""
     if (entry.confirmed_by is None) != (entry.confirmed_on is None):
         return "a confirmation needs both a role and a day"
     if any((e.bill is None) == (e.unlinked is None) for e in entry.extends):
@@ -107,26 +114,59 @@ def _problem(entry: KnownValidity, law: Decision, changed: bool) -> str | None:
         return "an entry from the published law needs its quote and its address at the Knesset"
     if entry.summary_until and not (
         entry.law_url and entry.valid_until and entry.summary_until.year != entry.valid_until.year
-        and (changed or entry.summary_until in dates_in(summary))
     ):
         return "`summary_until` is for a published law whose summary states another year"
     if entry.at_latest and not entry.valid_until:
         return "`at_latest` needs a date"
-    if entry.quote is None:
-        if entry.valid_until:
-            return "a date needs a quote"
-        if not _TEMPORARY.search(law.title):
-            return "no quote, and the title doesn't say it is temporary"
-    # Nobody but a reader can check a quote from the published law.
-    quotes = [None if entry.law_url else entry.quote, *(e.quote for e in entry.extends)]
-    for quote in filter(None, quotes):
-        if quote not in summary:
-            return "the summary changed" if changed else f"not in the summary: {quote}"
+    if entry.quote is None and entry.valid_until:
+        return "a date needs a quote"
     dated = [(entry.valid_until, entry.quote), *((e.until, e.quote) for e in entry.extends)]
     for until, quote in dated:
         if until and until not in dates_in(quote):
             return f"{until} is not in the quote: {quote}"
     return None
+
+
+def _own_quote_gone(quote: str | None, law_url: str | None, summary: str | None) -> bool:
+    # Nobody but a reader can check a quote from the published law.
+    return bool(quote and not law_url and quote not in (summary or ""))
+
+
+def _not_said(entry: KnownValidity, law: Decision) -> str | None:
+    """What the entry was read from and the stored law doesn't say, or None."""
+    if entry.scope is Scope.none:
+        return None
+    if entry.quote is None and not _TEMPORARY.search(law.title):
+        return "no quote, and the title doesn't say it is temporary"
+    if _own_quote_gone(entry.quote, entry.law_url, law.official_summary):
+        return f"not in the summary: {entry.quote}"
+    for step in entry.extends:
+        if step.quote and step.quote not in (law.official_summary or ""):
+            return f"not in the summary: {step.quote}"
+    return None
+
+
+def _rests_on_summary(entry: KnownValidity) -> bool:
+    """Whether the entry quotes the summary, so that finding the quote again settles it."""
+    return bool((entry.quote and not entry.law_url) or any(step.quote for step in entry.extends))
+
+
+def _other_ends(entry: KnownValidity, summary: str | None) -> list[date]:
+    """Dates near an ending word, when ours aren't in the summary any more. Only to show to a person."""
+    ours = {entry.valid_until, *(step.until for step in entry.extends)} - {None}
+    text = summary or ""
+    if ours and ours <= dates_in(text):
+        return []
+    found = {
+        day for word in _ENDS.finditer(text)
+        for day in dates_in(text[max(0, word.start() - NEAR) : word.end() + NEAR])
+    }
+    return sorted(found - ours - {entry.summary_until})
+
+
+def _summary_until(until: date | None, summary: str | None) -> date | None:
+    """The other year that the summary states, if it still does."""
+    return until if until in dates_in(summary or "") else None
 
 
 async def check_validity(
@@ -146,23 +186,36 @@ async def check_validity(
     result = ValidityResult()
     errors = [f"bill {bill} is listed twice" for bill, n in Counter(e.bill for e in known).items() if n > 1]
     entries: dict[int, KnownValidity] = {}
-    changed = set()
+    changed: set[int] = set()
+    # Those of them whose summary no longer says what we read. They stay as they were, and
+    # keep their place in the chain, until someone reads it: an edit doesn't change the law.
+    outdated: set[int] = set()
     for entry in known:
         law = laws.get(entry.bill)
         if law is None:
             errors.append(f"bill {entry.bill} is not stored")
             continue
-        if differs := entry.summary != fingerprint(law.official_summary):
+        differs = entry.summary != fingerprint(law.official_summary)
+        problem, not_said = _problem(entry), _not_said(entry, law)
+        if entry.summary_until and not differs and entry.summary_until not in dates_in(law.official_summary or ""):
+            problem = problem or "`summary_until`: the summary doesn't state another year"
+        # A changed summary only waits to be read again; a wrong entry stops the import.
+        if problem or (not_said and not differs):
+            errors.append(f"bill {entry.bill}: {problem or not_said}")
+            continue
+        entries[entry.bill] = entry
+        if differs:
             changed.add(entry.bill)
+        if not_said:
+            outdated.add(entry.bill)
+            result.to_read[entry.bill] = GONE
+        elif differs and not _rests_on_summary(entry):
             result.to_read[entry.bill] = "the summary changed"
         elif entry.disputed and not entry.confirmed_by:
-            result.to_read[entry.bill] = "the two readings differed"
-        problem = _problem(entry, law, differs)
-        if problem is None:
-            entries[entry.bill] = entry
-        elif not differs:
-            # A changed summary only waits to be read again; a wrong entry stops the import.
-            errors.append(f"bill {entry.bill}: {problem}")
+            result.to_read[entry.bill] = DISPUTED
+        if differs and entry.scope is not Scope.none and (not_said or not _rests_on_summary(entry)):
+            if other := _other_ends(entry, law.official_summary):
+                result.other_ends[entry.bill] = entry.valid_until, other
     listed = {e.bill for e in known}
     for bill, law in laws.items():
         if bill not in listed:
@@ -175,8 +228,7 @@ async def check_validity(
         """Whether the chain of the earlier law can go on to this one."""
         before = entries.get(earlier)
         if before is None or before.scope is Scope.none:
-            if earlier not in changed:
-                errors.append(f"bill {bill} {verb} {earlier}, which is not listed as temporary")
+            errors.append(f"bill {bill} {verb} {earlier}, which is not listed as temporary")
         elif len(before.extends) > 1:
             # Its end isn't one: following it could show another provision's date.
             errors.append(f"bill {bill} {verb} {earlier}, which extended several provisions")
@@ -209,6 +261,7 @@ async def check_validity(
                 later[step.bill] = entry, until
     # {earlier bill: what came after the last extension}
     ends: dict[int, KnownOutcome] = {}
+    outdated_steps: set[int] = set()
     for step in outcomes:
         name = f"bill {step.bill} after {step.earlier}"
         law, entry = laws.get(step.bill), entries.get(step.bill)
@@ -225,13 +278,15 @@ async def check_validity(
             errors.append(f"{name}: the published law needs its address at the Knesset")
         elif not step.law_url and step.bill not in listed:
             errors.append(f"{name}: a quote from a summary needs that law in the list")
-        elif not step.law_url and step.quote not in (law.official_summary or ""):
-            if step.bill not in changed:
-                errors.append(f"{name}: not in the summary: {step.quote}")
+        elif (gone := _own_quote_gone(step.quote, step.law_url, law.official_summary)) and step.bill not in changed:
+            errors.append(f"{name}: not in the summary: {step.quote}")
         elif step.how in NEW_END and (entry is None or entry.scope is Scope.none):
-            if step.bill not in changed:
-                errors.append(f"{name}: the new arrangement is not listed as temporary")
+            errors.append(f"{name}: the new arrangement is not listed as temporary")
         else:
+            if gone:
+                # The link stays, like the rest of a changed summary, and waits to be read.
+                outdated_steps.add(step.bill)
+                result.to_read[step.bill] = GONE
             following[step.earlier] = step.bill, step.how
             if law.id in repealed:
                 result.to_read[step.earlier] = f"followed by bill {step.bill}, which was repealed"
@@ -259,7 +314,9 @@ async def check_validity(
             if end.how in NEW_END:
                 new = entries[end.bill]
                 said_by.append(new)
-        confirmed = all(e.confirmed_by and e.bill not in changed for e in said_by)
+        confirmed = all(e.confirmed_by and e.bill not in outdated for e in said_by)
+        if end and end.bill in outdated_steps:
+            confirmed = False
         next_bill, next_step = following.get(entry.bill, (None, None))
         result.rows[laws[entry.bill].id] = {
             "scope": entry.scope,
@@ -267,7 +324,8 @@ async def check_validity(
             "at_latest": entry.at_latest,
             "quote": entry.quote,
             "law_url": entry.law_url,
-            "summary_until": entry.summary_until,
+            "summary_until": _summary_until(entry.summary_until, laws[entry.bill].official_summary),
+            "summary_changed": _own_quote_gone(entry.quote, entry.law_url, laws[entry.bill].official_summary),
             "extended_by_id": laws[chain[-1].bill].id if extended else None,
             "extended_until": until,
             "followed_by_id": laws[end.bill].id if end else None,
@@ -302,6 +360,17 @@ async def apply_validity(
         await db.delete(row)
     await db.flush()
     return result
+
+
+async def stop_quoting(db: AsyncSession) -> None:
+    """Never show words that are gone from a summary, even if the lists can't be copied after it changed."""
+    rows = await db.execute(select(Validity, Decision.official_summary).join(Decision, Validity.decision_id == Decision.id))
+    for row, summary in rows.tuples():
+        row.summary_until = _summary_until(row.summary_until, summary)
+        if _own_quote_gone(row.quote, row.law_url, summary):
+            row.summary_changed = True
+            row.basis, row.confirmed_by, row.confirmed_on = Basis.ai, None, None
+    await db.flush()
 
 
 def _order(law: Decision) -> tuple[date, int]:

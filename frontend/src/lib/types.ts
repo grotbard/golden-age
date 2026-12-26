@@ -65,6 +65,8 @@ export interface Validity {
   /** Which text says so, and where the published law is if that is the one. */
   source: 'summary' | 'title' | 'law'
   law_url: string | null
+  /** The words it is from are gone from the summary, and nobody has read the new one. */
+  summary_changed: boolean
   basis: Basis
   /** The last known extension. Its date is null when its summary states none. */
   extended_by: LawRef | null

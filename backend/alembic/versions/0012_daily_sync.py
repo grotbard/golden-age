@@ -43,11 +43,14 @@ def upgrade() -> None:
     op.add_column('decisions', sa.Column('maybe_repealed_by_id', sa.BigInteger()))
     op.create_foreign_key('decisions_maybe_repealed_by_id_fkey', 'decisions', 'decisions',
                           ['maybe_repealed_by_id'], ['id'], ondelete='SET NULL')
+    op.add_column('validity', sa.Column('summary_changed', sa.Boolean(), server_default=sa.false(), nullable=False))
+    op.alter_column('validity', 'summary_changed', server_default=None)
     op.add_column('final_votes', sa.Column('feed_updated_at', moment))
 
 
 def downgrade() -> None:
     op.drop_column('final_votes', 'feed_updated_at')
+    op.drop_column('validity', 'summary_changed')
     op.drop_constraint('decisions_maybe_repealed_by_id_fkey', 'decisions', type_='foreignkey')
     for column in ('maybe_repealed_by_id', 'missing_since', 'awaiting_check', 'found_at'):
         op.drop_column('decisions', column)

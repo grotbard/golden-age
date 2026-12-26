@@ -25,7 +25,7 @@ from .models import Decision, DecisionSource, FinalVote, SyncOutcome, SyncRun
 from .open_questions import what_to_check
 from .repeals import InvalidRepeal
 from .sessions import read_sessions, write_sessions
-from .validity import InvalidValidity, ValidityResult
+from .validity import DISPUTED, InvalidValidity, ValidityResult
 from .votes import Subject, feed_client, israeli_day, read_votes, stored_subject, stored_votes, write_votes
 
 log = logging.getLogger("golden-age.sync")
@@ -77,6 +77,7 @@ class _Run:
         # Entries in our own lists that no longer fit.
         self.warnings: list[str] = []
         self.to_read: dict[int, str] = {}
+        self.other_ends: list[dict] = []
         self.changed_votes: list[int] = []
 
     async def attempt[T](self, step: str, work: Awaitable[T]) -> T | None:
@@ -140,6 +141,10 @@ class _Run:
         try:
             _, validity = await self.write(apply_lists)
             self.to_read = _to_read(validity)
+            self.other_ends = [
+                {"bill": bill, "ours": ours and ours.isoformat(), "summary": [day.isoformat() for day in found]}
+                for bill, (ours, found) in sorted(validity.other_ends.items())
+            ]
         except InvalidValidity as exc:
             self.warnings = exc.problems
         except InvalidRepeal as exc:
@@ -148,28 +153,48 @@ class _Run:
             log.exception("Sync: our lists could not be copied")
             self.warnings = [_said(exc)]
 
-    async def report(self, db: AsyncSession, started: datetime) -> dict:
-        without_vote = await db.scalars(
-            select(Decision.external_id)
-            .outerjoin(FinalVote)
-            .where(Decision.source == DecisionSource.knesset_law, FinalVote.id.is_(None))
-            .order_by(Decision.id)
-        )
+    def report(self) -> dict:
+        """What the steps found. Needs no database, so it is there whatever fails later."""
         return {
-            "failing": await failing(db, self.failed, started),
-            "warnings": self.warnings,
+            "other_ends": self.other_ends,
+            "warnings": [*self.warnings],
             "failed": self.failed,
             **{key: self.laws.get(key, []) for key in ("new", "changed", "missing", "returned")},
-            "waiting": await what_to_check(db),
             "ends_to_read": [{"bill": bill, "why": why} for bill, why in sorted(self.to_read.items())],
-            "no_final_vote": [int(bill) for bill in without_vote],
             "votes_changed_without_a_date": self.changed_votes,
+            "failing": [], "waiting": [], "no_final_vote": [],
         }
+
+    async def full_report(self, started: datetime) -> dict:
+        """With what has to be looked up. A part that fails is a warning, and the others stay."""
+        report = self.report()
+        for part, look_up in (
+            ("failing", lambda db: failing(db, self.failed, started)),
+            ("waiting", what_to_check),
+            ("no_final_vote", without_final_vote),
+        ):
+            try:
+                async with self.handler.session() as db:
+                    report[part] = await look_up(db)
+            except Exception as exc:  # noqa: BLE001
+                log.exception("Sync: the report has no %r", part)
+                report["warnings"].append(f"this report is missing {part!r}: {_said(exc)}")
+        return report
+
+
+async def without_final_vote(db: AsyncSession) -> list[int]:
+    bills = await db.scalars(
+        select(Decision.external_id)
+        .outerjoin(FinalVote)
+        .where(Decision.source == DecisionSource.knesset_law, FinalVote.id.is_(None))
+        .order_by(Decision.id)
+    )
+    return [int(bill) for bill in bills]
 
 
 def _to_read(validity: ValidityResult) -> dict[int, str]:
     # Known since the list was made, and shown on the site.
-    return {bill: why for bill, why in validity.to_read.items() if why != "the two readings differed"}
+    return {bill: why for bill, why in validity.to_read.items() if why != DISPUTED}
 
 
 async def failing(db: AsyncSession, failed: dict[str, str], now: datetime) -> list[dict]:
@@ -223,10 +248,21 @@ async def run_sync(client: httpx.AsyncClient | None = None) -> SyncRun | None:
             record.our_count = await db.scalar(select(func.count()).select_from(Decision).where(
                 Decision.source == DecisionSource.knesset_law, Decision.missing_since.is_(None)))
             record.retried = getattr(feed, "retried", 0)
-            record.report = await run.report(db, started)
+            record.report = run.report()
             record.outcome = SyncOutcome.failed if run.failed else SyncOutcome.success
             record.finished_at = datetime.now(timezone.utc)
             await db.commit()
+
+        # What the run did is safe now, whatever happens to the report.
+        report = await run.full_report(started)
+        try:
+            async with handler.session() as db:
+                saved = await db.get_one(SyncRun, id_)
+                saved.report = report
+                await db.commit()
+                return saved
+        except Exception:  # noqa: BLE001
+            log.exception("Sync: the full report could not be saved")
             return record
 
 

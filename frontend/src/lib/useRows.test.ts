@@ -30,7 +30,7 @@ it('accounts for every analysed law exactly once, whatever the chains', () => {
         repeal: pick(9) ? null : { effective_on: '2026-01-01', basis: 'ai', source_url: 'x', repealing: { id: 1, title: 'x', published_at: null } },
         repeals: [],
         validity: {
-          scope: pick(4) ? 'whole' : 'part', valid_until: pick(2) ? '2020-01-01' : null, at_latest: false, source: 'summary', law_url: null,
+          scope: pick(4) ? 'whole' : 'part', valid_until: pick(2) ? '2020-01-01' : null, at_latest: false, source: 'summary', law_url: null, summary_changed: false,
           basis: 'ai', extended_by: null, extended_until: null, followed_by: null, outcome: null, followed_until: null,
           followed_at_latest: false, next_id: next, next_step: next === null ? null : steps[pick(steps.length)],
         },

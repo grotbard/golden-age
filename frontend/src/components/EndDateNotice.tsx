@@ -10,10 +10,10 @@ const DATE_AND_LAW_BY_AI = 'התאריך והחוק המאוחר זוהו בבי
 const LIMIT_AND_LAW_BY_AI = 'ההגבלה בזמן והחוק המאוחר זוהו בבינה מלאכותית וטרם אושרו בידי אדם.'
 const LIMIT_BY_AI = 'ההגבלה בזמן זוהתה בבינה מלאכותית וטרם אושרה בידי אדם.'
 
-const According = ({ source, law_url }: Validity) =>
+const According = ({ source, law_url, summary_changed }: Validity) =>
   source === 'law' && law_url
     ? <>לפי <a href={law_url} target="_blank" rel="noreferrer" className="link">נוסח החוק</a></>
-    : source === 'title' ? <>לפי שם החוק</> : <>לפי התקציר</>
+    : source === 'title' ? <>לפי שם החוק</> : summary_changed ? <>לפי התקציר הקודם</> : <>לפי התקציר</>
 
 /** What came next, in the words of the notice. The second part is the link. */
 const OUTCOMES: Record<Outcome, [string, string]> = {
@@ -38,14 +38,14 @@ function Followed({ validity }: { validity: Validity }) {
 
 /** The end of a law that no later law made permanent, and who extended it. */
 function End({ validity }: { validity: Validity }) {
-  const { scope, valid_until, at_latest, extended_by, extended_until, followed_by, source } = validity
+  const { scope, valid_until, at_latest, extended_by, extended_until, followed_by, source, summary_changed } = validity
   const day = `${formatDate(valid_until)}${at_latest ? ' לכל המאוחר' : ''}`
   const part = `חלק מהחוק נקבע לזמן מוגבל${valid_until ? `, עד ${day}` : ''}.`
   const whole = !valid_until ? 'החוק נקבע לזמן מוגבל.' : isBefore(valid_until) ? `תוקף החוק היה עד ${day}.` : `החוק נקבע עד ${day}.`
   return (
     <>
-      {/* The summary is the usual source, so a part names it only when it is another. */}
-      {scope === 'part' && source === 'summary' ? part : <><According {...validity} />, {scope === 'part' ? part : whole}</>}
+      {/* The summary is the usual source, so a part names it only when it is another, or an older one. */}
+      {scope === 'part' && source === 'summary' && !summary_changed ? part : <><According {...validity} />, {scope === 'part' ? part : whole}</>}
       {extended_by && (
         <>
           {' '}
@@ -64,14 +64,16 @@ function End({ validity }: { validity: Validity }) {
 function Text({ validity, detail }: { validity: Validity; detail?: ValidityDetail }) {
   const { scope, valid_until, extended_until, followed_by, followed_until, source, basis } = validity
   const permanent = isPermanent(validity)
+  const limited = `${scope === 'part' ? 'חלק מהחוק' : 'החוק'} נקבע לזמן מוגבל.`
   const dated = !permanent && (valid_until || extended_until || followed_until)
   const byAi = followed_by ? (dated ? DATE_AND_LAW_BY_AI : LIMIT_AND_LAW_BY_AI) : dated ? DATE_BY_AI : LIMIT_BY_AI
   return (
     <>
       <p>
-        {permanent ? `${scope === 'part' ? 'חלק מהחוק' : 'החוק'} נקבע לזמן מוגבל.` : <End validity={validity} />}
+        {permanent ? <>{validity.summary_changed && <><According {...validity} />, </>}{limited}</> : <End validity={validity} />}
         <Followed validity={validity} />
       </p>
+      {detail?.summary_changed && <p>התקציר הרשמי השתנה, ועוד לא בדקנו מחדש את מה שכתוב כאן על תוקף החוק.</p>}
       {detail?.summary_until && (
         <p>בתקציר הרשמי נכתבה שנה אחרת, {detail.summary_until.slice(0, 4)}. התאריך כאן הוא מנוסח החוק.</p>
       )}

@@ -326,6 +326,8 @@ class Validity(Base):
     law_url: Mapped[str | None] = mapped_column(Text)
     # The end the summary states instead, when it isn't the published law's.
     summary_until: Mapped[date | None] = mapped_column(Date)
+    # The quote is gone from the summary, and nobody has read the new one.
+    summary_changed: Mapped[bool] = mapped_column(default=False)
     # The last known law that extended it, and that law's own date, if it states one.
     extended_by_id: Mapped[int | None] = mapped_column(
         ForeignKey("decisions.id", ondelete="CASCADE"), index=True
@@ -351,6 +353,11 @@ class Validity(Base):
 
     extended_by: Mapped[Decision | None] = relationship(foreign_keys=extended_by_id, lazy="joined")
     followed_by: Mapped[Decision | None] = relationship(foreign_keys=followed_by_id, lazy="joined")
+
+    @property
+    def quote_shown(self) -> str | None:
+        """Never words that are no longer there."""
+        return None if self.summary_changed else self.quote
 
     @property
     def source(self) -> str:

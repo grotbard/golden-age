@@ -9,8 +9,8 @@ from app.known_validity import KNOWN_OUTCOMES, KNOWN_VALIDITY, Extends, KnownOut
 from app.models import Decision, DecisionSource, DecisionTag, Repeal, Scope, Step, Validity
 from app.repeals import KnownRepeal, apply_repeals
 from app.validity import (
-    InvalidValidity, apply_validity, check_validity, dates_in, fingerprint,
-    may_be_temporary,
+    GONE, InvalidValidity, apply_validity, check_validity, dates_in, fingerprint,
+    may_be_temporary, stop_quoting,
 )
 
 # Made-up laws. The third and fourth extend the first.
@@ -78,7 +78,7 @@ async def test_shows_every_temporary_law_and_nothing_else(client, db, laws):
     result = await apply_validity(db, [FIRST, PART, replace(UNDATED, extends=()), NOTHING])
     await db.commit()
     law = await shown(client)
-    assert law["1"] == {"scope": "whole", "valid_until": "2024-03-31", "at_latest": False, "source": "summary", "law_url": None, "basis": "ai",
+    assert law["1"] == {"scope": "whole", "valid_until": "2024-03-31", "at_latest": False, "source": "summary", "law_url": None, "basis": "ai", "summary_changed": False,
                         "extended_by": None, "extended_until": None,
                         "followed_by": None, "outcome": None, "followed_until": None, "followed_at_latest": False,
                         "next_id": None, "next_step": None}
@@ -171,23 +171,111 @@ async def test_impossible_extensions_stop_the_import(db, laws):
         await apply_validity(db, [late, late])
 
 
-async def test_a_changed_summary_goes_back_to_the_list(client, db, laws):
-    known = [replace(FIRST, **BY_PERSON), PART]
+async def change(db, bill: int, summary: str) -> Decision:
+    law = await db.scalar(select(Decision).where(Decision.external_id == str(bill)))
+    law.official_summary = summary
+    await db.flush()
+    return law
+
+
+async def page(client, title: str) -> dict:
+    ids = {i["title"]: i["id"] for i in (await client.get("/api/laws")).json()}
+    return (await client.get(f"/api/laws/{ids[title]}")).json()["validity"]
+
+
+async def test_a_changed_summary_with_the_same_quote_changes_nothing(client, db, laws):
+    known = [replace(FIRST, **BY_PERSON)]
     await apply_validity(db, known)
-    law = await db.scalar(select(Decision).where(Decision.external_id == "1"))
-    # The quote still stands: it is shown, but no longer as confirmed.
-    law.official_summary += " תיקון."
+    await db.commit()
+    before = (await shown(client))["1"]
+    await change(db, 1, SUMMARIES[1] + " תיקון.")
     result = await apply_validity(db, known)
     await db.commit()
-    assert result.to_read[1] == "the summary changed"
-    assert (await shown(client))["1"]["basis"] == "ai"
+    assert (await shown(client))["1"] == before and before["basis"] == "person"
+    assert 1 not in result.to_read and not result.other_ends
 
-    # The quote is gone: so is the date. The import goes on.
-    law.official_summary = "נוסח אחר."
-    assert (await apply_validity(db, known)).to_read[1] == "the summary changed"
+
+async def test_a_law_whose_quote_is_gone_keeps_its_end_and_its_place(client, db, laws):
+    known = [replace(e, **BY_PERSON) for e in (FIRST, EXTENDS, UNDATED)]
+    await apply_validity(db, known)
+    await db.commit()
+    before = await shown(client)
+    await change(db, 3, "נוסח אחר.")
+    result = await apply_validity(db, known)
     await db.commit()
     db.expire_all()
-    assert (await shown(client))["1"] is None
+    after = await shown(client)
+    waiting = {"summary_changed": True, "basis": "ai"}
+    assert after["3"] == before["3"] | waiting, "only not confirmed any more"
+    # The laws around it say the same; what rests on it isn't confirmed either.
+    assert after["1"] == before["1"] | {"basis": "ai"} and after["4"] == before["4"]
+    assert (await page(client, "חוק 3"))["quote"] is None
+    assert result.to_read[3] == GONE and not result.other_ends
+
+    # Someone read it again.
+    await apply_validity(db, [known[0], replace(known[1], summary=fingerprint("נוסח אחר."), quote=None, valid_until=None,
+                                                law_url=None, scope=Scope.none, extends=())])
+    await db.commit()
+    db.expire_all()
+    assert (await shown(client))["3"] is None
+
+
+@pytest.mark.parametrize("summary,found", [
+    ("תוקפו של חוק הניסוי הוארך עד 30.6.2027.", [date(2027, 6, 30)]),
+    ("תוקף החוק הוארך עד תום 2025, ולא עד 30.6.2027.", None),  # ours is still there
+    ("החוק התקבל ב־30.6.2027. " + "מילים " * 30 + "הוארך.", None),  # not near
+    ("החוק הוארך.", None),
+])
+async def test_another_end_in_a_changed_summary_is_only_reported(client, db, laws, summary, found):
+    await change(db, 3, summary)
+    result = await apply_validity(db, [FIRST, EXTENDS])
+    await db.commit()
+    assert result.other_ends == ({3: (date(2025, 12, 31), found)} if found else {})
+    law = await shown(client)
+    assert (law["3"]["valid_until"], law["1"]["extended_until"]) == ("2025-12-31", "2025-12-31")
+
+
+async def test_a_gone_quote_of_an_extension_keeps_the_link(client, db, laws):
+    law = await change(db, 3, "הוארך תוקף חוק הניסוי. הכול עד סוף שנת 2025.")
+    entry = replace(EXTENDS, summary=fingerprint(law.official_summary), extends=(Extends("הוארך תוקף חוק הניסוי", 1),), **BY_PERSON)
+    known = [replace(FIRST, **BY_PERSON), entry]
+    await apply_validity(db, known)
+    await db.commit()
+    before = await shown(client)
+    await change(db, 3, "הכול עד סוף שנת 2025.")
+    result = await apply_validity(db, known)
+    await db.commit()
+    db.expire_all()
+    after = await shown(client)
+    assert after["1"] == before["1"] | {"basis": "ai"} and after["1"]["extended_by"]
+    # Its own end is still quoted, so its notice doesn't speak of an older summary.
+    assert after["3"]["summary_changed"] is False
+    assert result.to_read[3] == GONE
+
+
+async def test_an_end_from_the_law_or_the_title_does_not_change(client, db, laws):
+    titled = await change(db, 5, SUMMARIES[5])
+    titled.title = "חוק (הוראת שעה) 5"
+    known = [replace(FIRST, law_url=LAW_URL, quote="עד 31.3.2024", **BY_PERSON), KnownValidity(5, Scope.whole, fingerprint(SUMMARIES[5]), **BY_PERSON)]
+    await apply_validity(db, known)
+    await db.commit()
+    before = await shown(client)
+    await change(db, 1, "נוסח אחר.")
+    await change(db, 5, "נוסח אחר.")
+    result = await apply_validity(db, known)
+    await db.commit()
+    assert await shown(client) == before
+    # There is no quote to look for, so a person has to.
+    assert result.to_read[1] == result.to_read[5] == "the summary changed"
+
+
+async def test_old_words_go_even_when_the_lists_cant_be_copied(client, db, laws):
+    await apply_validity(db, [replace(FIRST, **BY_PERSON)])
+    await change(db, 1, "נוסח אחר.")
+    await stop_quoting(db)
+    await db.commit()
+    said = await page(client, "חוק 1")
+    assert (said["quote"], said["summary_changed"], said["basis"], said["valid_until"]) == (None, True, "ai", "2024-03-31")
 
 
 async def test_a_disputed_entry_is_shown_and_waits_for_a_person(client, db, laws):
@@ -298,13 +386,18 @@ async def test_a_last_step_by_a_repealed_law_goes_to_review(client, db, laws):
     assert (await db.scalar(select(Validity).where(Validity.next_id == law.id))).next_step is Step.permanent
 
 
-async def test_a_last_step_waits_when_its_summary_changed(client, db, laws):
-    law = await db.scalar(select(Decision).where(Decision.external_id == "5"))
-    law.official_summary = "נוסח אחר."
-    result = await apply_validity(db, [EXTENDS_ALONE, NOTHING], [KEPT])
+async def test_a_last_step_whose_quote_is_gone_stays(client, db, laws):
+    known, steps = [replace(EXTENDS_ALONE, **BY_PERSON), NOTHING], [replace(KEPT, **BY_PERSON)]
+    await apply_validity(db, known, steps)
     await db.commit()
-    assert (await shown(client))["3"]["followed_by"] is None
-    assert result.to_read[5] == "the summary changed"
+    before = (await shown(client))["3"]
+    await change(db, 5, "נוסח אחר.")
+    result = await apply_validity(db, known, steps)
+    await db.commit()
+    db.expire_all()
+    after = (await shown(client))["3"]
+    assert after == before | {"basis": "ai"} and after["followed_by"]
+    assert result.to_read[5] == GONE
 
 
 async def test_a_last_step_is_confirmed_with_the_rest(client, db, laws):
@@ -322,6 +415,11 @@ async def test_the_law_page_says_when_the_summary_states_another_year(client, db
     await db.commit()
     ids = {i["title"][-1]: i["id"] for i in (await client.get("/api/laws")).json()}
     assert (await client.get(f"/api/laws/{ids['1']}")).json()["validity"]["summary_until"] == "2024-03-31"
+    # Not "the summary says" once it doesn't.
+    await change(db, 1, "נוסח אחר.")
+    await apply_validity(db, [entry])
+    assert (await db.scalar(select(Validity))).summary_until is None
+    await change(db, 1, SUMMARIES[1])
     for wrong in (replace(entry, summary_until=date(2023, 3, 31)), replace(entry, summary_until=date(2025, 3, 31))):
         with pytest.raises(InvalidValidity, match="another year"):
             await apply_validity(db, [wrong])

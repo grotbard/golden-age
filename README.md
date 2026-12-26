@@ -100,7 +100,9 @@ new and changed votes are read, and a seventh of the others each day.
 The sync never deletes a law. One that is gone from the feed is marked, and if more than 1%
 are gone at once the run fails. It also never decides that a law repeals another or ends:
 the site says that a new law wasn't checked yet until a person adds it to both
-`app/repeals.py` and `app/known_validity.py`. The report says what waits for a person:
+`app/repeals.py` and `app/known_validity.py`. When a summary changes and the words we quoted
+are gone, the end date and its chain stay, the page names the previous summary, and the law
+waits to be read again. The report says what waits for a person:
 
 ```bash
 cd backend

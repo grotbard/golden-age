@@ -235,7 +235,7 @@ async def test_our_list_that_no_longer_fits_stops_nothing(feed, db, client, list
     before = (await client.get("/api/checked")).json()["at"]
     run = await feed.sync()
     assert run.outcome is SyncOutcome.success and run.report["warnings"] == ["bill 12345 is not stored"]
-    assert "OUR LISTS NO LONGER FIT" in lines(run)[2]
+    assert "NEEDS FIXING" in lines(run)[2]
     assert (await shown(client, 500, db))["awaiting_check"]
     assert await count(db, Repeal) == 1 and await count(db, Validity) == 1
     after = (await client.get("/api/checked")).json()
@@ -386,3 +386,40 @@ async def test_our_lists_failing_for_any_other_reason_is_a_warning(feed, db, mon
     monkeypatch.setattr(sync, "apply_lists", broken)
     run = await feed.sync()
     assert run.outcome is SyncOutcome.success and run.report["warnings"] == ["RuntimeError: unexpected"]
+
+
+async def test_a_summary_that_changed_overnight_keeps_the_end_and_comes_first(feed, db, client, lists):
+    feed.bills[5]["SummaryLaw"] = "החוק נקבע עד 31.3.2024."
+    lists(known_validity=(KnownValidity(5, Scope.whole, validity.fingerprint("החוק נקבע עד 31.3.2024."), date(2024, 3, 31), "עד 31.3.2024"),))
+    assert not (await feed.sync()).report["other_ends"]
+    feed.bills[5]["SummaryLaw"] = "החוק נקבע עד 31.7.2026."
+    run = await feed.sync()
+    assert run.outcome is SyncOutcome.success and not run.report["warnings"]
+    assert run.report["other_ends"] == [{"bill": 5, "ours": "2024-03-31", "summary": ["2026-07-31"]}]
+    assert lines(run)[3] == "- 5: ours is 2024-03-31, the summary has 2026-07-31"
+    said = (await shown(client, 5, db))["validity"]
+    assert (said["valid_until"], said["quote"], said["summary_changed"]) == ("2024-03-31", None, True)
+
+
+@pytest.mark.parametrize("part,looked_up", [("failing", "failing"), ("waiting", "what_to_check"), ("no_final_vote", "without_final_vote")])
+async def test_a_report_that_fails_loses_nothing(feed, db, client, monkeypatch, part, looked_up):
+    async def broken(*_):
+        raise RuntimeError("no report")
+    monkeypatch.setattr(sync, looked_up, broken)
+    feed.bills[500] = feed.bill(500, "חדש")
+    before = (await client.get("/api/checked")).json()["at"]
+    run = await feed.sync()
+    assert run.outcome is SyncOutcome.success and run.finished_at and [n["bill"] for n in run.report["new"]] == [500]
+    assert part in run.report["warnings"][0] and "no report" in "\n".join(lines(run))
+    assert (await client.get("/api/checked")).json()["at"] > before
+
+
+async def test_a_report_that_cant_be_saved_loses_nothing(feed, db, monkeypatch):
+    async def unsaveable(*_):
+        return {1, 2}
+    monkeypatch.setattr(sync, "what_to_check", unsaveable)
+    feed.bills[500] = feed.bill(500, "חדש")
+    run = await feed.sync()
+    db.expire_all()
+    stored = await db.get_one(SyncRun, run.id)
+    assert stored.outcome is SyncOutcome.success and stored.laws_checked_at and stored.report["new"]
