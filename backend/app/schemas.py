@@ -89,6 +89,7 @@ class DecisionListItem(_Orm):
     analyzed_at: datetime | None
     tags: list[TagSummary]
     repeal: RepealOut | None
+    repeals: list[RepealedOut]
 
 
 class DecisionDetail(DecisionListItem):
@@ -100,4 +101,3 @@ class DecisionDetail(DecisionListItem):
     documents: list[dict]
     analysis_model: str | None
     analysis_partial: bool
-    repeals: list[RepealedOut]

@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import type { Row } from '../components/LawRow'
 import { useAxes, useLaws } from './queries'
+import type { Law, Summaries } from './types'
 import { useSession } from './session'
 import { computeVerdict, countOutcomes, type Verdict } from './verdict'
 
@@ -23,6 +24,9 @@ export function useRows() {
   )
   return { laws, rows, topics, ...useMemo(() => countRows(rows), [rows]) }
 }
+
+/** Something to read in a list: a summary, or what the law repealed. */
+export const hasText = (law: Law, summaries: Summaries) => Boolean(summaries[law.id]) || law.repeals.length > 0
 
 /**
  * Repealed laws are counted apart: the outcomes and `repealed` together

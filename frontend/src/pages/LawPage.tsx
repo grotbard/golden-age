@@ -86,10 +86,12 @@ export function LawPage() {
 }
 
 function WhatChanges({ law, notReviewed }: { law: LawDetail; notReviewed: boolean }) {
+  // A repealed law is described as it was.
+  const heading = law.repeal ? 'מה החוק שינה כשהתקבל' : 'מה משתנה'
   if (law.plain_summary) {
     return (
       <section>
-        <h2 className="text-heading">מה משתנה</h2>
+        <h2 className="text-heading">{heading}</h2>
         <p className="mt-3 max-w-[42rem] text-xl leading-relaxed">{law.plain_summary}</p>
         <div className="mt-3 space-y-1">
           {notReviewed && <NotReviewed />}
@@ -107,11 +109,14 @@ function WhatChanges({ law, notReviewed }: { law: LawDetail; notReviewed: boolea
   if (law.official_summary) {
     return (
       <section>
-        <h2 className="text-heading">מה משתנה, לפי התקציר הרשמי</h2>
+        <h2 className="text-heading">{heading}, לפי התקציר הרשמי</h2>
         <p className="mt-3 max-w-[42rem] whitespace-pre-line font-law text-xl leading-relaxed">{law.official_summary}</p>
         <p className="mt-4 text-ink-soft">עוד לא ניתחנו את החוק הזה, ולכן אין כאן השוואה לעמדות.</p>
       </section>
     )
+  }
+  if (law.repeals.length > 0) {
+    return <p className="max-w-[42rem] text-ink-soft">הכנסת עוד לא פרסמה תקציר לחוק הזה. הנוסח המלא והדרך שעבר בכנסת נמצאים כאן בדף.</p>
   }
   return (
     <section>
@@ -124,10 +129,13 @@ function WhatChanges({ law, notReviewed }: { law: LawDetail; notReviewed: boolea
 }
 
 function ForYou({ law, axes, positions }: { law: LawDetail; axes: Axis[]; positions: Positions | null }) {
+  const heading = law.repeal ? 'החוק כפי שהתקבל, מול העמדות שלך' : 'מה זה אומר לגביך'
+  const asPassed = law.repeal && <p className="mt-1 text-ink-soft">הניתוח מתאר את החוק לפני שבוטל.</p>
   if (law.tags.length === 0) {
     return (
       <section>
-        <h2 className="text-heading">מה זה אומר לגביך</h2>
+        <h2 className="text-heading">{heading}</h2>
+        {asPassed}
         <p className="mt-3 text-lg">לא מצאנו בחוק הזה שינוי באף אחד מהנושאים שבשאלון.</p>
         <div className="mt-2"><NotReviewed /></div>
       </section>
@@ -137,7 +145,8 @@ function ForYou({ law, axes, positions }: { law: LawDetail; axes: Axis[]; positi
     return (
       <section className="flex flex-wrap items-center justify-between gap-4 rounded bg-wash p-5 sm:p-6">
         <div>
-          <h2 className="text-heading">מה זה אומר לגביך</h2>
+          <h2 className="text-heading">{heading}</h2>
+          {asPassed}
           <p className="mt-1">עשר שאלות קצרות, בלי הרשמה, והתשובה תופיע כאן.</p>
         </div>
         <Link to="/views" className="btn-primary">לשאלון</Link>
@@ -148,9 +157,10 @@ function ForYou({ law, axes, positions }: { law: LawDetail; axes: Axis[]; positi
   return (
     <section>
       <div className="flex flex-wrap items-center gap-3">
-        <h2 className="text-heading">מה זה אומר לגביך</h2>
+        <h2 className="text-heading">{heading}</h2>
         <VerdictBadge kind={verdict.kind} />
       </div>
+      {asPassed}
       <ul className="mt-4 divide-y divide-line border-y border-line">
         {law.tags.map((tag) => {
           const axis = axes.find((a) => a.key === tag.axis)

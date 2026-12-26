@@ -1,7 +1,8 @@
+import { Fragment } from 'react'
 import { Link } from 'react-router-dom'
 import { formatDate } from '../lib/format'
 import { splitTitle } from '../lib/title'
-import type { Repeal, RepealBasis, Repealed } from '../lib/types'
+import type { LawRef, Repeal, RepealBasis, Repealed } from '../lib/types'
 
 const READ_BY_AI = 'הביטול זוהה בבינה מלאכותית וטרם אושר בידי אדם.'
 const Basis = ({ basis }: { basis: RepealBasis }) => (basis === 'ai' ? <p className="text-sm">{READ_BY_AI}</p> : null)
@@ -45,16 +46,34 @@ export function RepealedBanner({ repeal }: { repeal: Repeal }) {
   )
 }
 
-/** On the page of the law that did the repealing. */
+/** The amendment, not "an amendment", once it is known which one was repealed. */
+const name = (law: LawRef) => splitTitle(law.title).subject.replace(/^תיקון ל/, 'התיקון ל')
+const LawLink = ({ law, className = 'link' }: { law: LawRef; className?: string }) => (
+  <Link to={`/laws/${law.id}`} className={className}>{name(law)}</Link>
+)
+/** Said once for the row, if any of its repeals is not confirmed. */
+const weakest = (repeals: Repealed[]) => (repeals.some((r) => r.basis === 'ai') ? 'ai' : 'person')
+
+/** What a repealing law does, for its list row. */
+export function RepealsLine({ repeals }: { repeals: Repealed[] }) {
+  return (
+    <div className="mt-1.5">
+      <p>מבטל את {repeals.map(({ decision }, i) => <Fragment key={decision.id}>{i > 0 && ' ואת '}<LawLink law={decision} /></Fragment>)}</p>
+      <Basis basis={weakest(repeals)} />
+    </div>
+  )
+}
+
+/** The first thing about a repealing law on its own page. */
 export function Repeals({ repeals }: { repeals: Repealed[] }) {
   if (repeals.length === 0) return null
   return (
     <section>
-      <h2 className="text-heading">{repeals.length === 1 ? 'החוק שבוטל' : 'החוקים שבוטלו'}</h2>
+      <h2 className="text-heading">מה החוק מבטל</h2>
       <ul className="mt-3 space-y-3">
         {repeals.map(({ decision, effective_on, basis }) => (
           <li key={decision.id}>
-            <Link to={`/laws/${decision.id}`} className="link inline-block py-1 text-lg font-medium">{splitTitle(decision.title).subject}</Link>
+            <p className="text-xl"><LawLink law={decision} className="link inline-block py-1" /></p>
             <p>בוטל החל מ־{formatDate(effective_on)}.</p>
             <Basis basis={basis} />
           </li>
