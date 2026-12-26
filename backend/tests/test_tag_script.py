@@ -6,6 +6,7 @@ import sys
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 
 from app import claude_cli
 from app.db import get_db_handler
@@ -37,11 +38,12 @@ print(reply if isinstance(reply, str) else json.dumps(reply))
 """
 
 
-def answer(quote=QUOTE):
+def answer(quote=QUOTE, **changes):
     return {
         "is_error": False, "subtype": "success", "modelUsage": {"claude-opus-5-6": {}},
         "structured_output": {"plain_summary": "תקציר", "tags": [
-            {"axis": "welfare", "direction": -1, "explanation": "הסבר", "quote": quote}]},
+            {"axis": "welfare", "direction": -1, "explanation": "הסבר", "quote": quote}] if quote else [],
+            "domains": ["social"]} | changes,
     }
 
 
@@ -49,6 +51,7 @@ def error(message, status=None):
     return {"is_error": True, "subtype": "success", "result": message, "api_error_status": status}
 
 
+WRONG = "ציטוט שלא קיים"
 LIMIT = error("You've hit your session limit · resets 3:45pm", 429)
 
 
@@ -134,6 +137,65 @@ async def test_child_is_isolated(claude, laws, monkeypatch):
     assert QUOTE in run["prompt"] and not any(QUOTE in arg for arg in argv)
 
 
+async def tagged(db, title="חוק 3") -> Decision:
+    db.expire_all()
+    return await db.scalar(select(Decision).where(Decision.title == title).options(selectinload(Decision.domain_rows)))
+
+
+async def test_a_wrong_quote_is_corrected(claude, laws, db, capsys):
+    claude.replies(answer(WRONG), answer())
+    assert await tag_script.main(limit=1) == 0
+    law = await tagged(db)
+    assert [t.quote for t in law.tags] == [QUOTE] and law.domains == ["social"] and not law.analysis_partial
+    first, second = claude.prompts
+    # The same law again, with the answer, what is wrong, and that leaving it out is as good.
+    assert second.startswith(first) and WRONG in second and "the quote for welfare" in second
+    assert "leave the tag out. Both are equally good" in second
+    assert "1 needed a correction, 0 tags were dropped" in capsys.readouterr().out
+    # The same isolation.
+    runs = [c["argv"] for c in claude.calls if "-p" in c["argv"]]
+    assert runs[0] == runs[1] and not any(WRONG in arg for arg in runs[1])
+
+
+async def test_a_wrong_tag_can_be_left_out(claude, laws, db, capsys):
+    claude.replies(answer(WRONG), answer(None))
+    assert await tag_script.main(limit=1) == 0
+    law = await tagged(db)
+    assert law.tags == [] and law.analysis_partial
+    assert "1 needed a correction, 1 tags were dropped" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("change", [
+    {"domains": []}, {"domains": ["sport"]}, {"domains": ["social", "social"]}, {"plain_summary": ""},
+    {"tags": [{"axis": "left", "direction": 1, "explanation": "", "quote": QUOTE}]},
+    {"tags": [{"axis": "welfare", "direction": 0, "explanation": "", "quote": QUOTE}]},
+])
+async def test_other_mistakes_are_corrected_too(claude, laws, db, change):
+    claude.replies(answer(**change), answer())
+    assert await tag_script.main(limit=1) == 0
+    assert (await tagged(db)).domains == ["social"] and len(claude.prompts) == 2
+
+
+async def test_an_accepted_answer_belongs_to_the_law_we_asked_about(claude, laws, db):
+    claude.replies(answer(id=laws["חוק 1"], external_id="1", title="חוק 1"))
+    assert await tag_script.main(limit=1) == 0
+    assert await analysed(db) == {"חוק 3"}
+
+
+async def test_a_limit_in_the_middle_of_a_correction(claude, laws, db):
+    claude.replies(answer(WRONG), LIMIT)
+    assert await tag_script.main(limit=5) == 1
+    assert await analysed(db) == set() and len(claude.prompts) == 2
+
+
+async def test_chosen_bills(claude, laws, db):
+    assert await tag_script.main(bills=[2]) == 0
+    assert await analysed(db) == {"חוק 2"}
+    with pytest.raises(SystemExit, match="999"):
+        await tag_script.main(bills=[1, 999])
+    assert len(claude.prompts) == 1
+
+
 async def test_usage_limit_stops_and_rerun_resumes(claude, laws, db, capsys):
     claude.replies(answer(), LIMIT)
     assert await tag_script.main(limit=5) == 1
@@ -148,15 +210,17 @@ async def test_usage_limit_stops_and_rerun_resumes(claude, laws, db, capsys):
     assert len(claude.prompts) == 4  # the finished law was not paid for again
 
 
-@pytest.mark.parametrize("bad", [
-    answer("ציטוט שלא קיים"),
-    error("API Error: 500 Internal server error", 500),
-    {"is_error": False, "stop_reason": "refusal"},
-    answer() | {"structured_output": {"tags": []}},
+@pytest.mark.parametrize("bad, tries", [
+    (answer(WRONG), 3),
+    (answer() | {"structured_output": {"tags": []}}, 3),
+    # Nothing to correct.
+    (error("API Error: 500 Internal server error", 500), 1),
+    ({"is_error": False, "stop_reason": "refusal"}, 1),
 ])
-async def test_one_bad_law_does_not_stop_the_run(claude, laws, db, capsys, bad):
-    claude.replies(bad, answer())
+async def test_one_bad_law_does_not_stop_the_run(claude, laws, db, capsys, bad, tries):
+    claude.replies(*[bad] * tries, answer())
     assert await tag_script.main(limit=5) == 1
+    assert len(claude.prompts) == tries + 2
     assert "2 analysed, 1 failed" in capsys.readouterr().out
     assert await analysed(db) == {"חוק 1", "חוק 2"}
 

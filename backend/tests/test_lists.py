@@ -6,7 +6,7 @@ import pytest
 from app.configuration import settings
 from app.excerpt import LENGTH, official_excerpt
 from app.models import Decision, DecisionSource
-from app.tagging import LawAnalysis, apply_analysis
+from app.tagging import Accepted, LawAnalysis, TagDraft, apply_analysis
 
 
 def law(external_id: str, **fields) -> Decision:
@@ -39,9 +39,11 @@ async def test_lists(client, db):
     analysed, silent = law("1"), law("3", official_summary=None)
     db.add_all([analysed, law("2"), silent, law("4", term=26)])
     await db.commit()
-    apply_analysis(analysed, LawAnalysis(plain_summary="בקיצור", tags=[
-        {"axis": "economy", "direction": 1, "explanation": "הסבר", "quote": "הסדר חדש"},
-        {"axis": "welfare", "direction": 1, "explanation": "הסבר", "quote": "לא קיים"}]), "m")
+    await db.refresh(analysed, ["domain_rows"])
+    economy, welfare = (TagDraft(axis=axis, direction=1, explanation="הסבר", quote=quote)
+                        for axis, quote in (("economy", "הסדר חדש"), ("welfare", "לא קיים")))
+    apply_analysis(analysed, Accepted(
+        LawAnalysis(plain_summary="בקיצור", tags=[economy], domains=["social"]), "m", dropped=[welfare]))
     await db.commit()
 
     laws = {x["id"]: x for x in (await client.get("/api/laws")).json()}
