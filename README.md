@@ -8,7 +8,8 @@ changes in plain Hebrew, and whether it moves toward or away from **your** views
 1. `scripts/ingest.py` imports passed laws from the Knesset's open OData feed.
 2. `scripts/tag.py` asks Claude, once per law, which policy axes the law moves
    and in which direction. Every tag must quote the official summary; tags whose
-   quote is not found there are dropped.
+   quote is not found there are recorded as rejected, and the law is shown as
+   partly analysed.
 3. The user answers ten statements (`backend/app/axes.py`).
 4. An open formula (`frontend/src/lib/verdict.ts`) compares the two in the browser.
 
@@ -39,6 +40,9 @@ Tests: `.venv/bin/python -m pytest -q` in `backend`; `npm run typecheck && npm t
 
 For Google sign-in, create a Web OAuth client with the redirect URI
 `http://localhost:8000/api/auth/google/callback` and fill in `GOLDEN_GOOGLE__*`.
+
+The home page explains the site with one law. Set `GOLDEN_EXAMPLE_BILL` to the
+Knesset bill id of an analysed law to choose it; without one the page has no example.
 
 `render.yaml` deploys the app to Render; run the ingest and tag scripts against
 its database afterwards. Tagging always runs on a machine signed in to Claude

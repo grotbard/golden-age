@@ -5,7 +5,7 @@ from datetime import datetime
 
 from sqlalchemy import (
     BigInteger, CheckConstraint, DateTime, Enum, ForeignKey, Integer, SmallInteger,
-    String, Text, UniqueConstraint, func,
+    String, Text, UniqueConstraint, false, func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, WriteOnlyMapped, mapped_column, relationship
@@ -77,6 +77,8 @@ class Decision(Base):
     analyzed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     analysis_model: Mapped[str | None] = mapped_column(String(64))
     analysis_version: Mapped[int | None] = mapped_column(SmallInteger)
+    # Some tags failed the checks, so the ones shown may not tell the whole story.
+    analysis_partial: Mapped[bool] = mapped_column(default=False, server_default=false())
 
     tags: Mapped[list[DecisionTag]] = relationship(
         back_populates="decision", cascade="all, delete-orphan", lazy="selectin"
@@ -124,5 +126,6 @@ class DecisionAnalysis(Base):
     # The official text that was analysed; the quotes come from it.
     source_summary: Mapped[str] = mapped_column(Text)
     plain_summary: Mapped[str] = mapped_column(Text)
-    # [{axis, direction, explanation, quote}]
+    # Both are [{axis, direction, explanation, quote}].
     tags: Mapped[list] = mapped_column(Json)
+    rejected_tags: Mapped[list] = mapped_column(Json, default=list, server_default="[]")

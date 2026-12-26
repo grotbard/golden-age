@@ -1,0 +1,11 @@
+// Served from our own site, so no visitor's address goes to a font provider.
+import '@fontsource/ibm-plex-sans-hebrew/hebrew-400.css'
+import '@fontsource/ibm-plex-sans-hebrew/hebrew-500.css'
+import '@fontsource/ibm-plex-sans-hebrew/hebrew-600.css'
+import '@fontsource/ibm-plex-sans-hebrew/hebrew-700.css'
+import '@fontsource/ibm-plex-sans-hebrew/latin-400.css'
+import '@fontsource/ibm-plex-sans-hebrew/latin-500.css'
+import '@fontsource/ibm-plex-sans-hebrew/latin-600.css'
+import '@fontsource/ibm-plex-sans-hebrew/latin-700.css'
+import '@fontsource/frank-ruhl-libre/hebrew-400.css'
+import '@fontsource/frank-ruhl-libre/latin-400.css'

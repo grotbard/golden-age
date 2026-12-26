@@ -90,6 +90,7 @@ def clear_analysis(decision: Decision) -> None:
     decision.analyzed_at = None
     decision.analysis_model = None
     decision.analysis_version = None
+    decision.analysis_partial = False
 
 
 async def upsert_bill(db: AsyncSession, bill: dict) -> bool:

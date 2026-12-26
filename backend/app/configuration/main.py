@@ -199,6 +199,13 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("run_migrations", "GOLDEN_RUN_MIGRATIONS"),
     )
 
+    # Knesset bill id of the law the home page explains the site with. The site
+    # owner picks it; without one the home page has no example.
+    example_bill: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("example_bill", "GOLDEN_EXAMPLE_BILL"),
+    )
+
     database: DatabaseSettings = Field(default_factory=DatabaseSettings)
     security: SecuritySettings = Field(default_factory=SecuritySettings)
     google: GoogleOAuthSettings = Field(default_factory=GoogleOAuthSettings)

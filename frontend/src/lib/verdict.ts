@@ -1,4 +1,4 @@
-import type { Law, Positions, Tag } from './types'
+import type { Positions, Tag } from './types'
 
 /**
  * The open formula behind every personal verdict. It runs in the browser.
@@ -7,8 +7,14 @@ import type { Law, Positions, Tag } from './types'
  * the user's side adds and moving away subtracts. Contributions are weighted
  * by how much the user cares, then divided by the largest total these tags
  * could have reached. The score is therefore always between -1 and 1.
+ *
+ * A topic where the user stands in the middle pulls neither way and is left
+ * out of the score. So a law is "mixed" only when topics pull in both directions.
  */
-export type VerdictKind = 'positive' | 'negative' | 'mixed' | 'no_impact' | 'no_view' | 'not_analyzed'
+/** Every outcome of an analysed law. Together they account for all of them. */
+export const OUTCOMES = ['positive', 'negative', 'mixed', 'neutral', 'no_view', 'no_impact'] as const
+export type Outcome = (typeof OUTCOMES)[number]
+export type VerdictKind = Outcome | 'not_analyzed'
 
 export interface Contribution {
   tag: Tag
@@ -25,7 +31,7 @@ export interface Verdict {
 /** Scores closer to zero than this are reported as mixed. */
 export const THRESHOLD = 0.25
 
-export function computeVerdict(law: Pick<Law, 'analyzed_at' | 'tags'>, positions: Positions): Verdict {
+export function computeVerdict(law: { analyzed_at: string | null; tags: Tag[] }, positions: Positions): Verdict {
   const empty = { score: 0, contributions: [] }
   if (!law.analyzed_at) return { kind: 'not_analyzed', ...empty }
   if (law.tags.length === 0) return { kind: 'no_impact', ...empty }
@@ -38,12 +44,25 @@ export function computeVerdict(law: Pick<Law, 'analyzed_at' | 'tags'>, positions
     if (!view || view.importance === 0) continue
     const points = tag.direction * view.position * view.importance
     total += points
-    max += Math.abs(tag.direction) * 2 * view.importance
+    if (points !== 0) max += Math.abs(tag.direction) * 2 * view.importance
     contributions.push({ tag, points })
   }
-  if (max === 0) return { kind: 'no_view', ...empty }
+  if (contributions.length === 0) return { kind: 'no_view', ...empty }
+  if (max === 0) return { kind: 'neutral', score: 0, contributions }
 
   const score = total / max
   const kind = score >= THRESHOLD ? 'positive' : score <= -THRESHOLD ? 'negative' : 'mixed'
   return { kind, score, contributions }
+}
+
+/** How many analysed laws ended in each outcome. The counts add up to `analysed`. */
+export function countOutcomes(verdicts: Verdict[]): { analysed: number; counts: Record<Outcome, number> } {
+  const counts = Object.fromEntries(OUTCOMES.map((o) => [o, 0])) as Record<Outcome, number>
+  let analysed = 0
+  for (const { kind } of verdicts) {
+    if (kind === 'not_analyzed') continue
+    counts[kind]++
+    analysed++
+  }
+  return { analysed, counts }
 }

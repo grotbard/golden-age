@@ -3,7 +3,6 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .axes import AXES_BY_KEY
-from .models import DecisionSource
 
 
 class _Orm(BaseModel):
@@ -49,20 +48,28 @@ class TagOut(_Orm):
     quote: str
 
 
+class TagSummary(_Orm):
+    """What a verdict needs; the evidence comes with the law itself."""
+
+    axis: str
+    direction: int
+
+
 class DecisionListItem(_Orm):
     id: int
-    source: DecisionSource
     title: str
-    plain_summary: str | None
     committee: str | None
-    initiative: str | None
     published_at: datetime | None
     analyzed_at: datetime | None
-    tags: list[TagOut]
+    tags: list[TagSummary]
 
 
 class DecisionDetail(DecisionListItem):
+    tags: list[TagOut]
+    plain_summary: str | None
+    initiative: str | None
     official_summary: str | None
     source_url: str
     documents: list[dict]
     analysis_model: str | None
+    analysis_partial: bool
