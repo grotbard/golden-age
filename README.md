@@ -30,15 +30,24 @@ end dates only partly, so the site never says that a law is in force.
 
 ## Laws with an end date
 
-`backend/app/validity.py` lists what each official summary says about the law's
-end, found by reading it. The import checks every entry: the quote must be in the
-summary word for word, and the date must be in the quote. A wrong entry stops the
-import; a summary that changed puts its law back on the list to read. An end given
-as a duration is recorded as temporary, and no date is ever worked out from it.
+`backend/app/known_validity.py` lists what each official summary says about the
+law's end, found by reading it twice, separately. The import checks every entry: the
+quote must be in the summary word for word, and the date must be in the quote. A wrong
+entry stops the import; a summary that changed puts its law back on the list to read.
+An end given as a duration is shown as "for a limited time", and no date is ever worked
+out from it.
 
-`.venv/bin/python -m scripts.end_dates` prints what a person has to check: every
-analysed law past its date, 20 random others, and the laws not read yet. It only
-reads.
+An entry can come from the published law instead, with its link, when someone has read
+it. Nothing can check that quote automatically.
+
+An extension is linked to the law that set the previous end only when that law is
+certain. Otherwise the entry says why it isn't. `KNOWN_OUTCOMES`, in the same file,
+lists the later laws that made a temporary one permanent or set a new arrangement
+after it. We can miss one whose summary doesn't mention the earlier law.
+
+`.venv/bin/python -m scripts.end_dates` prints what a person has to check: the laws on
+which the two readings differed, every analysed law past its date, 20 random others,
+and the laws not read yet. It only reads.
 
 ## How each member voted
 

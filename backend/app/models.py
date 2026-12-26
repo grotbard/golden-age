@@ -213,6 +213,20 @@ class Scope(str, enum.Enum):
     none = "none"
 
 
+class Step(str, enum.Enum):
+    """What a later law did with a temporary one."""
+
+    extended = "extended"
+    permanent = "permanent"
+    permanent_changed = "permanent_changed"
+    # Another law set the same arrangement, with no end.
+    permanent_identical = "permanent_identical"
+    # A similar temporary arrangement was set again after it ended.
+    renewed = "renewed"
+    # A new temporary arrangement replaced it.
+    replaced = "replaced"
+
+
 class Validity(Base):
     """What of a law is temporary, and until when. Copied from app/validity.py by the import."""
 
@@ -223,12 +237,18 @@ class Validity(Base):
             name="person_confirmed",
         ),
         CheckConstraint(
-            "scope <> 'none' OR (valid_until IS NULL AND extended_by_id IS NULL)",
+            "scope <> 'none' OR (valid_until IS NULL AND extended_by_id IS NULL AND next_id IS NULL AND followed_by_id IS NULL)",
             name="only_temporary_ends",
         ),
         CheckConstraint("valid_until IS NULL OR quote IS NOT NULL", name="date_is_quoted"),
         CheckConstraint(
             "extended_until IS NULL OR extended_by_id IS NOT NULL", name="extension_has_a_law"
+        ),
+        CheckConstraint(
+            "(followed_by_id IS NULL) = (outcome IS NULL) AND (next_id IS NULL) = (next_step IS NULL)"
+            " AND (outcome IS NULL OR outcome <> 'extended')"
+            " AND (followed_until IS NULL OR outcome IN ('renewed', 'replaced'))",
+            name="outcome_has_a_law",
         ),
     )
 
@@ -238,20 +258,44 @@ class Validity(Base):
     )
     # "none": read, and nothing in it ends.
     scope: Mapped[Scope] = mapped_column(Enum(Scope, native_enum=False, length=16))
-    # The last day, as the summary states it. Null: temporary with no stated date.
+    # The last day, as the text states it. Null: temporary with no stated date.
     valid_until: Mapped[date | None] = mapped_column(Date)
+    # Null: only the title says it is temporary.
     quote: Mapped[str | None] = mapped_column(Text)
+    # Where the published law is, when the quote is from it and not from the summary.
+    law_url: Mapped[str | None] = mapped_column(Text)
+    # The end the summary states instead, when it isn't the published law's.
+    summary_until: Mapped[date | None] = mapped_column(Date)
     # The last known law that extended it, and that law's own date, if it states one.
     extended_by_id: Mapped[int | None] = mapped_column(
         ForeignKey("decisions.id", ondelete="CASCADE"), index=True
     )
     extended_until: Mapped[date | None] = mapped_column(Date)
+    # The last step: the law that made it permanent or replaced it, and the new end, if any.
+    followed_by_id: Mapped[int | None] = mapped_column(
+        ForeignKey("decisions.id", ondelete="CASCADE"), index=True
+    )
+    outcome: Mapped[Step | None] = mapped_column(Enum(Step, native_enum=False, length=32))
+    followed_until: Mapped[date | None] = mapped_column(Date)
+    # The new arrangement can end before that date.
+    followed_at_latest: Mapped[bool] = mapped_column(default=False)
+    # The very next law in the chain and what it did, even if it was repealed.
+    next_id: Mapped[int | None] = mapped_column(
+        ForeignKey("decisions.id", ondelete="CASCADE"), index=True
+    )
+    next_step: Mapped[Step | None] = mapped_column(Enum(Step, native_enum=False, length=32))
     basis: Mapped[Basis] = mapped_column(Enum(Basis, native_enum=False, length=16))
     # A role, never a name.
     confirmed_by: Mapped[str | None] = mapped_column(String(64))
     confirmed_on: Mapped[date | None] = mapped_column(Date)
 
     extended_by: Mapped[Decision | None] = relationship(foreign_keys=extended_by_id, lazy="joined")
+    followed_by: Mapped[Decision | None] = relationship(foreign_keys=followed_by_id, lazy="joined")
+
+    @property
+    def source(self) -> str:
+        """Which text says so."""
+        return "law" if self.law_url else "summary" if self.quote else "title"
 
 
 class Legislator(Base):
