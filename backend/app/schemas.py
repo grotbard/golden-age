@@ -1,6 +1,7 @@
 from datetime import date, datetime
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
 
 from .axes import AXES_BY_KEY
 from .models import Basis, Scope, Validity, VoteMethod, VoteResult
@@ -202,3 +203,47 @@ class LegislatorOut(LegislatorListItem):
     votes: list[LawVoteItem]
     # Votes on the day their service began or ended, without a record of them.
     replaced: list[LawVoteItem]
+
+
+class Measure(BaseModel):
+    """One number of the trends page: a set of laws, and nothing counted apart from it."""
+
+    key: str
+    label: str
+    # The heading of the list behind the number.
+    list_title: str
+    # Law ids, newest first.
+    laws: list[int]
+
+    @computed_field
+    @property
+    def count(self) -> int:
+        return len(self.laws)
+
+
+class MonthBar(Measure):
+    # The Knesset at the end of the month.
+    term: int
+    # The month was not over on the day of the data.
+    partial: bool
+    # How much of the month falls in a recess between two sessions.
+    recess: Literal["whole", "part"] | None
+
+
+class PaceChart(BaseModel):
+    key: str
+    title: str
+    definition: str
+    source: str
+    period: Period
+    bars: list[MonthBar]
+    recesses: list[Period]
+    left_out: Measure
+
+
+class TrendsOut(BaseModel):
+    # The day the votes were last read. Null, with no charts, before the imports ran.
+    as_of: date | None
+    # The day of the final vote, by law id.
+    voted_on: dict[int, date]
+    charts: list[PaceChart]

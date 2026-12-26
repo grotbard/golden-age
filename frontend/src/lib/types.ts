@@ -157,3 +157,38 @@ export interface Legislator extends LegislatorItem {
   /** Votes on the day their service began or ended, without a record of them. */
   replaced: LawVoteItem[]
 }
+
+/** One number of the trends page: a set of laws. `count` is its size. */
+export interface Measure {
+  key: string
+  label: string
+  /** The heading of the list behind the number. */
+  list_title: string
+  laws: number[]
+  count: number
+}
+export interface MonthBar extends Measure {
+  /** The Knesset at the end of the month. */
+  term: number
+  /** Not over on the day of the data. */
+  partial: boolean
+  /** How much of the month falls in a recess. */
+  recess: 'whole' | 'part' | null
+}
+export interface PaceData {
+  key: string
+  title: string
+  definition: string
+  source: string
+  period: { start: string; end: string }
+  bars: MonthBar[]
+  recesses: { start: string; end: string }[]
+  left_out: Measure
+}
+export interface Trends {
+  /** null, with no charts, before the data was imported. */
+  as_of: string | null
+  /** The day of the final vote, by law id. */
+  voted_on: Record<string, string>
+  charts: PaceData[]
+}

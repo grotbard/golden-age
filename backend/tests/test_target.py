@@ -30,6 +30,7 @@ def test_goes_on_when_the_name_matches(database):
 @pytest.mark.parametrize("command", [
     ["-m", "scripts.ingest"],
     ["-m", "scripts.votes"],
+    ["-m", "scripts.sessions"],
     ["-m", "scripts.tag", "--limit", "1"],
     ["-m", "alembic", "upgrade", "head"],
     ["-m", "alembic", "downgrade", "base"],
