@@ -16,6 +16,15 @@ export function LawsPage() {
   const [kind, setKind] = useState<VerdictKind | ''>('')
   const [shown, setShown] = useState(PAGE)
 
+  // Only topics that some law really touches are offered.
+  const topics = useMemo(
+    () =>
+      (axes.data ?? [])
+        .map((a) => ({ ...a, count: (laws.data ?? []).filter((l) => l.tags.some((t) => t.axis === a.key)).length }))
+        .filter((a) => a.count > 0),
+    [axes.data, laws.data],
+  )
+
   const rows = useMemo(() => {
     const words = search.trim().split(/\s+/).filter(Boolean)
     return (laws.data ?? [])
@@ -48,11 +57,13 @@ export function LawsPage() {
           className="min-w-48 flex-1 rounded-lg border border-line px-3 py-2"
           value={search} onChange={(e) => setSearch(e.target.value)}
         />
-        <select aria-label="נושא" className="rounded-lg border border-line bg-white px-3 py-2"
-          value={axis} onChange={(e) => setAxis(e.target.value)}>
-          <option value="">כל הנושאים</option>
-          {axes.data?.map((a) => <option key={a.key} value={a.key}>{a.name}</option>)}
-        </select>
+        {topics.length > 0 && (
+          <select aria-label="נושא" className="rounded-lg border border-line bg-white px-3 py-2"
+            value={axis} onChange={(e) => setAxis(e.target.value)}>
+            <option value="">כל הנושאים</option>
+            {topics.map((a) => <option key={a.key} value={a.key}>{a.name} ({a.count})</option>)}
+          </select>
+        )}
         {positions && (
           <select aria-label="התאמה" className="rounded-lg border border-line bg-white px-3 py-2"
             value={kind} onChange={(e) => setKind(e.target.value as VerdictKind | '')}>
