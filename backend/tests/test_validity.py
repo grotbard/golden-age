@@ -350,6 +350,21 @@ def test_the_real_list_holds_together():
     assert not [e.bill for e in (*KNOWN_VALIDITY, *KNOWN_OUTCOMES) if e.confirmed_by]
 
 
+def test_the_example_on_the_method_page_is_true():
+    """ "Extended nine times and made permanent, and counted as one law": the urban policing laws."""
+    entries = {e.bill: e for e in KNOWN_VALIDITY}
+    [last] = [s for s in KNOWN_OUTCOMES if s.bill == 2229620]
+    assert last.how is Step.permanent
+    chain = [entries[last.earlier]]
+    while (earlier := chain[-1].extends[0].bill) is not None:
+        chain.append(entries[earlier])
+    # The first one here extended a law from before the 25th Knesset, so each is an extension.
+    assert len(chain) == 9
+    assert all(len(e.extends) == 1 for e in chain)
+    # One that is temporary only in part would count by itself.
+    assert all(e.scope is Scope.whole for e in chain)
+
+
 async def test_checking_writes_nothing_and_a_removed_entry_removes_its_row(db, laws):
     await check_validity(db, [FIRST])
     assert (await db.scalars(select(Validity))).all() == []

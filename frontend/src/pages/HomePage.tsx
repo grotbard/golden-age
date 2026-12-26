@@ -209,9 +209,9 @@ function Result({ rows, analysed, standing, pastDate, repealed, continued, count
         )}
         {continued > 0 && (
           <>
-            <h2 className="mt-8 text-heading">חוקים שהוארכו או הוחלפו בחוק מאוחר יותר ({continued.toLocaleString('he-IL')})</h2>
+            <h2 className="mt-8 text-heading">חוקים מהסדרים שכבר נספרו ({continued.toLocaleString('he-IL')})</h2>
             <p className="mt-1">
-              חוק שהוארך כמה פעמים נספר פעם אחת. את אלה ניתחנו, אבל הם לא נספרים בשום סיכום אחר. <Link to="/laws?continued=1" className="link">לחוקים שלא נספרים</Link>
+              הסדר שהוארך כמה פעמים, או שהפך לקבוע, נספר פעם אחת. ניתחנו גם את החוקים האלה, אבל הם לא נוספו לסיכום. <Link to="/laws?continued=1" className="link">לחוקים שלא נספרו</Link>
             </p>
           </>
         )}

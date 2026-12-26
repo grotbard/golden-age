@@ -111,7 +111,7 @@ export function LawsPage() {
       {/* Only the visitor's results count this way, so it isn't offered without them. */}
       {((positions && analysedContinued > 0) || continued) && (
         <Choices label="נספרים פעם אחת" value={continued ? '1' : ''} onChange={(v) => filter('continued', v)}
-          options={[{ value: '1', label: 'הוארכו או הוחלפו בחוק מאוחר יותר', count: analysedContinued }]} />
+          options={[{ value: '1', label: 'חוקים מהסדרים שכבר נספרו', count: analysedContinued }]} />
       )}
       {topics.length > 0 && (
         <Choices label="נושא" value={topic} onChange={(v) => filter('topic', v)}

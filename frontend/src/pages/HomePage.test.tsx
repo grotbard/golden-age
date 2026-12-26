@@ -59,9 +59,9 @@ it('counts a chain once, and links to the laws that are not counted', () => {
   const chain = [{ ...law('2026-01-01'), validity }, { ...law('2026-01-01'), id: 2, validity: { ...validity, next_id: 3 } }]
   const page = home(VIEWS, [...chain, { ...law('2026-01-01'), id: 3 }])
   expect(page).toContain('חוקים שלא מצאנו שבוטלו או הסתיימו (1)')
-  expect(page).toContain('חוקים שהוארכו או הוחלפו בחוק מאוחר יותר (2)')
+  expect(page).toContain('חוקים מהסדרים שכבר נספרו (2)')
   expect(page).toContain('href="/laws?continued=1"')
-  expect(page).toContain('חוק שהוארך כמה פעמים נספר פעם אחת.')
+  expect(page).toContain('הסדר שהוארך כמה פעמים, או שהפך לקבוע, נספר פעם אחת.')
   expect(page).not.toContain('שעוד לא ניתחנו')
   expect(home(VIEWS, [...chain, { ...law(null), id: 3 }])).toContain('חוק אחד שנספר הוארך או הפך לקבוע בחוק מאוחר יותר שעוד לא ניתחנו.')
 })
