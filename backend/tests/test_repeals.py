@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 
 import httpx
@@ -134,3 +135,26 @@ def test_the_known_repeals():
         (2201200, 2245672), (2201202, 2245641), (2197909, 2245597), (1042100, 2245767),
     }
     assert all(bool(r.confirmed_by) == bool(r.confirmed_on) for r in KNOWN_REPEALS)
+
+
+async def test_what_a_repeal_rests_on(client, db, laws):
+    reports = ("https://news.test/1",)
+    checked = replace(KNOWN, reports=reports)
+    await db.commit()
+    for known, basis in ((KNOWN, "ai"), (checked, "ai_checked"),
+                         (replace(checked, confirmed_by="site owner", confirmed_on=date(2026, 12, 26)), "person")):
+        await apply_repeals(db, [known])
+        await db.commit()
+        body = await client.get("/api/laws")
+        assert f'"basis":"{basis}"' in body.text and "news.test" not in body.text
+    # AI's check is not a person's, so the law still waits for one.
+    await apply_repeals(db, [checked])
+    waiting = await queue_reviews(db)
+    await apply_repeals(db, [KNOWN])
+    assert await queue_reviews(db) == waiting
+
+
+def test_the_known_repeals_were_checked_by_ai_and_by_no_person():
+    from app.repeals import KNOWN_REPEALS
+    assert {k.repealed for k in KNOWN_REPEALS if k.basis == "ai_checked"} >= {2201200, 2201202, 2197909, 1042100}
+    assert not [k for k in KNOWN_REPEALS if k.confirmed_by]

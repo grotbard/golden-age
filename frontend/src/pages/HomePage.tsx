@@ -1,4 +1,5 @@
 import { Link } from 'react-router'
+import { BasicLawLabel } from '../components/BasicLawLabel'
 import { Mark } from '../components/Layout'
 import { LawRow, type Row } from '../components/LawRow'
 import { MonthList } from '../components/MonthList'
@@ -9,6 +10,7 @@ import type { Counted } from '../lib/chains'
 import { analysedOf, countLaws, theLaws } from '../lib/format'
 import { useAxes, useExample, useSummaries } from '../lib/queries'
 import { useSession } from '../lib/session'
+import { basicLaw } from '../lib/basicLaw'
 import { splitTitle } from '../lib/title'
 import { clearestBothWays, hasText, useRows } from '../lib/useRows'
 import { useTitle } from '../lib/useTitle'
@@ -109,6 +111,7 @@ function Intro() {
           <div className="min-w-0">
             <p className="mb-3 text-lg font-semibold leading-snug">
               <Link to={`/laws/${law.id}`} className="link decoration-ink/60">{title.subject}</Link>
+              {basicLaw(law.title) && <span className="my-1 block"><BasicLawLabel title={law.title} /></span>}
               {title.details && <span className="block text-sm font-normal">{title.details}</span>}
             </p>
             <TwoViews law={law} axis={axis}><NotReviewed /></TwoViews>

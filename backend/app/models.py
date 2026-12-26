@@ -34,6 +34,8 @@ class Basis(str, enum.Enum):
     """Who read the text that a repeal, an end date or a subject tag rests on."""
 
     ai = "ai"  # not yet confirmed
+    # AI compared it with the official text and with news reports. No person confirmed it.
+    ai_checked = "ai_checked"
     person = "person"
 
 

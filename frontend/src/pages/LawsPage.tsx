@@ -5,6 +5,7 @@ import { KnessetSelect } from '../components/KnessetSelect'
 import { MonthList } from '../components/MonthList'
 import { ListSkeleton, LoadError, NotReviewed } from '../components/Notes'
 import { VERDICTS } from '../components/VerdictBadge'
+import { basicLaw } from '../lib/basicLaw'
 import { isOlder, OLDER_IN_LIST } from '../lib/covered'
 import { analysedOf, countLaws } from '../lib/format'
 import { readOutcome, readPlace, writeOutcome, writePlace } from '../lib/listState'
@@ -34,13 +35,14 @@ export function LawsPage() {
   const repealed = params.has('repealed')
   const past = params.has('past')
   const continued = params.has('continued')
+  const basic = params.has('basic')
   const knesset = params.get('knesset') ?? ''
   // The verdict filter does, so it never gets there.
   const [savedOutcome, setOutcome] = useState<Outcome | ''>(readOutcome)
   const outcome = positions && savedOutcome && counts[savedOutcome] > 0 ? savedOutcome : ''
   const [shown, setShown] = useState(() => (returning && readPlace(entry)?.shown) || PAGE)
 
-  function filter(key: 'q' | 'topic' | 'knesset' | 'repealed' | 'past' | 'continued', value: string) {
+  function filter(key: 'q' | 'topic' | 'knesset' | 'basic' | 'repealed' | 'past' | 'continued', value: string) {
     setShown(PAGE)
     setParams((p) => {
       if (value) p.set(key, value)
@@ -70,24 +72,26 @@ export function LawsPage() {
         // Counted apart, so an outcome never includes them.
         (!outcome || (verdict.kind === outcome && groups.get(law.id) === 'standing')) &&
         (!knesset || String(law.term) === knesset) &&
+        (!basic || basicLaw(law.title)) &&
         (!repealed || law.repeal) &&
         (!past || groupOf(law) === 'past_date') &&
         (!continued || groups.get(law.id) === 'continued') &&
         (!waiting || (!isOlder(law) && (!summaries.data || !hasText(law, summaries.data))))
       )
     })
-  }, [rows, summaries.data, query, topic, outcome, waiting, repealed, past, continued, knesset, groups])
+  }, [rows, summaries.data, query, topic, outcome, waiting, repealed, past, continued, knesset, basic, groups])
 
   const terms = useMemo(() => {
     const counts = new Map<number, number>()
     for (const { law } of rows) if (law.term !== null) counts.set(law.term, (counts.get(law.term) ?? 0) + 1)
     return counts
   }, [rows])
+  const basicCount = useMemo(() => rows.filter((r) => basicLaw(r.law.title)).length, [rows])
   const repealedCount = covered.filter((r) => r.law.repeal).length
   const pastCount = covered.filter((r) => groupOf(r.law) === 'past_date').length
   const first = Math.min(...terms.keys())
   const older = useMemo(() => found.some((r) => isOlder(r.law)), [found])
-  const filtered = Boolean(search || topic || outcome || waiting || repealed || past || continued || knesset)
+  const filtered = Boolean(search || topic || outcome || waiting || repealed || past || continued || knesset || basic)
   const more = () => {
     writePlace(entry, { shown: shown + PAGE })
     setShown(shown + PAGE)
@@ -97,6 +101,7 @@ export function LawsPage() {
     <div className="wrap py-10">
       <h1 className="text-title">כל החוקים</h1>
       <p className="mt-2 text-lg">החוקים שהתקבלו {terms.size > 0 && `מאז ${first === 1 ? 'הכנסת הראשונה' : `תחילת הכנסת ה־${first}`}, `}מהמאגר הרשמי של הכנסת.</p>
+      <p className="mt-1 max-w-[42rem] text-ink-soft">כולל תיקונים לחוקים קיימים והארכות תוקף. זה לא מספר החוקים שבתוקף היום.</p>
 
       <div role="search" className="mt-6">
         <label htmlFor="search" className="font-medium">חיפוש חוק</label>
@@ -105,6 +110,10 @@ export function LawsPage() {
       </div>
 
       {terms.size > 1 && <KnessetSelect terms={terms} value={knesset} onChange={(v) => filter('knesset', v)} />}
+      {basicCount > 0 && (
+        <Choices label="סוג החוק" value={basic ? '1' : ''} onChange={(v) => filter('basic', v)}
+          options={[{ value: '1', label: 'חוקי יסוד', count: basicCount }]} />
+      )}
       {repealedCount > 0 && (
         <Choices label="ביטול" value={repealed ? '1' : ''} onChange={(v) => filter('repealed', v)}
           options={[{ value: '1', label: 'חוקים שבוטלו', count: repealedCount }]} />
@@ -156,7 +165,7 @@ export function LawsPage() {
             <div className="mt-8 border-t-2 border-ink py-8">
               <h2 className="text-heading">אין חוקים שמתאימים לסינון</h2>
               <p className="mt-2">
-                {search ? `לא מצאנו את „${search}” בשם החוק, בתקציר או בשם הוועדה${topic || outcome || waiting || repealed || past || continued || knesset ? ', יחד עם שאר הסינון' : ''}.` : 'אין חוק שמתאים לכל הבחירות יחד.'}
+                {search ? `לא מצאנו את „${search}” בשם החוק, בתקציר או בשם הוועדה${topic || outcome || waiting || repealed || past || continued || knesset || basic ? ', יחד עם שאר הסינון' : ''}.` : 'אין חוק שמתאים לכל הבחירות יחד.'}
               </p>
               <button className="btn-primary mt-5" onClick={clearFilters}>ניקוי הסינון</button>
             </div>

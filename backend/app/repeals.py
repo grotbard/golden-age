@@ -29,6 +29,13 @@ class KnownRepeal:
     # "site owner", never a name or an address, since this file is public.
     confirmed_by: str | None = None
     confirmed_on: date | None = None
+    # News reports that AI compared the repeal with. For whoever checks this list: the site
+    # says that it was done and never links to them.
+    reports: tuple[str, ...] = ()
+
+    @property
+    def basis(self) -> Basis:
+        return Basis.person if self.confirmed_by else Basis.ai_checked if self.reports else Basis.ai
 
 
 KNOWN_REPEALS = (
@@ -37,23 +44,27 @@ KNOWN_REPEALS = (
         repealed=2201200, repealing=2245672, effective_on=date(2026, 12, 13),
         source_url="https://fs.knesset.gov.il/26/law/26_lsr_17014982.pdf",
         note="Section 2 restores the wording from before the repealed law.",
+        reports=("https://www.davar1.co.il/711549/", "https://www.inn.co.il/news/712719"),
     ),
     # חוק בתי המשפט (תיקון מס' 105), התשפ"ה-2025
     KnownRepeal(
         repealed=2201202, repealing=2245641, effective_on=date(2026, 12, 13),
         source_url="https://fs.knesset.gov.il/26/law/26_lsr_17014904.pdf",
         note="Section 2 restores the wording from before the repealed law.",
+        reports=("https://www.davar1.co.il/711549/", "https://www.inn.co.il/news/712719"),
     ),
     # חוק היועץ המשפטי לממשלה (חוות דעת, ייצוג ופיקוח), התשפ"ו–2026
     KnownRepeal(
         repealed=2197909, repealing=2245597, effective_on=date(2026, 12, 16),
         source_url="https://fs.knesset.gov.il/26/law/26_lsr_17296884.pdf",
+        reports=("https://www.zman.co.il/live/750202/", "https://www.israelhayom.co.il/news/politics/article/22067982"),
     ),
     # חוק התקשורת (שידורים), התשפ"ו-2026
     KnownRepeal(
         repealed=1042100, repealing=2245767, effective_on=date(2026, 7, 28),
         source_url="https://fs.knesset.gov.il/26/law/26_lsr_17211889.pdf",
         note="Section 2 applies the repeal from the day the repealed law was published.",
+        reports=("https://www.ynet.co.il/news/article/rynswiewmg", "https://www.inn.co.il/news/713406"),
     ),
 )
 
@@ -92,7 +103,7 @@ async def apply_repeals(db: AsyncSession, known: Sequence[KnownRepeal] | None = 
         row.effective_on = repeal.effective_on
         row.source_url = repeal.source_url
         row.note = repeal.note
-        row.basis = Basis.person if repeal.confirmed_by else Basis.ai
+        row.basis = repeal.basis
         row.confirmed_by = repeal.confirmed_by
         row.confirmed_on = repeal.confirmed_on
     for row in stored.values():

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link, useLocation, useParams } from 'react-router'
+import { AboutBasicLaw } from '../components/BasicLawLabel'
 import { EndDateBanner } from '../components/EndDateNotice'
 import { HowItWorks, LoadError, NotReviewed } from '../components/Notes'
 import { OpenQuestionsBanner } from '../components/OpenQuestions'
@@ -65,6 +66,7 @@ export function LawPage() {
 
       <div className="wrap grid gap-x-14 gap-y-12 pt-12 lg:grid-cols-[minmax(0,1fr)_19rem]">
         <div className="space-y-14">
+          <AboutBasicLaw title={law.title} />
           <Repeals repeals={law.repeals} />
           <WhatChanges law={law} notReviewed={!positions && law.tags.length > 0 /* otherwise said beside the verdict */} />
           {/* Votes on older laws were never looked up. */}
