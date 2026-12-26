@@ -1,7 +1,7 @@
 """Analyse laws through this machine's logged-in Claude Code.
 
-    python -m scripts.tag --limit 20        newest laws first
-    python -m scripts.tag --ids 120 163     chosen laws
+    python -m scripts.tag --db golden_age --limit 20        newest laws first
+    python -m scripts.tag --db golden_age --ids 120 163     chosen laws
 
 Laws already analysed at the current ANALYSIS_VERSION are skipped and each
 result is saved at once, so stopping and rerunning continues where it left off.
@@ -20,6 +20,7 @@ from app.claude_cli import ClaudeError, ClaudeUnavailable, require_claude_login
 from app.db import DatabaseHandler, get_db_handler
 from app.models import Decision
 from app.tagging import TaggingError, analyse, apply_analysis
+from scripts.target import add_target, confirm_target
 
 
 async def laws_to_analyse(
@@ -102,5 +103,7 @@ if __name__ == "__main__":
     which = parser.add_mutually_exclusive_group()
     which.add_argument("--limit", type=int, default=20)
     which.add_argument("--ids", type=int, nargs="+")
+    add_target(parser)
     args = parser.parse_args()
+    confirm_target(args.db)
     sys.exit(asyncio.run(main(args.limit, args.ids)))

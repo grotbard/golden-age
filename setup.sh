@@ -90,9 +90,9 @@ Setup complete. Next steps:
        ./db.sh start            # native, data in ~/pgdata/golden-age
        docker compose up -d db  # or in a container
      Then create the schema and import the laws (free, about a minute):
-       cd backend && .venv/bin/alembic upgrade head && .venv/bin/python -m scripts.ingest
+       cd backend && .venv/bin/alembic -x db=golden_age upgrade head && .venv/bin/python -m scripts.ingest --db golden_age
      Optionally analyse some with Claude (uses your `claude auth login`):
-       .venv/bin/python -m scripts.tag --limit 20
+       .venv/bin/python -m scripts.tag --db golden_age --limit 20
 
   3. Run the two dev servers in separate terminals:
        cd backend  && .venv/bin/uvicorn app.main:app --reload

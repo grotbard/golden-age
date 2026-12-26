@@ -7,6 +7,7 @@ from sqlalchemy import pool
 
 from app.configuration import settings
 from app.models import Base
+from scripts.target import confirm_target
 
 config = context.config
 config.set_main_option("sqlalchemy.url", settings.database.url)
@@ -17,6 +18,12 @@ if config.config_file_name is not None and config.attributes.get("configure_logg
     fileConfig(config.config_file_name)
 
 target_metadata = Base.metadata
+
+# Typed commands that change the database must name it: alembic -x db=NAME …
+# The API sets no command line when it migrates on startup (GOLDEN_RUN_MIGRATIONS).
+command = getattr(config.cmd_opts, "cmd", None)
+if command and command[0].__name__ in {"upgrade", "downgrade", "stamp"} and not context.is_offline_mode():
+    confirm_target(context.get_x_argument(as_dictionary=True).get("db"), how="-x db=")
 
 
 def run_migrations_offline() -> None:

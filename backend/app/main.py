@@ -1,19 +1,34 @@
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+from alembic import command
+from alembic.config import Config
+from alembic.runtime.migration import MigrationContext
+from alembic.script import ScriptDirectory
 from fastapi import FastAPI, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import SQLAlchemyError
 
 from .configuration import settings
-from .db import get_db_handler
+from .db import DatabaseHandler, get_db_handler
 from .routers import auth, laws, profile
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("golden-age")
+
+
+def _alembic() -> Config:
+    backend = Path(__file__).resolve().parents[1]
+    config = Config(str(backend / "alembic.ini"))
+    config.set_main_option("script_location", str(backend / "alembic"))
+    config.attributes["configure_logger"] = False
+    return config
 
 
 async def _run_migrations() -> None:
@@ -22,19 +37,28 @@ async def _run_migrations() -> None:
     Only for platforms with no pre-deploy hook (Render's free plan). Alembic
     is synchronous, so it runs in a worker thread to keep the event loop free.
     """
-    import asyncio
-    from alembic import command
-    from alembic.config import Config
-
-    def upgrade() -> None:
-        cfg = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
-        cfg.set_main_option("script_location", str(Path(__file__).resolve().parents[1] / "alembic"))
-        cfg.attributes["configure_logger"] = False
-        command.upgrade(cfg, "head")
-
     log.info("Applying database migrations")
-    await asyncio.to_thread(upgrade)
+    await asyncio.to_thread(command.upgrade, _alembic(), "head")
     log.info("Migrations up to date")
+
+
+async def _warn_if_schema_differs(handler: DatabaseHandler) -> None:
+    """Only reads. Changing the schema is left to a command that names its database."""
+    head = ScriptDirectory.from_config(_alembic()).get_current_head()
+    try:
+        async with handler.engine.connect() as connection:
+            current = await connection.run_sync(
+                lambda sync: MigrationContext.configure(sync).get_current_revision()
+            )
+    except (OSError, SQLAlchemyError) as exc:
+        log.error("Could not read the database's schema version: %s", exc)
+        return
+    if current != head:
+        log.error(
+            "The database schema is at %s and this code needs %s, so requests may fail. "
+            "Nothing was changed. To update it: .venv/bin/alembic -x db=%s upgrade head",
+            current or "no version", head, make_url(handler.config.url).database,
+        )
 
 
 @asynccontextmanager
@@ -42,9 +66,11 @@ async def lifespan(app: FastAPI):
     handler = get_db_handler()
     log.info("Connecting to %s", handler.config.safe_url)
 
-    # Development always migrates, so its schema never drifts from Alembic's.
-    if settings.run_migrations or settings.app_env == "development":
+    # Never by default: starting a branch would change whatever database is set.
+    if settings.run_migrations:
         await _run_migrations()
+    else:
+        await _warn_if_schema_differs(handler)
 
     log.info("Golden Age API ready (env=%s)", settings.app_env)
     yield
