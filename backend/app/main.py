@@ -11,8 +11,7 @@ from fastapi import FastAPI, Request, Response, status
 from fastapi.exceptions import ResponseValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, JSONResponse
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import JSONResponse
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -20,6 +19,7 @@ from .configuration import settings
 from .db import DatabaseHandler, get_db_handler
 from .routers import admin, auth, laws, profile, sync, trends, votes
 from .security import from_our_site
+from .site import ASK, add_site
 from .sync import allowed as sync_allowed, sync_forever
 
 logging.basicConfig(level=logging.INFO)
@@ -117,10 +117,17 @@ async def only_from_our_site(request: Request, call_next):
     # The routes that need the admin key take requests from anywhere, and only from who has it.
     if not admin.is_admin(request.scope) and not from_our_site(request):
         return JSONResponse({"detail": "Request from another site"}, status.HTTP_403_FORBIDDEN)
+    return await call_next(request)
+
+
+@app.middleware("http")
+async def cache_rules(request: Request, call_next):
     response = await call_next(request)
     if request.url.path.startswith(("/api/auth", "/api/profile")):
         # Nothing personal stays in the browser's cache on a shared computer.
         response.headers["Cache-Control"] = "no-store"
+    # Without a rule the browser decides by itself how long to keep an answer.
+    response.headers.setdefault("Cache-Control", ASK)
     return response
 
 
@@ -200,21 +207,6 @@ async def ready(response: Response) -> dict:
 # web app. Mounted last so it cannot shadow /api.
 # ---------------------------------------------------------------------------
 if settings.serve_frontend:
-    static_dir = settings.static_dir
-    assert static_dir is not None  # guarded by serve_frontend
-
-    @app.get("/{full_path:path}", include_in_schema=False)
-    async def spa(full_path: str) -> FileResponse:
-        """Serve built assets, falling back to index.html for SPA routes."""
-        try:
-            candidate = (static_dir / full_path).resolve()
-            # Only serve files genuinely inside the build directory.
-            found = full_path and candidate.is_file() and candidate.is_relative_to(static_dir.resolve())
-        except (OSError, ValueError):
-            # A name too long for the file system, or one that no file can have.
-            found = False
-        if found:
-            return FileResponse(candidate)
-        return FileResponse(static_dir / "index.html")
-
-    log.info("Serving frontend from %s", static_dir)
+    assert settings.static_dir is not None  # guarded by serve_frontend
+    add_site(app, settings.static_dir)
+    log.info("Serving frontend from %s", settings.static_dir)
