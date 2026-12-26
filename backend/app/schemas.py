@@ -124,6 +124,19 @@ class DecisionListItem(_Orm):
     repeals: list[RepealedOut]
     # Null unless the law, or part of it, is known to be temporary.
     validity: ValidityOut | None
+    # New, and nobody has checked whether it repeals another law or is temporary.
+    awaiting_check: bool
+    # Gone from the Knesset's feed.
+    missing: bool = Field(validation_alias="missing_since")
+    # A law with this one's name plus "(ביטול)", until someone checks it. The name proves no repeal.
+    maybe_repealed_by: LawRef | None
+    # Its analysis was of an older summary.
+    analysis_removed: bool
+
+    @field_validator("missing", mode="before")
+    @classmethod
+    def _missing(cls, value: datetime | None) -> bool:
+        return value is not None
 
     @field_validator("validity", mode="before")
     @classmethod
@@ -223,6 +236,14 @@ class LegislatorOut(LegislatorListItem):
     votes: list[LawVoteItem]
     # Votes on the day their service began or ended, without a record of them.
     replaced: list[LawVoteItem]
+
+
+class CheckedOut(BaseModel):
+    """When our laws were last compared with the Knesset's. Null before the first time."""
+
+    at: datetime | None
+    # Too long ago, so new laws may be missing.
+    stale: bool
 
 
 class Measure(BaseModel):

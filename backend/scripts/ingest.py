@@ -22,7 +22,8 @@ async def main() -> None:
     ):
         result = await import_laws(db, client)
     await handler.dispose()
-    print(f"{result.new} new laws, {result.refreshed} refreshed")
+    print(f"{len(result.laws.new)} new laws, {len(result.laws.changed)} changed, "
+          f"{len(result.laws.missing)} gone from the feed")
     print(f"{result.to_review} laws wait for a check of whether they repeal another")
     print(f"{result.validity.undated} laws are temporary with no date in their summary")
     print(

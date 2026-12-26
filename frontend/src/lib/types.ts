@@ -101,6 +101,21 @@ export interface Law {
   repeals: Repealed[]
   /** null unless the law, or part of it, is known to be temporary. */
   validity: Validity | null
+  /** New, and nobody has checked whether it repeals another law or is temporary. */
+  awaiting_check?: boolean
+  /** Gone from the Knesset's feed. */
+  missing?: boolean
+  /** A law with this one's name plus "(ביטול)", until someone checks it. */
+  maybe_repealed_by?: LawRef | null
+  /** Its analysis was of an older summary. */
+  analysis_removed?: boolean
+}
+
+/** When our laws were last compared with the Knesset's. */
+export interface Checked {
+  at: string | null
+  /** Too long ago. */
+  stale: boolean
 }
 
 /** Ours, or the start of the Knesset's; a law with neither has no entry. A repealed law has both. */

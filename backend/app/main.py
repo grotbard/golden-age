@@ -18,8 +18,9 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from .configuration import settings
 from .db import DatabaseHandler, get_db_handler
-from .routers import auth, laws, profile, trends, votes
+from .routers import auth, laws, profile, sync, trends, votes
 from .security import from_our_site
+from .sync import allowed as sync_allowed, sync_forever
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("golden-age")
@@ -75,7 +76,12 @@ async def lifespan(app: FastAPI):
         await _warn_if_schema_differs(handler)
 
     log.info("Golden Age API ready (env=%s)", settings.app_env)
+    # Next to the site, never before it: the feed can be slow or down.
+    syncing = asyncio.create_task(sync_forever()) if sync_allowed() else None
     yield
+    if syncing:
+        syncing.cancel()
+        await asyncio.gather(syncing, return_exceptions=True)
     await handler.dispose()
 
 
@@ -152,6 +158,7 @@ app.include_router(laws.router)
 app.include_router(profile.router)
 app.include_router(votes.router)
 app.include_router(trends.router)
+app.include_router(sync.router)
 
 
 @app.get("/api/health")
@@ -185,13 +192,14 @@ if settings.serve_frontend:
     @app.get("/{full_path:path}", include_in_schema=False)
     async def spa(full_path: str) -> FileResponse:
         """Serve built assets, falling back to index.html for SPA routes."""
-        candidate = (static_dir / full_path).resolve()
-        # Only serve files genuinely inside the build directory.
-        if (
-            full_path
-            and candidate.is_file()
-            and candidate.is_relative_to(static_dir.resolve())
-        ):
+        try:
+            candidate = (static_dir / full_path).resolve()
+            # Only serve files genuinely inside the build directory.
+            found = full_path and candidate.is_file() and candidate.is_relative_to(static_dir.resolve())
+        except (OSError, ValueError):
+            # A name too long for the file system, or one that no file can have.
+            found = False
+        if found:
             return FileResponse(candidate)
         return FileResponse(static_dir / "index.html")
 

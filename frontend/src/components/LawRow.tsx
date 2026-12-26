@@ -4,6 +4,7 @@ import { splitTitle } from '../lib/title'
 import type { Law, Summaries } from '../lib/types'
 import type { Verdict, VerdictKind } from '../lib/verdict'
 import { EndDateLabel } from './EndDateNotice'
+import { OpenQuestionsLabel } from './OpenQuestions'
 import { RepealedLabel, RepealsLine } from './RepealNotice'
 import { VerdictBadge } from './VerdictBadge'
 
@@ -32,6 +33,7 @@ export function LawRow({ law, verdict, summaries, showOutcome = false, votedOn, 
     <li className="py-6">
       <article>
         {law.repeal ? <RepealedLabel repeal={law.repeal} /> : <EndDateLabel validity={law.validity} />}
+        <OpenQuestionsLabel law={law} />
         {(showOutcome || LABELLED.includes(verdict.kind)) && <div className="mb-2"><VerdictBadge kind={verdict.kind} /></div>}
         <h3 className="text-xl font-semibold leading-snug">
           {/* The law page links back to the list as it was. */}

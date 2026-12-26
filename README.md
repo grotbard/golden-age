@@ -78,6 +78,36 @@ A new Knesset joins the monthly chart after six full months.
 Three imports feed it: `scripts.votes`, `scripts.sessions` (the dates of the Knesset's
 sessions) and `scripts.bills` (the private bill counts). Run them again after new laws are imported.
 
+## The daily sync
+
+The API can keep itself up to date with the Knesset's feed. This is off unless both
+settings are there, and the second one names the database the API is connected to:
+
+```
+GOLDEN_SYNC__ENABLED=true
+GOLDEN_SYNC__DATABASE=golden_age
+```
+
+It checks when the API starts and every hour, and runs when the last run is over 20 hours
+old. After failures it waits 1, 2, 4 and then 8 hours. Only one run at a time can write,
+whatever started it. The site works as usual while it runs and when it fails.
+
+A run reads everything first and then writes in steps: laws, our own lists (repeals and end
+dates), votes, sessions and counts. A step that fails changes nothing and the others go on.
+Every run is a row in `sync_runs`. Members' results need a request per vote, so only those of
+new and changed votes are read, and a seventh of the others each day.
+
+The sync never deletes a law. One that is gone from the feed is marked, and if more than 1%
+are gone at once the run fails. It also never decides that a law repeals another or ends:
+the site says that a new law wasn't checked yet until a person adds it to both
+`app/repeals.py` and `app/known_validity.py`. The report says what waits for a person:
+
+```bash
+cd backend
+.venv/bin/python -m scripts.sync --db golden_age   # run now, about 4 minutes
+.venv/bin/python -m scripts.sync --report          # print the last report again
+```
+
 ## Stack
 
 FastAPI, async SQLAlchemy, Alembic and PostgreSQL; React, TypeScript, Vite and

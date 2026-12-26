@@ -1,0 +1,388 @@
+"""The daily sync against a small feed that can fail, change and lose laws."""
+import asyncio
+from datetime import date, datetime, timedelta, timezone
+
+import httpx
+import pytest
+from sqlalchemy import func, select
+
+from app import knesset, repeals, sync, validity
+from app.configuration import settings
+from app.known_validity import KnownValidity
+from app.main import app, lifespan
+from app.models import (
+    BillCounts, Decision, DecisionAnalysis, FinalVote, KnessetSession, PoliticalProfile, Repeal, Scope, SyncOutcome, SyncRun,
+    User, Validity, VoteRecord, VoteResult,
+)
+from app.repeals import KnownRepeal
+from app.sync import failing, next_run_at, run_sync
+from app.votes import FINAL_VOTE, ROUND_DAYS, StoredVote, must_read
+from scripts.sync import lines
+
+UTC = timezone.utc
+LAWS = 120  # so that one law is under 1%
+
+
+class Feed:
+    def __init__(self) -> None:
+        self.bills = {n: self.bill(n, f"חוק {n}") for n in range(1, LAWS + 1)}
+        self.votes = {7: self.vote(7, 1), 8: self.vote(8, 2)}
+        self.results = {7: {1: 7}, 8: {1: 8}}
+        # {list: the error status it answers with}
+        self.down: dict[str, int] = {}
+        self.asked: list[str] = []
+
+    @staticmethod
+    def bill(id_, name, summary="תקציר", term=25):
+        return {"Id": id_, "KnessetNum": term, "Name": name, "SummaryLaw": summary, "SubTypeDesc": "ממשלתית",
+                "PublicationDate": "2024-01-02T00:00:00+02:00", knesset.DOCUMENTS: [], f"{knesset.DOCUMENTS}@odata.count": 0}
+
+    @staticmethod
+    def vote(id_, bill, updated="2024-01-01T12:00:00+02:00"):
+        return {"Id": id_, "ItemID": bill, "ForOptionDesc": FINAL_VOTE, "VoteMethodID": 1, "VoteMethodDesc": "אלקטרונית",
+                "VoteDateTime": "2024-01-01T12:00:00+02:00", "LastUpdatedDate": updated}
+
+    def rows(self, name, filter_):
+        period = {"PersonID": 1, "KNS_Person": {"FirstName": "דנה", "LastName": "כהן"}, "StartDate": "2022-11-15T00:00:00+02:00",
+                  "FinishDate": None, "KnessetNum": 25, "FactionID": 1, "FactionName": "סיעה"}
+        return {
+            "KNS_Bill": [{"Id": 900, "SubTypeDesc": "פרטית"}] if "SubTypeID" in filter_ else list(self.bills.values()),
+            "KNS_Position": [{"Id": 43, "Description": "חבר הכנסת"}, {"Id": 61, "Description": "חברת הכנסת"},
+                             {"Id": 54, "Description": "חבר/ת סיעה"}],
+            "KNS_PersonToPosition": [period | {"Id": 1, "PositionID": 43}, period | {"Id": 2, "PositionID": 54}],
+            "KNS_PlenumVote": list(self.votes.values()),
+            "KNS_PlenumVoteResult": [
+                {"Id": i, "MkId": member, "ResultCode": code, "ResultDesc": ""}
+                for i, (member, code) in enumerate(self.results.get(int(filter_.split()[-1]), {}).items())
+            ] if name == "KNS_PlenumVoteResult" else [],
+            "KNS_KnessetDates": [{"Id": t, "KnessetNum": t, "Plenum": 1, "PlenumStart": f"{1997 + t}-11-15T00:00:00+02:00",
+                                  "PlenumFinish": f"{1997 + t}-12-15T00:00:00+02:00"} for t in (25, 26)],
+            "KNS_BillUnion": [],
+        }[name]
+
+    def answer(self, request):
+        name, query = request.url.path.rsplit("/", 1)[1], request.url.params
+        self.asked.append(f"{name} {query.get('$filter', '')}")
+        if name in self.down:
+            return httpx.Response(self.down[name])
+        rows, skip = self.rows(name, query.get("$filter", "")), int(query.get("$skip", 0))
+        body = {"value": rows[skip:skip + 100], "@odata.count": len(rows)}
+        if skip + 100 < len(rows):
+            body["@odata.nextLink"] = str(request.url.copy_set_param("$skip", skip + 100))
+        return httpx.Response(200, json=body)
+
+    async def sync(self) -> SyncRun:
+        self.asked.clear()
+        return await run_sync(httpx.AsyncClient(transport=httpx.MockTransport(self.answer)))
+
+
+@pytest.fixture
+def lists(monkeypatch):
+    """Our hand-checked lists, empty unless a test fills them."""
+    def fill(known_repeals=(), known_validity=()):
+        monkeypatch.setattr(repeals, "KNOWN_REPEALS", known_repeals)
+        monkeypatch.setattr(validity, "KNOWN_VALIDITY", known_validity)
+        monkeypatch.setattr(validity, "KNOWN_OUTCOMES", ())
+    fill()
+    return fill
+
+
+@pytest.fixture
+async def feed(db, lists, monkeypatch):
+    async def at_once(_):
+        pass
+    monkeypatch.setattr(knesset.asyncio, "sleep", at_once)
+    feed = Feed()
+    first = await feed.sync()
+    assert (first.outcome, first.new, first.feed_count, first.our_count) == (SyncOutcome.success, LAWS, LAWS, LAWS)
+    return feed
+
+
+async def law(db, bill) -> Decision:
+    db.expire_all()
+    return await db.scalar(select(Decision).where(Decision.external_id == str(bill)))
+
+
+async def count(db, table) -> int:
+    return await db.scalar(select(func.count()).select_from(table))
+
+
+async def shown(client, bill, db) -> dict:
+    return (await client.get(f"/api/laws/{(await law(db, bill)).id}")).json()
+
+
+async def test_a_second_run_changes_nothing(feed, db):
+    run = await feed.sync()
+    assert (run.outcome, run.new, run.changed, run.missing) == (SyncOutcome.success, 0, 0, 0)
+    assert not run.report["waiting"] and not run.report["new"], "laws that came with the first import are not news"
+    assert (await count(db, FinalVote), await count(db, KnessetSession), await count(db, BillCounts)) == (2, 2, 1)
+    assert LAWS - 2 == len(run.report["no_final_vote"])
+
+
+async def test_a_new_law_waits_for_a_check_and_leaves_when_it_is_done(feed, db, client, lists):
+    feed.bills[500] = feed.bill(500, "חוק חדש (הוראת שעה)", summary=None, term=26)
+    run = await feed.sync()
+    assert run.report["new"] == [{"bill": 500, "title": "חוק חדש (הוראת שעה)", "summary": False}]
+    assert run.report["waiting"] == [{"bill": 500, "title": "חוק חדש (הוראת שעה)", "look": ["may be temporary"]}]
+    assert (await shown(client, 500, db))["awaiting_check"] and not (await shown(client, 1, db))["awaiting_check"]
+
+    # It stays in every report until both questions are answered.
+    lists(known_validity=(KnownValidity(500, Scope.none, validity.fingerprint(None)),))
+    run = await feed.sync()
+    assert [w["bill"] for w in run.report["waiting"]] == [500] and not run.report["new"]
+    repeals.REVIEWED_WITHOUT_REPEAL[500] = "nothing"
+    try:
+        run = await feed.sync()
+    finally:
+        del repeals.REVIEWED_WITHOUT_REPEAL[500]
+    assert not run.report["waiting"] and not (await shown(client, 500, db))["awaiting_check"]
+
+
+async def test_a_law_named_as_a_repeal_is_said_until_the_repeal_is_recorded(feed, db, client, lists):
+    feed.bills[500] = feed.bill(500, "חוק 5 (ביטול), התשפ״ז–2026", term=26)
+    run = await feed.sync()
+    older = await shown(client, 5, db)
+    assert older["maybe_repealed_by"]["title"].startswith("חוק 5 (ביטול)") and older["repeal"] is None
+    assert run.report["waiting"][0]["look"] == ["is named as the repeal of 5"]
+    lists(known_repeals=(KnownRepeal(5, 500, date(2024, 1, 2), "https://x"),))
+    await feed.sync()
+    older = await shown(client, 5, db)
+    assert older["maybe_repealed_by"] is None and older["repeal"]
+
+
+async def test_says_nothing_when_two_laws_have_that_name(feed, db, client):
+    feed.bills[499] = feed.bill(499, "חוק 5")
+    feed.bills[500] = feed.bill(500, "חוק 5 (ביטול)", term=26)
+    run = await feed.sync()
+    assert (await shown(client, 5, db))["maybe_repealed_by"] is None
+    assert "5, 499, so nothing is shown on them" in str(run.report["waiting"])
+
+
+async def test_a_changed_summary_removes_the_analysis_and_keeps_its_history(feed, db, client):
+    for bill in (1, 2):
+        analysed = await law(db, bill)
+        analysed.analyzed_at, analysed.plain_summary = datetime.now(UTC), "בקיצור"
+        db.add(DecisionAnalysis(decision_id=analysed.id, analyzed_at=datetime.now(UTC), model="m", version=1,
+                                source_summary="תקציר", plain_summary="בקיצור", tags=[]))
+        await db.commit()
+    feed.bills[1]["SummaryLaw"] = "תקציר אחר"
+    feed.bills[3]["Name"] = "שם אחר"
+    run = await feed.sync()
+    assert run.report["changed"] == [
+        {"bill": 1, "title": "חוק 1", "fields": ["official_summary"], "analysis_removed": True},
+        {"bill": 3, "title": "שם אחר", "fields": ["title"], "analysis_removed": False},
+    ]
+    assert [(await shown(client, b, db))["analysis_removed"] for b in (1, 2, 3)] == [True, False, False]
+    assert (await law(db, 2)).plain_summary and await count(db, DecisionAnalysis) == 2
+
+
+async def test_a_missing_law_stays_and_can_return(feed, db, client):
+    gone = feed.bills.pop(1)
+    run = await feed.sync()
+    assert (run.report["missing"], run.our_count) == ([1], LAWS - 1)
+    assert (await shown(client, 1, db))["missing"] and await count(db, FinalVote) == 2
+    assert (await feed.sync()).report["missing"] == [], "it is news only once"
+    feed.bills[1] = gone
+    assert (await feed.sync()).report["returned"] == [1]
+    assert not (await shown(client, 1, db))["missing"]
+
+
+async def test_too_many_missing_laws_change_nothing(feed, db):
+    del feed.bills[1], feed.bills[2]
+    feed.bills[500] = feed.bill(500, "חדש")
+    run = await feed.sync()
+    assert run.outcome is SyncOutcome.failed and "2 of our 120" in run.failed["laws"] and run.laws_checked_at is None
+    assert await count(db, Decision) == LAWS and (await law(db, 1)).missing_since is None
+
+
+async def test_nothing_personal_is_ever_deleted(feed, db):
+    user = User(email="a@example.com", google_sub="g")
+    db.add(user)
+    await db.flush()
+    db.add(PoliticalProfile(user_id=user.id, positions={}, consented_at=datetime.now(UTC)))
+    await db.commit()
+    feed.bills.pop(1)
+    await feed.sync()
+    assert (await count(db, Decision), await count(db, User), await count(db, PoliticalProfile)) == (LAWS, 1, 1)
+
+
+@pytest.mark.parametrize("name,step", [
+    ("KNS_Bill", "laws"), ("KNS_PersonToPosition", "votes"), ("KNS_PlenumVoteResult", "votes"),
+    ("KNS_KnessetDates", "sessions"), ("KNS_BillUnion", "counts"),
+])
+async def test_a_step_that_cant_be_read_leaves_what_was_there(feed, db, client, name, step):
+    feed.down[name] = 500
+    feed.bills[500] = feed.bill(500, "חדש")
+    feed.votes[9], feed.results[9] = feed.vote(9, 3), {1: 7}
+    before = (await client.get("/api/checked")).json()["at"]
+    run = await feed.sync()
+    assert run.outcome is SyncOutcome.failed and list(run.failed) == [step]
+    assert run.retried == 2, "three tries, so two again"
+    assert await count(db, KnessetSession) == 2 and await count(db, BillCounts) == 1
+    assert await count(db, FinalVote) == (3 if step in ("sessions", "counts") else 2)
+    # The site speaks of the laws alone.
+    assert await count(db, Decision) == LAWS + (step != "laws")
+    after = (await client.get("/api/checked")).json()
+    assert (after["at"] == before) == (step == "laws") and not after["stale"]
+
+
+async def test_our_list_that_no_longer_fits_stops_nothing(feed, db, client, lists):
+    old = (KnownRepeal(5, 6, date(2024, 1, 2), "https://x"),), (KnownValidity(7, Scope.whole, validity.fingerprint("תקציר"), quote="תקציר"),)
+    lists(*old)
+    await feed.sync()
+    lists(old[0], (*old[1], KnownValidity(12345, Scope.none, "")))
+    feed.bills[500] = feed.bill(500, "חדש")
+    before = (await client.get("/api/checked")).json()["at"]
+    run = await feed.sync()
+    assert run.outcome is SyncOutcome.success and run.report["warnings"] == ["bill 12345 is not stored"]
+    assert "OUR LISTS NO LONGER FIT" in lines(run)[2]
+    assert (await shown(client, 500, db))["awaiting_check"]
+    assert await count(db, Repeal) == 1 and await count(db, Validity) == 1
+    after = (await client.get("/api/checked")).json()
+    assert after["at"] > before and not after["stale"]
+
+
+async def test_says_when_the_laws_were_not_checked_for_two_days(feed, db, client):
+    for run in await db.scalars(select(SyncRun)):
+        run.laws_checked_at -= timedelta(hours=49)
+    await db.commit()
+    assert (await client.get("/api/checked")).json()["stale"] is True
+
+
+async def test_says_nothing_before_the_first_check(db, client):
+    assert (await client.get("/api/checked")).json() == {"at": None, "stale": False}
+
+
+def test_reads_the_results_of_new_and_changed_votes_and_a_seventh_of_the_rest():
+    first = date(2026, 1, 1)
+    then = datetime(2024, 1, 1, 10, tzinfo=UTC)
+    same, unknown = StoredVote(then, {}), StoredVote(None, {})
+    votes = [Feed.vote(n, n) for n in range(700)]
+    week = [{v["Id"] for v in votes if must_read(v, same, first + timedelta(n))} for n in range(ROUND_DAYS)]
+    assert [len(day) for day in week] == [100] * 7 and len(set().union(*week)) == 700
+    turn = first.toordinal() % ROUND_DAYS
+    other = Feed.vote(turn + 1, 1)
+    assert not must_read(other, same, first) and not must_read(other, unknown, first)
+    assert must_read(other, None, first)
+    assert must_read(other | {"LastUpdatedDate": "2025-01-01T00:00:00+02:00"}, same, first)
+
+
+async def test_a_vote_that_changed_without_a_new_date_is_reported(feed, db, monkeypatch):
+    monkeypatch.setattr("app.votes.must_read", lambda *_: True)
+    feed.results[7] = {1: 8}
+    feed.results[8] = {1: 9}
+    feed.votes[8] = feed.vote(8, 2, updated="2025-01-01T00:00:00+02:00")
+    run = await feed.sync()
+    assert run.report["votes_changed_without_a_date"] == [1]
+    assert set(await db.scalars(select(VoteRecord.result))) == {VoteResult.against, VoteResult.abstained}
+
+
+async def test_results_that_were_not_read_stay(feed, db, monkeypatch):
+    monkeypatch.setattr("app.votes.must_read", lambda *_: False)
+    feed.results.clear()
+    assert (await feed.sync()).outcome is SyncOutcome.success
+    assert not [a for a in feed.asked if "PlenumVoteResult" in a]
+    assert sorted(r.value for r in await db.scalars(select(VoteRecord.result))) == ["against", "for"]
+
+
+async def test_a_run_that_died_is_closed_by_the_next(feed, db):
+    class Killed(BaseException):
+        pass
+
+    def die(_):
+        raise Killed
+    with pytest.raises(Killed):
+        await run_sync(httpx.AsyncClient(transport=httpx.MockTransport(die)))
+    assert (await db.scalars(select(SyncRun.outcome).order_by(SyncRun.id))).all()[-1] is SyncOutcome.running
+    await feed.sync()
+    db.expire_all()
+    runs = (await db.scalars(select(SyncRun).order_by(SyncRun.id))).all()
+    assert [r.outcome.value for r in runs] == ["success", "failed", "success"] and "run" in runs[1].failed
+
+
+def past(hours, *failed) -> SyncRun:
+    at = datetime.now(UTC) - timedelta(hours=hours)
+    return SyncRun(started_at=at, finished_at=at, failed=dict.fromkeys(failed, "x"),
+                   outcome=SyncOutcome.failed if failed else SyncOutcome.success)
+
+
+@pytest.mark.parametrize("failures,hours", [(0, 20), (1, 1), (2, 2), (3, 4), (4, 8), (7, 8)])
+async def test_waits_longer_after_every_failure(db, failures, hours):
+    assert await next_run_at(db) is None
+    db.add_all([past(30, "laws"), past(20), *(past(n + 1, "votes") for n in range(failures))])
+    await db.commit()
+    last = datetime.now(UTC) - timedelta(hours=1 if failures else 20)
+    assert abs(await next_run_at(db) - last - timedelta(hours=hours)) < timedelta(minutes=1)
+
+
+@pytest.mark.parametrize("runs,days", [
+    ([past(24, "votes"), past(48, "votes")], 3),
+    ([past(24, "votes")], None),
+    ([past(24, "votes"), past(25), past(48, "votes"), past(72, "votes")], None),  # it worked yesterday
+    ([past(24, "laws"), past(48, "votes"), past(72, "votes"), past(96)], 3),  # unknown for one day
+])
+async def test_a_step_that_fails_for_days_comes_first(db, runs, days):
+    db.add_all([SyncRun(started_at=r.started_at, finished_at=r.finished_at, failed=r.failed, outcome=r.outcome) for r in runs])
+    await db.commit()
+    found = await failing(db, {"votes": "x"}, datetime.now(UTC))
+    assert (found[0]["days"] if found else None) == days
+
+
+@pytest.mark.parametrize("enabled,name,runs", [(False, ":memory:", 0), (True, "", 0), (True, "golden_age", 0), (True, ":memory:", 1)])
+async def test_runs_only_when_its_database_is_named(db, monkeypatch, enabled, name, runs):
+    monkeypatch.setattr(settings.sync, "enabled", enabled)
+    monkeypatch.setattr(settings.sync, "database", name)
+    ran = []
+
+    async def once():
+        ran.append(1)
+        raise RuntimeError("the feed is down")
+    monkeypatch.setattr(sync, "run_sync", once)
+    async with lifespan(app):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            assert (await client.get("/api/health")).status_code == 200
+        await asyncio.sleep(0.05)
+    assert len(ran) == runs
+
+
+async def test_an_address_with_a_very_long_name_is_a_page(tmp_path, monkeypatch):
+    import importlib
+    import app.main as main
+    (tmp_path / "index.html").write_text("page")
+    monkeypatch.setattr(settings, "static_dir", tmp_path)
+    served = importlib.reload(main).app
+    try:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=served), base_url="http://test") as client:
+            for path in ("/" + "a" * 300, "/laws/" + "%D7%90" * 200, "/a%00b", "/laws"):
+                answer = await client.get(path)
+                assert (answer.status_code, answer.text) == (200, "page"), path
+    finally:
+        monkeypatch.undo()
+        importlib.reload(main)
+
+
+@pytest.mark.parametrize("step,writer", [
+    ("laws", "write_laws"), ("votes", "write_votes"), ("sessions", "write_sessions"), ("counts", "write_bill_counts"),
+])
+async def test_a_step_that_cant_be_written_leaves_what_was_there(feed, db, monkeypatch, step, writer):
+    real = getattr(sync, writer)
+
+    async def fails_at_the_end(db, read):
+        await real(db, read)
+        raise RuntimeError("the database said no")
+    monkeypatch.setattr(sync, writer, fails_at_the_end)
+    feed.bills[500] = feed.bill(500, "חדש")
+    feed.votes[9], feed.results[9] = feed.vote(9, 3), {1: 7}
+    run = await feed.sync()
+    assert run.outcome is SyncOutcome.failed and list(run.failed) == [step]
+    assert await count(db, Decision) == LAWS + (step != "laws")
+    assert await count(db, FinalVote) == (2 if step in ("laws", "votes") else 3)
+    assert await count(db, KnessetSession) == 2 and await count(db, BillCounts) == 1
+
+
+async def test_our_lists_failing_for_any_other_reason_is_a_warning(feed, db, monkeypatch):
+    async def broken(_):
+        raise RuntimeError("unexpected")
+    monkeypatch.setattr(sync, "apply_lists", broken)
+    run = await feed.sync()
+    assert run.outcome is SyncOutcome.success and run.report["warnings"] == ["RuntimeError: unexpected"]

@@ -22,6 +22,10 @@ from .models import Basis, Decision, DecisionSource, Repeal, Scope, Step, Validi
 class InvalidValidity(Exception):
     """The list doesn't fit the laws in the database."""
 
+    def __init__(self, problems: Sequence[str]) -> None:
+        super().__init__("app/known_validity.py: " + "; ".join(problems))
+        self.problems = list(problems)
+
 
 @dataclass
 class ValidityResult:
@@ -238,7 +242,7 @@ async def check_validity(
         if laws[bill].id in repealed:
             result.to_read[bill] = f"repealed, yet bill {next_bill} came after it"
     if errors:
-        raise InvalidValidity("app/known_validity.py: " + "; ".join(errors))
+        raise InvalidValidity(errors)
 
     for entry in entries.values():
         chain, until = [entry], None

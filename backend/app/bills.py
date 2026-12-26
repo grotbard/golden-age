@@ -32,14 +32,8 @@ def merged_into(bill: int, targets: set[int], unions: dict[int, set[int]]) -> bo
     return False
 
 
-async def import_bill_counts(db: AsyncSession, client: httpx.AsyncClient) -> list[BillCounts]:
-    """Replace the counts of every Knesset that has laws in the database."""
-    terms = sorted(set(await db.scalars(select(Decision.term).distinct())) - {None})
-    if not terms:
-        raise UnexpectedBills("there are no laws yet: import the laws first")
-    # Reading takes minutes; no transaction stays open meanwhile.
-    await db.rollback()
-
+async def read_bill_counts(client: httpx.AsyncClient, terms: list[int]) -> list[BillCounts]:
+    """The counts of these Knessets, given in order."""
     # A bill can be merged into one of another Knesset, so passed ones are looked for in all of them.
     passed = {row["Id"] for row in await read_list(
         client, "KNS_Bill", filter=f"KnessetNum ge {terms[0]} and StatusID eq {STATUS_PASSED}", select="Id")}
@@ -66,7 +60,24 @@ async def import_bill_counts(db: AsyncSession, client: httpx.AsyncClient) -> lis
             )),
             checked_at=datetime.now(timezone.utc),
         ))
+    return counts
+
+
+async def write_bill_counts(db: AsyncSession, counts: list[BillCounts]) -> None:
+    """Replace all counts. The caller commits."""
     await db.execute(delete(BillCounts))
     db.add_all(counts)
+    await db.flush()
+
+
+async def import_bill_counts(db: AsyncSession, client: httpx.AsyncClient) -> list[BillCounts]:
+    """For every Knesset that has laws in the database."""
+    terms = sorted(set(await db.scalars(select(Decision.term).distinct())) - {None})
+    if not terms:
+        raise UnexpectedBills("there are no laws yet: import the laws first")
+    # Reading takes minutes; no transaction stays open meanwhile.
+    await db.rollback()
+    counts = await read_bill_counts(client, terms)
+    await write_bill_counts(db, counts)
     await db.commit()
     return counts

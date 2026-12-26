@@ -15,11 +15,8 @@ class UnexpectedSessions(Exception):
     """The feed contradicts a rule this import relies on."""
 
 
-async def import_sessions(db: AsyncSession, client: httpx.AsyncClient) -> int:
-    """Replace all sessions of every Knesset that has laws in the database."""
-    terms = set(await db.scalars(select(Decision.term).distinct())) - {None}
-    if not terms:
-        raise UnexpectedSessions("there are no laws yet: import the laws first")
+async def read_sessions(client: httpx.AsyncClient, terms: set[int]) -> list[KnessetSession]:
+    """Every session of these Knessets."""
     # The feed repeats a session once per "Assembly", with the same dates.
     sessions: dict[tuple[int, int], tuple] = {}
     during = " or ".join(f"KnessetNum eq {term}" for term in sorted(terms))
@@ -40,10 +37,25 @@ async def import_sessions(db: AsyncSession, client: httpx.AsyncClient) -> int:
         if end is None or end >= start:
             raise UnexpectedSessions(f"session {key} is not over when {following} starts")
 
-    await db.execute(delete(KnessetSession))
-    db.add_all(
+    return [
         KnessetSession(term=term, number=number, start_date=start, end_date=end)
         for (term, number), (start, end) in ordered
-    )
+    ]
+
+
+async def write_sessions(db: AsyncSession, sessions: list[KnessetSession]) -> None:
+    """Replace all sessions. The caller commits."""
+    await db.execute(delete(KnessetSession))
+    db.add_all(sessions)
+    await db.flush()
+
+
+async def import_sessions(db: AsyncSession, client: httpx.AsyncClient) -> int:
+    """For every Knesset that has laws in the database."""
+    terms = set(await db.scalars(select(Decision.term).distinct())) - {None}
+    if not terms:
+        raise UnexpectedSessions("there are no laws yet: import the laws first")
+    sessions = await read_sessions(client, terms)
+    await write_sessions(db, sessions)
     await db.commit()
-    return len(ordered)
+    return len(sessions)
