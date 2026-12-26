@@ -7,7 +7,7 @@ import { countLaws } from '../lib/format'
 import { readOutcome, readPlace, writeOutcome, writePlace } from '../lib/listState'
 import { useSummaries } from '../lib/queries'
 import { useSession } from '../lib/session'
-import { useRows } from '../lib/useRows'
+import { hasText, useRows } from '../lib/useRows'
 import { historyEntry } from '../lib/useScroll'
 import { useTitle } from '../lib/useTitle'
 import { OUTCOMES, type Outcome } from '../lib/verdict'
@@ -65,7 +65,7 @@ export function LawsPage() {
         (!outcome || (verdict.kind === outcome && !law.repeal)) &&
         (!knesset || String(law.term) === knesset) &&
         (!repealed || law.repeal) &&
-        (!waiting || !summaries.data || !text)
+        (!waiting || !summaries.data || !hasText(law, summaries.data))
       )
     })
   }, [rows, summaries.data, query, topic, outcome, waiting, repealed, knesset])

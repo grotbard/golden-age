@@ -63,6 +63,8 @@ export interface Law {
   tags: Tag[]
   /** Set when a later law repealed this one. */
   repeal: Repeal | null
+  /** Earlier laws that this one repealed. */
+  repeals: Repealed[]
 }
 
 /** Ours, or the start of the Knesset's; a law with neither has no entry. */
@@ -77,6 +79,4 @@ export interface LawDetail extends Law {
   documents: { title: string; format: string; url: string }[]
   analysis_model: string | null
   analysis_partial: boolean
-  /** Earlier laws that this one repealed. */
-  repeals: Repealed[]
 }

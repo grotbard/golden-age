@@ -46,6 +46,9 @@ async def test_both_laws_link_to_each_other(client, db, laws):
     assert old["repeal"]["repealing"]["id"] == new["id"]
     assert old["repeal"]["repealing"]["published_at"].startswith("2026-12-20")
 
+    assert [r["decision"]["title"] for r in new["repeals"]] == ["חוק התקשורת"]
+    assert old["repeals"] == []
+
     detail = (await client.get(f"/api/laws/{new['id']}")).json()
     assert [r["decision"]["id"] for r in detail["repeals"]] == [old["id"]]
     assert (await client.get(f"/api/laws/{old['id']}")).json()["repeal"] == old["repeal"]

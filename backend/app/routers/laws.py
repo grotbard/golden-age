@@ -24,8 +24,10 @@ async def list_laws(db: AsyncSession = Depends(get_db)):
     Unpaged on purpose: the browser computes the personal verdict and filters
     by it, so a visitor's political views never have to be sent here.
     """
-    query = select(Decision).order_by(
-        Decision.published_at.desc().nulls_last(), Decision.id.desc()
+    query = (
+        select(Decision)
+        .options(selectinload(Decision.repeals))
+        .order_by(Decision.published_at.desc().nulls_last(), Decision.id.desc())
     )
     return (await db.scalars(query)).all()
 

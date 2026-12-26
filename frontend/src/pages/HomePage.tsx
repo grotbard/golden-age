@@ -5,11 +5,11 @@ import { MonthList } from '../components/MonthList'
 import { ListSkeleton, LoadError, NotReviewed } from '../components/Notes'
 import { mainTag, TwoViews } from '../components/TwoViews'
 import { VERDICTS } from '../components/VerdictBadge'
-import { countLaws } from '../lib/format'
+import { countLaws, theLaws } from '../lib/format'
 import { useAxes, useExample, useSummaries } from '../lib/queries'
 import { useSession } from '../lib/session'
 import { splitTitle } from '../lib/title'
-import { clearestBothWays, useRows } from '../lib/useRows'
+import { clearestBothWays, hasText, useRows } from '../lib/useRows'
 import { useTitle } from '../lib/useTitle'
 import { OUTCOMES, type Outcome } from '../lib/verdict'
 
@@ -63,7 +63,7 @@ export function HomePage() {
 }
 
 function Latest({ rows, analysed, summaries }: { rows: Row[]; analysed: number; summaries: NonNullable<ReturnType<typeof useSummaries>['data']> }) {
-  const explained = rows.filter((r) => summaries[r.law.id])
+  const explained = rows.filter((r) => hasText(r.law, summaries))
   const waiting = rows.length - explained.length
   return (
     <>
@@ -167,7 +167,7 @@ function Result({ rows, analysed, standing, repealed, counts }: {
         <div className="wrap py-9 sm:py-12">
           <h1 className="max-w-3xl text-title">{totals ? 'מה הכנסת עשתה, מול העמדות שלך' : 'החוקים שניתחנו, מול העמדות שלך'}</h1>
           <p className="mt-3 max-w-2xl text-lg">
-            זה כולל רק את {countLaws(analysed)} שניתחנו עד עכשיו. הם לא מדגם מייצג של עבודת הכנסת.
+            זה כולל רק {theLaws(analysed)} שניתחנו עד עכשיו. {analysed === 1 ? 'הוא' : 'הם'} לא מדגם מייצג של עבודת הכנסת.
           </p>
           <Link to="/views" className="link mt-2 inline-block min-h-11 content-center font-medium">עדכון העמדות שלי</Link>
         </div>

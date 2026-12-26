@@ -64,3 +64,31 @@ it('links a repealing law to the law it repealed', () => {
 it('says nothing about repeal on other laws', () => {
   expect(page({}, VIEWS)).not.toContain('בוטל')
 })
+
+const NOW = ['מה משתנה', 'מה זה אומר לגביך', 'לאן החוק מזיז את המצב']
+const THEN = ['מה החוק שינה כשהתקבל', 'החוק כפי שהתקבל, מול העמדות שלך', 'לאן החוק הזיז את המצב כשהתקבל', 'הניתוח מתאר את החוק לפני שבוטל.']
+
+it.each([
+  ['with views', {}, VIEWS],
+  ['without views', {}, null],
+  ['touching no topic', { tags: [] }, VIEWS],
+  ['not analysed', { tags: [], plain_summary: null, analyzed_at: null }, VIEWS],
+])('describes a repealed law in the past, and only a repealed one: %s', (_, law, views) => {
+  const [repealed, other] = [page({ ...law, repeal: REPEAL }, views), page(law, views)]
+  for (const text of NOW) expect(repealed).not.toContain(text)
+  for (const text of THEN) expect(other).not.toContain(text)
+  expect(repealed).toContain(THEN[0])
+  // Each present-tense line on the usual page has its past-tense one.
+  NOW.forEach((text, i) => expect(repealed.includes(THEN[i])).toBe(other.includes(text)))
+  expect(repealed.includes(THEN[3])).toBe(repealed.includes(THEN[1]))
+})
+
+it('leads with what a repealing law repeals, not with a missing summary', () => {
+  const html = page({
+    plain_summary: null, official_summary: null, analyzed_at: null, tags: [],
+    repeals: [{ effective_on: '2026-12-13', basis: 'ai', decision: { id: 3, title: 'חוק ישן', published_at: null } }],
+  }, null)
+  expect(html).not.toContain('עוד אין תקציר לחוק הזה')
+  expect(html.indexOf('מה החוק מבטל')).toBeLessThan(html.indexOf('הכנסת עוד לא פרסמה תקציר'))
+  expect(html).toContain('href="/laws/3"')
+})
