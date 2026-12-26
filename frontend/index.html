@@ -3,10 +3,18 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- For when the site's own code doesn't load or stops before it shows anything. -->
+    <script>addEventListener('error', () => { document.getElementById('startup').hidden = false }, true)</script>
+    <style>#root:not(:empty) + #startup { display: none }</style>
     <title>תור הזהב: החוקים של הכנסת, מוסברים</title>
   </head>
   <body>
     <div id="root"></div>
+    <div id="startup" role="alert" hidden style="max-width: 40rem; margin: 4rem auto; padding: 0 1rem; font: 1.125rem/1.6 sans-serif">
+      <p style="font-size: 1.75rem; font-weight: 700">האתר לא נפתח</p>
+      <p>יש תקלה אצלנו, או שהחיבור לאינטרנט נקטע.</p>
+      <button onclick="location.reload()" style="margin-top: 1rem; border: 0; border-radius: 4px; padding: 0.6rem 1.25rem; font: inherit; font-weight: 600; color: white; background: #1c1b17; cursor: pointer">טעינה מחדש</button>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

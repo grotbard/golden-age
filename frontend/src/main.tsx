@@ -1,6 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { CatchCrash } from './components/ErrorPage'
 import { Router } from './components/Router'
 import { ApiError } from './lib/api'
 import { SessionProvider } from './lib/session'
@@ -18,12 +19,14 @@ const queryClient = new QueryClient({
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <Router>
-        <SessionProvider>
-          <App />
-        </SessionProvider>
-      </Router>
-    </QueryClientProvider>
+    <CatchCrash whole>
+      <QueryClientProvider client={queryClient}>
+        <Router>
+          <SessionProvider>
+            <App />
+          </SessionProvider>
+        </Router>
+      </QueryClientProvider>
+    </CatchCrash>
   </StrictMode>,
 )
