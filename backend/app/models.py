@@ -5,13 +5,16 @@ from datetime import date, datetime
 
 from sqlalchemy import (
     BigInteger, CheckConstraint, Date, DateTime, Enum, ForeignKey, Integer, SmallInteger,
-    String, Text, UniqueConstraint, and_, exists, false, func,
+    String, Text, UniqueConstraint, and_, event, exists, false, func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import (
-    DeclarativeBase, Mapped, WriteOnlyMapped, column_property, mapped_column, relationship,
+    DeclarativeBase, Mapped, ORMExecuteState, Session, WriteOnlyMapped, column_property, mapped_column,
+    relationship, with_loader_criteria,
 )
 from sqlalchemy.types import JSON
+
+from .domains import Domain
 
 # BigInteger autoincrements on Postgres but not on SQLite, which tests use.
 BigIntPK = BigInteger().with_variant(Integer, "sqlite")
@@ -25,6 +28,13 @@ class Base(DeclarativeBase):
 class DecisionSource(str, enum.Enum):
     knesset_law = "knesset_law"
     government_decision = "government_decision"  # planned; no importer yet
+
+
+class Basis(str, enum.Enum):
+    """Who read the text that a repeal, an end date or a subject tag rests on."""
+
+    ai = "ai"  # not yet confirmed
+    person = "person"
 
 
 class User(Base):
@@ -77,7 +87,11 @@ class Decision(Base):
     documents: Mapped[list] = mapped_column(Json, default=list)
     # When the feed was last searched for this law's final vote; null means never.
     vote_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # When an import first found the law. Null for those that were here before imports kept it.
+    # False: added by hand, and the feed doesn't have it yet. No query finds such a law unless
+    # it asks for them: see _only_confirmed below.
+    confirmed: Mapped[bool] = mapped_column(default=True)
+    # When an import first found the law, or when it was added by hand if it isn't confirmed.
+    # Null for those that were here before imports kept it.
     found_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # New, and nobody has checked yet whether it repeals another law or is temporary.
     awaiting_check: Mapped[bool] = mapped_column(default=False)
@@ -102,6 +116,8 @@ class Decision(Base):
     tags: Mapped[list[DecisionTag]] = relationship(
         back_populates="decision", cascade="all, delete-orphan", lazy="selectin"
     )
+    # What it is about. Loaded only where it is asked for.
+    domain_rows: Mapped[list[DecisionDomain]] = relationship(cascade="all, delete-orphan", passive_deletes=True)
     final_vote: Mapped[FinalVote | None] = relationship(
         back_populates="decision", cascade="all, delete-orphan", passive_deletes=True
     )
@@ -124,6 +140,41 @@ class Decision(Base):
     analyses: WriteOnlyMapped[DecisionAnalysis] = relationship(
         cascade="all, delete-orphan", passive_deletes=True
     )
+
+    @property
+    def domains(self) -> list[Domain]:
+        """In the order of the list of tags."""
+        mine = {row.domain for row in self.domain_rows}
+        return [domain for domain in Domain if domain in mine]
+
+
+# The execution option of the few queries that also want the laws that aren't confirmed.
+ALSO_UNCONFIRMED = {"also_unconfirmed": True}
+
+
+@event.listens_for(Session, "do_orm_execute")
+def _only_confirmed(state: ORMExecuteState) -> None:
+    """The one place that hides laws the feed doesn't have yet, from every query on laws there is
+    or will be: a new one that forgets about them can't show them or disturb the sync."""
+    if (
+        state.is_select and not state.is_column_load and not state.is_relationship_load
+        and not state.execution_options.get("also_unconfirmed")
+    ):
+        state.statement = state.statement.options(with_loader_criteria(Decision, Decision.confirmed))
+
+
+class DecisionDomain(Base):
+    """One of the fixed tags that say what a law is about. The API sets them for a person."""
+
+    __tablename__ = "decision_domains"
+
+    decision_id: Mapped[int] = mapped_column(ForeignKey("decisions.id", ondelete="CASCADE"), primary_key=True)
+    domain: Mapped[Domain] = mapped_column(
+        Enum(Domain, native_enum=False, length=16, create_constraint=True, name="known_domain",
+             values_callable=lambda domains: [domain.value for domain in domains]),
+        primary_key=True,
+    )
+    basis: Mapped[Basis] = mapped_column(Enum(Basis, native_enum=False, length=16))
 
 
 class DecisionTag(Base):
@@ -221,13 +272,6 @@ class OlderRead(Base):
     # The first failure after it, and what went wrong the last time. Null when the last read worked.
     failing_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     error: Mapped[str | None] = mapped_column(Text)
-
-
-class Basis(str, enum.Enum):
-    """Who read the text that a repeal or an end date rests on."""
-
-    ai = "ai"  # not yet confirmed
-    person = "person"
 
 
 class Repeal(Base):

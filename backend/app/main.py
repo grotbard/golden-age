@@ -18,7 +18,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from .configuration import settings
 from .db import DatabaseHandler, get_db_handler
-from .routers import auth, laws, profile, sync, trends, votes
+from .routers import admin, auth, laws, profile, sync, trends, votes
 from .security import from_our_site
 from .sync import allowed as sync_allowed, sync_forever
 
@@ -114,7 +114,8 @@ async def answer_invalid(request: Request, exc: ResponseValidationError) -> JSON
 
 @app.middleware("http")
 async def only_from_our_site(request: Request, call_next):
-    if not from_our_site(request):
+    # The routes that need the admin key take requests from anywhere, and only from who has it.
+    if not admin.is_admin(request.scope) and not from_our_site(request):
         return JSONResponse({"detail": "Request from another site"}, status.HTTP_403_FORBIDDEN)
     response = await call_next(request)
     if request.url.path.startswith(("/api/auth", "/api/profile")):
@@ -144,8 +145,20 @@ async def security_headers(request: Request, call_next):
 
 
 app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=6)
+
+
+class Cors(CORSMiddleware):
+    """No page of any site, not even ours, may call the routes that need the admin key."""
+
+    async def __call__(self, scope, receive, send) -> None:
+        if admin.is_admin(scope):
+            await self.app(scope, receive, send)
+        else:
+            await super().__call__(scope, receive, send)
+
+
 app.add_middleware(
-    CORSMiddleware,
+    Cors,
     allow_origins=[settings.frontend_url],
     allow_credentials=True,
     allow_methods=["*"],
@@ -155,6 +168,7 @@ app.add_middleware(
 
 app.include_router(auth.router)
 app.include_router(laws.router)
+app.include_router(admin.router)
 app.include_router(profile.router)
 app.include_router(votes.router)
 app.include_router(trends.router)

@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from ..axes import axes_payload
+from ..domains import domains_payload
 from ..configuration import settings
 from ..covered import COVERED
 from ..db import get_db
@@ -21,6 +22,12 @@ router = APIRouter(prefix="/api", tags=["laws"])
 @router.get("/axes")
 async def list_axes() -> list[dict]:
     return axes_payload()
+
+
+@router.get("/domains")
+async def list_domains() -> list[dict]:
+    """The fixed tags that say what a law is about."""
+    return domains_payload()
 
 
 def _json(request: Request, value: object) -> Response:
@@ -126,13 +133,13 @@ async def get_example(db: AsyncSession = Depends(get_db)):
             Decision.maybe_repealed_by_id.is_(None),
             ~Decision.validity.has(Validity.scope != Scope.none),
         )
-        .options(selectinload(Decision.repeals))
+        .options(selectinload(Decision.repeals), selectinload(Decision.domain_rows))
     )
 
 
 @router.get("/laws/{decision_id}", response_model=DecisionDetail)
 async def get_law(decision_id: int, db: AsyncSession = Depends(get_db)):
-    decision = await db.get(Decision, decision_id, options=[selectinload(Decision.repeals)])
+    decision = await db.get(Decision, decision_id, options=[selectinload(Decision.repeals), selectinload(Decision.domain_rows)])
     if decision is None:
         raise HTTPException(404, "החוק לא נמצא")
     return decision

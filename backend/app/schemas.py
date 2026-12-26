@@ -4,6 +4,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
 
 from .axes import AXES_BY_KEY
+from .domains import Domain
 from .models import Basis, Scope, Step, Validity, VoteMethod, VoteResult
 
 
@@ -154,6 +155,8 @@ class DecisionDetail(DecisionListItem):
     official_summary: str | None
     source_url: str
     documents: list[dict]
+    # What it is about. Has nothing to do with `tags`, which move the visitor's result.
+    domains: list[Domain]
     analysis_model: str | None
     analysis_partial: bool
 

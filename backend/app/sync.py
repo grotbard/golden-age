@@ -22,7 +22,7 @@ from .configuration import settings
 from .covered import COVERED
 from .db import DatabaseHandler, get_db_handler
 from .knesset import LawChange, LawChanges, absent, apply_lists, as_utc, read_laws, read_moved, write_laws
-from .models import Decision, FinalVote, SyncOutcome, SyncRun
+from .models import ALSO_UNCONFIRMED, Decision, FinalVote, SyncOutcome, SyncRun
 from .older import DAILY_LIMIT_SECONDS, OlderResult, due_in_a_row, due_today, not_read, read_older
 from .open_questions import missing_laws, what_to_check
 from .repeals import InvalidRepeal
@@ -177,7 +177,7 @@ class _Run:
             "ends_to_read": [{"bill": bill, "why": why} for bill, why in sorted(self.to_read.items())],
             "votes_changed_without_a_date": self.changed_votes,
             "older": self.older.report(), "older_not_read": {"late": [], "failing": [], "never": []},
-            "failing": [], "waiting": [], "still_missing": [], "no_final_vote": [],
+            "failing": [], "waiting": [], "still_missing": [], "added_by_hand": [], "no_final_vote": [],
         }
 
     async def full_report(self, started: datetime) -> dict:
@@ -187,6 +187,7 @@ class _Run:
             ("failing", lambda db: failing(db, self.failed, started)),
             ("waiting", what_to_check),
             ("still_missing", missing_laws),
+            ("added_by_hand", added_by_hand),
             ("older_not_read", not_read),
             ("no_final_vote", without_final_vote),
         ):
@@ -207,6 +208,14 @@ async def without_final_vote(db: AsyncSession) -> list[int]:
         .order_by(Decision.id)
     )
     return [int(bill) for bill in bills]
+
+
+async def added_by_hand(db: AsyncSession) -> list[dict]:
+    """For the report: the laws that someone added and the feed still doesn't have."""
+    laws = await db.scalars(
+        select(Decision).where(Decision.confirmed.is_(False)).order_by(Decision.found_at, Decision.id)
+        .execution_options(**ALSO_UNCONFIRMED))
+    return [{"bill": int(law.external_id), "title": law.title, "added": israeli_day(law.found_at).isoformat()} for law in laws]
 
 
 def _to_read(validity: ValidityResult) -> dict[int, str]:

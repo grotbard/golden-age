@@ -1,3 +1,7 @@
+import logging
+import secrets
+import time
+from collections import deque
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import urlsplit
@@ -10,9 +14,43 @@ from .configuration import settings
 from .db import get_db
 from .models import User
 
+log = logging.getLogger(__name__)
+
 ALGORITHM = "HS256"
 # How new a sign-in must be to delete the account.
 RECENT = timedelta(minutes=10)
+
+ADMIN_KEY = "X-Admin-Key"
+SHORTEST_KEY = 32
+# After this many wrong keys in a minute, from anyone, the next ones get 429.
+WRONG_KEYS = 10
+WRONG_KEYS_SECONDS = 60
+_wrong_keys: deque[float] = deque(maxlen=WRONG_KEYS)
+
+
+def refusal(status_code: int, code: str, message: str, **more) -> HTTPException:
+    """The one form of every error of the routes that need the key."""
+    return HTTPException(status_code, {"code": code, "message": message, **more})
+
+
+def check_admin_key(request: Request) -> None:
+    """Never looks at the visitor's session, and never says or logs what was sent."""
+    key = settings.security.admin_key.get_secret_value().strip()
+    if len(key) < SHORTEST_KEY:
+        raise refusal(503, "writes_off", f"The server has no admin key of at least {SHORTEST_KEY} characters, so this is off.")
+    sent = request.headers.get(ADMIN_KEY)
+    # The right key always works: strangers who send wrong ones must not lock the owner out.
+    if sent and secrets.compare_digest(sent.encode(), key.encode()):
+        return
+    now = time.monotonic()
+    if len(_wrong_keys) == WRONG_KEYS and now - _wrong_keys[0] < WRONG_KEYS_SECONDS:
+        error = refusal(429, "too_many_attempts", "Too many wrong keys. Wait a minute, or send the right one.")
+        error.headers = {"Retry-After": str(WRONG_KEYS_SECONDS)}
+        raise error
+    if sent:
+        _wrong_keys.append(now)
+        log.warning("A wrong admin key was sent")
+    raise refusal(401, "wrong_key", f"The header {ADMIN_KEY} is missing or wrong.")
 
 
 def create_session_token(user: User) -> str:
