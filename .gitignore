@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+*.egg-info/
+
+# Node
+node_modules/
+dist/
+
+# Env & secrets
+.env
+.env.local
+*.pem
+# Local credential notes — never commit these
+passwords
+secrets
+*.secrets
+
+# Editor swap files — a swap of .env holds the same secrets
+*.swp
+*.swo
+*~
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+*.tsbuildinfo
+

@@ -1,0 +1,66 @@
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+import jwt
+from fastapi import Depends, HTTPException, Request, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from .configuration import settings
+from .db import get_db
+from .models import User
+
+ALGORITHM = "HS256"
+
+
+def create_session_token(user: User) -> str:
+    now = datetime.now(timezone.utc)
+    payload: dict[str, Any] = {
+        "sub": str(user.id),
+        "email": user.email,
+        "iat": int(now.timestamp()),
+        "exp": int((now + timedelta(hours=settings.security.session_ttl_hours)).timestamp()),
+    }
+    return jwt.encode(payload, settings.security.secret_key.get_secret_value(), algorithm=ALGORITHM)
+
+
+def decode_session_token(token: str) -> dict[str, Any]:
+    return jwt.decode(token, settings.security.secret_key.get_secret_value(), algorithms=[ALGORITHM])
+
+
+def set_session_cookie(response, token: str) -> None:
+    response.set_cookie(
+        key=settings.security.session_cookie_name,
+        value=token,
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite="lax",
+        max_age=settings.security.session_ttl_hours * 3600,
+        path="/",
+    )
+
+
+def clear_session_cookie(response) -> None:
+    response.delete_cookie(settings.security.session_cookie_name, path="/")
+
+
+async def get_current_user(
+    request: Request, db: AsyncSession = Depends(get_db)
+) -> User:
+    token = request.cookies.get(settings.security.session_cookie_name)
+    if not token:
+        # Allow Bearer tokens too, which keeps the API usable from scripts/tests.
+        auth = request.headers.get("Authorization", "")
+        if auth.lower().startswith("bearer "):
+            token = auth.split(" ", 1)[1].strip()
+    if not token:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not authenticated")
+
+    try:
+        payload = decode_session_token(token)
+    except jwt.PyJWTError:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired session")
+
+    user = await db.get(User, int(payload["sub"]))
+    if user is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "User not found")
+    return user

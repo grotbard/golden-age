@@ -1,0 +1,108 @@
+"""Tags a law on the policy axes with Claude, once per law, for all users.
+
+The model never sees any user's views; it only describes what a law does.
+Personal verdicts come from an open formula (frontend/src/lib/verdict.ts).
+"""
+
+import re
+from datetime import datetime, timezone
+from typing import Literal
+
+from anthropic import AsyncAnthropic
+from pydantic import BaseModel
+
+from .axes import ANALYSIS_VERSION, AXES, AXES_BY_KEY
+from .configuration import settings
+from .models import Decision, DecisionTag
+
+AxisKey = Literal[tuple(axis.key for axis in AXES)]  # type: ignore[valid-type]
+
+
+class TagDraft(BaseModel):
+    axis: AxisKey
+    direction: Literal[-2, -1, 1, 2]
+    explanation: str
+    quote: str
+
+
+class LawAnalysis(BaseModel):
+    plain_summary: str
+    tags: list[TagDraft]
+
+
+class TaggingError(RuntimeError):
+    pass
+
+
+_AXIS_LINES = "\n".join(
+    f"- {a.key} ({a.name}): -2 = {a.negative_pole}; +2 = {a.positive_pole}" for a in AXES
+)
+
+SYSTEM_PROMPT = f"""You describe Israeli laws for a non-partisan public transparency site. \
+Readers across the whole political spectrum rely on it, so supporters and opponents of a law \
+should both find your description fair.
+
+You receive a law's title and the official Knesset summary. Return, in Hebrew:
+
+plain_summary: two or three short sentences saying what changes and for whom, in everyday \
+language. No praise, criticism or speculation about motives.
+
+tags: the policy axes on which the law itself makes a real change compared with the situation \
+before it. For each one:
+- direction: which pole the change moves toward. 1 or -1 for a limited or indirect change, \
+2 or -2 when it is a central effect of the law.
+- explanation: one neutral sentence saying why the law moves policy that way.
+- quote: a passage copied character for character from the official summary that shows it.
+
+Judge the law's effect, not who proposed it or how it was debated. Many laws are technical or \
+have broad agreement and touch no axis; return an empty tags list for those. Leave an axis out \
+when the summary does not settle its direction.
+
+Axes (the sign is only a convention; neither pole is better):
+{_AXIS_LINES}"""
+
+
+def _normalise(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def supported_tags(analysis: LawAnalysis, summary: str) -> list[TagDraft]:
+    """Keep one tag per axis, and only those whose quote is really in the source."""
+    source = _normalise(summary)
+    kept: dict[str, TagDraft] = {}
+    for tag in analysis.tags:
+        quote = _normalise(tag.quote)
+        if tag.axis in AXES_BY_KEY and quote and quote in source:
+            kept.setdefault(tag.axis, tag)
+    return list(kept.values())
+
+
+async def analyse(client: AsyncAnthropic, title: str, summary: str) -> tuple[LawAnalysis, str]:
+    """Returns the analysis and the model that actually produced it."""
+    response = await client.beta.messages.parse(
+        model=settings.ai.model,
+        max_tokens=16000,
+        system=SYSTEM_PROMPT,
+        messages=[
+            {"role": "user", "content": f"<title>{title}</title>\n<summary>{summary}</summary>"}
+        ],
+        output_config={"effort": "medium"},
+        output_format=LawAnalysis,
+        # If a safety classifier declines, let the API retry on another model.
+        betas=["server-side-fallback-2026-07-01"],
+        fallbacks="default",
+    )
+    if response.stop_reason != "end_turn" or response.parsed_output is None:
+        raise TaggingError(f"no usable output: {response.stop_reason}")
+    return response.parsed_output, response.model
+
+
+def apply_analysis(decision: Decision, analysis: LawAnalysis, model: str) -> int:
+    """Store the result on the decision. Returns how many tags were rejected."""
+    tags = supported_tags(analysis, decision.official_summary or "")
+    decision.tags = [DecisionTag(**tag.model_dump()) for tag in tags]
+    decision.plain_summary = analysis.plain_summary.strip()
+    decision.analyzed_at = datetime.now(timezone.utc)
+    decision.analysis_model = model
+    decision.analysis_version = ANALYSIS_VERSION
+    return len(analysis.tags) - len(tags)
