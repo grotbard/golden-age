@@ -88,9 +88,11 @@ reads nothing else. Until one of them ran, a profile says that the roles weren't
 - Someone who held a role and was never a member of the Knesset is stored as a person, but
   isn't in the list of members and has no page.
 - The feed gives each ministry a new number in every government. `SAME_MINISTRY` in
-  `app/roles.py` says which names we treat as one ministry. The list was made by hand and
-  hasn't been checked against the government's decisions yet. A profile shows the name of
+  `app/roles.py` says which names we treat as one ministry. The list was made by hand, and
+  says of each join which decision of the government it was checked against, if any. A profile shows the name of
   that government, and the ministry's own page the latest one.
+- `app/role_corrections.py` lists rows of the feed that we know to be wrong, with the source.
+  Every report of the sync names them, and says when the feed has changed one.
 - A role in the government that starts on the first day of the 25th Knesset may be older,
   since the feed starts its rows anew with each Knesset. The site says so, unless we have the
   earlier row.

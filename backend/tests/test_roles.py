@@ -5,7 +5,8 @@ from sqlalchemy import func, select
 
 from app.models import Ministry, MinistryId, Person, Role, RoleKind, ServicePeriod
 from app.role_history import history, in_government, main_role
-from app.roles import KINDS, POSITIONS, SAME_MINISTRY, TooManyGone, ministry_key, place, write_roles
+from app.role_corrections import CORRECTIONS, missing
+from app.roles import FIRST_NAME, KINDS, POSITIONS, SAME_MINISTRY, SHARED_NAMES, TooManyGone, ministry_key, place, write_roles
 
 from .test_sync import Feed
 
@@ -49,7 +50,9 @@ def periods(held):
 def test_every_kind_has_positions_of_its_own():
     assert set(POSITIONS) == set(RoleKind)
     assert len(KINDS) == sum(map(len, POSITIONS.values()))
-    assert len({name for names in SAME_MINISTRY for name in names}) == sum(map(len, SAME_MINISTRY))
+    # A name is in one line only.
+    lines = [{name, *others} for name, others in SAME_MINISTRY.items()]
+    assert len(set().union(*lines)) == sum(map(len, lines)) and not SHARED_NAMES & set().union(*lines)
 
 
 def test_a_role_of_one_day_is_kept_whatever_its_hours():
@@ -128,9 +131,9 @@ async def test_a_chair_is_not_also_shown_as_a_member(db):
 
 def test_a_deputy_minister_or_a_member_of_a_committee_is_not_in_the_government():
     assert not in_government([])
-    assert ministry_key("המשרד לביטחון לאומי") == ministry_key("המשרד לביטחון פנים") != ministry_key("משרד הביטחון")
-    assert ministry_key("משרד ירושלים ומסורת ישראל") != ministry_key("משרד ירושלים ומורשת") == ministry_key("משרד המורשת")
-    assert len({ministry_key(n) for n in ("משרד העבודה", "משרד העבודה והרווחה", "המשרד לקידום מעמד האישה", "המשרד לשוויון חברתי")}) == 4
+    assert ministry_key(1, "המשרד לביטחון לאומי") == ministry_key(1, "המשרד לביטחון פנים") != ministry_key(1, "משרד הביטחון")
+    assert ministry_key(1, "משרד ירושלים ומסורת ישראל") != ministry_key(1, "משרד ירושלים ומורשת") == ministry_key(1, "משרד המורשת")
+    assert len({ministry_key(1, n) for n in ("משרד העבודה", "משרד העבודה והרווחה", "המשרד לקידום מעמד האישה", "המשרד לשוויון חברתי")}) == 4
 
 
 async def test_a_deputy_minister(db):
@@ -432,3 +435,82 @@ async def test_gaps_between_ministers(client, db):
     await db.commit()
     page = (await client.get(f"/api/ministries/{(await db.scalars(select(Ministry))).one().id}")).json()
     assert page["gaps"] == [{"start": "2024-03-01", "end": "2024-03-09"}, {"start": "2025-01-01", "end": "2025-02-01"}]
+
+
+async def test_a_name_that_several_ministries_had_joins_nothing(client, db):
+    strategic = [minister(1, "השר לנושאים אסטרטגיים", ministry=31, name="המשרד לנושאים אסטרטגיים", government=31, start="2007-01-01", end="2008-01-01"),
+                 minister(2, "השר לנושאים אסטרטגיים", ministry=32, name="המשרד לנושאים אסטרטגיים", government=32, start="2009-04-01", end="2013-01-01")]
+    information = minister(3, "שר ההסברה", ministry=34, name="משרד ההסברה", government=34, start="2016-01-01", end="2017-01-01")
+    await write_roles(db, read(
+        minister(4, "השר לעניינים אסטרטגיים", ministry=37, name="המשרד לעניינים אסטרטגיים"),
+        minister(5, "השר לנושאים אסטרטגיים והסברה", ministry=36, name="המשרד לנושאים אסטרטגיים והסברה", government=36),
+        minister(6, "שרת ההסברה", ministry=38, name="משרד ההסברה")))
+    await write_roles(db, older(*strategic, information))
+    await db.commit()
+    ids = {i.id: i.ministry_id for i in await db.scalars(select(MinistryId))}
+    assert len(ids) == len(set(ids.values())) == 6
+    # A second read keeps each.
+    await write_roles(db, older(*strategic, information))
+    await db.commit()
+    db.expire_all()
+    assert {i.id: i.ministry_id for i in await db.scalars(select(MinistryId))} == ids
+
+
+@pytest.mark.parametrize("old, now", [
+    ("המשרד לאזרחים ותיקים", "המשרד לשוויון חברתי"), ("המשרד לירושלים והתפוצות", "משרד התפוצות והמאבק באנטישמיות"),
+    ("משרד ההסברה והתפוצות", "משרד התפוצות"), ("משרד ההתיישבות", "משרד ההתיישבות והמשימות הלאומיות"),
+    ("משרד הכלכלה", "משרד הכלכלה והתעשייה"), ("משרד המדע", "משרד החדשנות, המדע והטכנולוגיה"),
+    ("משרד המדע והטכנולוגיה", "משרד החדשנות, המדע והטכנולוגיה"), ("משרד המדע, הטכנולוגיה והחלל", "משרד החדשנות, המדע והטכנולוגיה"),
+    ("משרד הרווחה והשירותים החברתיים", "משרד העבודה והרווחה"), ("משרד העבודה, הרווחה והשירותים החברתיים", "משרד העבודה והרווחה"),
+    ("המשרד לקליטת עלייה", "משרד העלייה, הקליטה והתפוצות"), ("משרד החינוך והתרבות", "משרד החינוך"),
+    ("משרד החינוך, התרבות והספורט", "משרד החינוך"), ("משרד התחבורה", "משרד התחבורה והבטיחות בדרכים"),
+    ("משרד התחבורה, התשתיות הלאומיות והבטיחות בדרכים", "משרד התחבורה והבטיחות בדרכים"), ("משרד התשתיות הלאומיות", "משרד האנרגיה והתשתיות"),
+])
+def test_an_old_name_of_a_ministry(old, now):
+    assert ministry_key(1, old) == ministry_key(2, now)
+
+
+def test_old_ministries_that_stay_apart():
+    apart = ["המשרד להגנת העורף", "משרד הדיגיטל הלאומי", "משרד ההשכלה הגבוהה והמשלימה", "המשרד לענייני דתות", "משרד ראש הממשלה החלופי",
+             "המשרד לשירותי דת", "משרד ראש הממשלה", "משרד הביטחון", "משרד העבודה", "משרד התרבות והספורט", "משרד ירושלים ומסורת ישראל"]
+    assert len({ministry_key(1, name) for name in apart}) == len(apart)
+    assert ministry_key(1, "משרד העבודה") != ministry_key(1, "משרד העבודה, הרווחה והשירותים החברתיים")
+
+
+async def test_two_stored_ministries_become_one_and_the_page_keeps_its_address(db, monkeypatch):
+    old = minister(1, "שר הכלכלה", "2014-01-01", "2015-01-01", ministry=9, name="משרד הכלכלה", government=33)
+    now = minister(2, "שר הכלכלה והתעשייה", ministry=50, name="משרד הכלכלה והתעשייה")
+    with monkeypatch.context() as before:
+        before.delitem(FIRST_NAME, "הכלכלה")
+        await write_roles(db, read(now))
+        await write_roles(db, older(old))
+        await db.commit()
+        page = (await db.scalars(select(MinistryId.ministry_id).where(MinistryId.id == 50))).one()
+        assert await db.scalar(select(func.count(Ministry.id))) == 2
+    db.expire_all()
+    await write_roles(db, older(old))
+    await db.commit()
+    db.expire_all()
+    assert [(m.id, m.name) for m in await db.scalars(select(Ministry))] == [(page, "משרד הכלכלה והתעשייה")]
+
+
+def closed(id_, **changes):
+    known = CORRECTIONS[id_]
+    fields = {"start": known.start.isoformat(), "end": known.end.isoformat(), "PersonID": known.person_id, "duty": known.title} | changes
+    return minister(id_, fields.pop("duty"), fields.pop("start"), fields.pop("end"), government=36, **fields)
+
+
+def test_roles_of_closed_ministries_end_with_them():
+    result = read(*map(closed, CORRECTIONS), minister(1, "שר האוצר"))
+    assert {id_: r["end_date"] for id_, r in result.roles.items()} == {24216: date(2021, 8, 3), 24217: date(2021, 8, 3), 1: date.max}
+    assert len(result.corrections) == 4 and not any("LOOK AGAIN" in line for line in result.corrections)
+    assert all("vote record" in line and "ynet" in line for line in result.corrections)
+    assert not missing(CORRECTIONS, older=True) and not missing(CORRECTIONS, older=False)
+    assert [line.split(":")[0] for line in missing([], older=False)] == ["row 30321", "row 30343"]
+
+
+def test_a_corrected_row_that_changed_in_the_feed():
+    result = read(closed(24216, end="2021-07-20"), closed(30321, end="2022-12-30"), closed(30343, duty="שרת האנרגיה"))
+    # An earlier end is the feed's. Another title is not the one we know to be wrong.
+    assert {id_: r["end_date"] for id_, r in result.roles.items()} == {24216: date(2021, 7, 20), 30343: date(2022, 12, 29)}
+    assert sum("LOOK AGAIN" in line for line in result.corrections) == 3

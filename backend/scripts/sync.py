@@ -76,6 +76,7 @@ def lines(run: SyncRun) -> list[str]:
     # Reports from before roles were read don't have them.
     section("Roles that were left out. Everything else was saved", r.get("roles_left_out", []))
     section("Titles in the feed that don't fit their position", r.get("odd_titles", []))
+    section("Rows of roles that we correct by hand", r.get("role_corrections", []))
     if older_roles := r.get("older_roles"):
         if "failed" in older_roles:
             section("Roles from before the 25th Knesset FAILED. They are tried again every day", [
@@ -83,7 +84,8 @@ def lines(run: SyncRun) -> list[str]:
         else:
             section("Roles from before the 25th Knesset were read", [
                 f"{older_roles['roles']} roles: {older_roles['new']} new, {older_roles['changed']} changed, {older_roles['gone']} gone",
-                *(f"left out: {row}" for row in older_roles["left_out"]), *older_roles["odd_titles"]])
+                *(f"left out: {row}" for row in older_roles["left_out"]), *older_roles["odd_titles"],
+                *(f"corrected: {row}" for row in older_roles.get("corrections", []))])
     out += ["", "The feed has no court rulings. A law that the High Court voided is added by hand, in app/rulings.py."]
     if r["no_final_vote"]:
         out += ["", f"No final vote yet ({len(r['no_final_vote'])}): {', '.join(map(str, r['no_final_vote']))}"]
@@ -112,7 +114,8 @@ async def import_older() -> int:
 
 def role_lines(read: RolesRead, counts: dict[str, int]) -> list[str]:
     out = [f"{counts['roles']} roles: {counts['new']} new, {counts['changed']} changed, {counts['gone']} gone."]
-    for title, rows in (("Left out", read.left_out), ("Titles that don't fit their position", read.odd_titles)):
+    for title, rows in (("Left out", read.left_out), ("Titles that don't fit their position", read.odd_titles),
+                        ("Corrected by hand", read.corrections)):
         if rows:
             out += ["", f"{title} ({len(rows)})", *(f"- {row}" for row in rows)]
     return out
