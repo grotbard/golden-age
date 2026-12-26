@@ -92,7 +92,8 @@ reads nothing else. Until one of them ran, a profile says that the roles weren't
   says of each join which decision of the government it was checked against, if any. A profile shows the name of
   that government, and the ministry's own page the latest one.
 - `app/role_corrections.py` lists rows of the feed that we know to be wrong, with the source.
-  Every report of the sync names them, and says when the feed has changed one.
+  Every report of the sync names them, and says when the feed has changed one. It also has the
+  spelling mistakes that we correct in titles.
 - A role in the government that starts on the first day of the 25th Knesset may be older,
   since the feed starts its rows anew with each Knesset. The site says so, unless we have the
   earlier row.

@@ -1,7 +1,7 @@
-"""Rows of roles in the Knesset's feed that we know to be wrong.
+"""Rows of roles in the Knesset's feed that we know to be wrong, and its spelling mistakes.
 
-Kept by hand. The import applies them, and every report lists them and says when the feed has
-changed such a row, so that someone looks again.
+Kept by hand. The import applies both. Every report lists the corrected rows and says when the
+feed has changed one, so that someone looks again.
 """
 
 from collections.abc import Collection
@@ -10,24 +10,50 @@ from datetime import date
 
 from .covered import FIRST_COVERED_DAY
 
+# In titles, wherever they appear.
+SPELLING = (
+    ("ראש הממשלה החילופי", "ראש הממשלה החלופי"),
+    ("ראש הממשלה החליפי", "ראש הממשלה החלופי"),
+    ("סגן שר בראש הממשלה", "סגן שר במשרד ראש הממשלה"),
+    ("השר לבטחון הפנים", "השר לביטחון הפנים"),
+    ("השר לבטחון פנים", "השר לביטחון הפנים"),
+    ("שר המדע, והטכנולוגיה", "שר המדע והטכנולוגיה"),
+    ("לנושאים אזרחים וחברתיים", "לנושאים אזרחיים וחברתיים"),
+    ("צעירים,סטודנטים", "צעירים, סטודנטים"),
+)
 
-@dataclass(frozen=True)
+
+def spelled(title: str) -> str:
+    for wrong, right in SPELLING:
+        title = title.replace(wrong, right)
+    return title
+
+
+@dataclass(frozen=True, kw_only=True)
 class Correction:
-    """A role that the feed lists for too long. It ends on `ends_on`, and a row that starts later
-    isn't stored."""
+    """What is wrong in one row. Everything that isn't set stays as in the feed."""
 
-    # The row as it was when we looked.
+    # The row as it was when we looked. The title is in the feed's own spelling.
     person_id: int
     title: str
     start: date
     end: date
+    ministry_id: int | None = None
 
-    ends_on: date
     why: str
     basis: str
     source_url: str
+
+    starts_on: date | None = None
+    # It ended by then, and a row that starts later isn't stored.
+    ends_on: date | None = None
     # We don't know the day itself, only that it wasn't later. The site says so.
     at_the_latest: bool = False
+    # The feed's id and name of the right ministry, and the government.
+    ministry: tuple[int, str] | None = None
+    government: int | None = None
+    # The site shows the title alone, since the feed names a ministry that it didn't belong to.
+    without_ministry: bool = False
 
     @property
     def older(self) -> bool:
@@ -35,42 +61,87 @@ class Correction:
 
 
 _CLOSED = date(2021, 8, 3)
-_YNET = "https://www.ynet.co.il/news/article/hyrn00wiyy"
-_STRATEGIC = (
-    _CLOSED, "the Knesset approved that day that Lapid stops being its minister, and the government had closed the ministry",
-    "The Knesset's vote record 34870, read in its feed, and a copy of government decision 136 of 19 July 2021. Both read by AI.", _YNET)
-_WATER = (
-    _CLOSED, "the Knesset approved that day closing the ministry, and that Elharar stops being its minister",
-    "The Knesset's vote records 34875 and 34876, read in its feed by AI. By government decision 134 of 19 July 2021, "
-    "whose text we have no record of reading.", _YNET)
-_IN_THE_24TH, _IN_THE_25TH = (date(2021, 6, 13), date(2022, 11, 15)), (date(2022, 11, 15), date(2022, 12, 29))
+_STRATEGIC = dict(
+    person_id=23594, title="השר לנושאים אסטרטגיים", ends_on=_CLOSED,
+    why="the Knesset approved that day that Lapid stops being its minister, and the government had closed the ministry",
+    basis="The Knesset's vote record 34870, read in its feed, and a copy of government decision 136 of 19 July 2021. Both read by AI.",
+    source_url="https://www.ynet.co.il/news/article/hyrn00wiyy")
+_DECISION_134 = "https://next.obudget.org/i/gov_decisions/e7eba172-8662-4c90-9f05-42ad5797c9a3"
+_WATER = dict(
+    person_id=23631, title="שרת משאבי המים", ministry_id=1204, ends_on=_CLOSED, without_ministry=True,
+    why="the Knesset approved that day closing the ministry, which was one of its own, and that Elharar stops being its minister",
+    basis="The Knesset's vote records 34875 and 34876, read in its feed, and section 4 of government decision 134 of "
+          "19 July 2021, read in a copy. Both read by AI.",
+    source_url=_DECISION_134)
+_IN_THE_24TH = dict(start=date(2021, 6, 13), end=date(2022, 11, 15))
+_IN_THE_25TH = dict(start=date(2022, 11, 15), end=date(2022, 12, 29))
+_KATZ, _LEVIN, _GALANT, _GANTZ = 556, 12951, 30077, 30657
 
 
-
-def _acting(person_id: int, title: str, end: date, ends_on: date) -> Correction:
+def _acting_2025(person_id: int, title: str, ends_on: date, end: date = date(2025, 11, 24)) -> Correction:
     """Those who stood in for the ministers who left in July 2025."""
     return Correction(
-        person_id, title, date(2025, 7, 29), end, ends_on,
-        "government decision 3290 of 29 July 2025 limits it to three months from the day the previous minister left",
-        "AI read the decision in a copy, not on gov.il. The day is our own calculation, from the end of the previous "
-        "minister's role in the feed. Haaretz reported on 23 October 2025 that the acting terms had expired.",
-        "https://next.obudget.org/i/gov_decisions/c91aff25-2ea9-4d4c-a688-0668c5ecd065", True)
+        person_id=person_id, title=title, start=date(2025, 7, 29), end=end, ends_on=ends_on, at_the_latest=True,
+        why="government decision 3290 of 29 July 2025 limits it to three months from the day the previous minister left",
+        basis="AI read the decision in a copy, not on gov.il. The day is our own calculation, from the end of the previous "
+              "minister's role in the feed. Haaretz reported on 23 October 2025 that the acting terms had expired.",
+        source_url="https://next.obudget.org/i/gov_decisions/c91aff25-2ea9-4d4c-a688-0668c5ecd065")
 
 
-_NOVEMBER, _DECEMBER = date(2025, 11, 24), date(2025, 12, 24)
-_KATZ, _LEVIN = 556, 12951
+def _acting_2021(person_id: int, title: str, start: date, end: date, ends_on: date, press: str = "", source_url: str = "") -> Correction:
+    return Correction(
+        person_id=person_id, title=title, start=start, end=end, ends_on=ends_on, at_the_latest=True,
+        why="section 24(ג) of Basic Law: The Government limits it to three months from the day the previous minister left",
+        basis=f"The day is our own calculation, from the end of the previous minister's role in the feed.{press}",
+        source_url=source_url)
+
+
+_NEW_KNESSET = date(2021, 4, 6)
+_JUSTICE = dict(
+    person_id=_GANTZ, title="ממלא מקום שר המשפטים", ends_on=date(2021, 4, 1),
+    press=" Press reports agree, known to AI from search results only.",
+    source_url="https://www.mako.co.il/news-israel/2021_q2/Article-42d682ab08c8871027.htm")
+_EDUCATION = dict(person_id=_GALANT, title="ממלא מקום שר ההשכלה הגבוהה והמשלימה", ends_on=date(2021, 3, 27))
 
 # By the feed's id of the row.
 CORRECTIONS = {
-    24216: Correction(23594, "השר לנושאים אסטרטגיים", *_IN_THE_24TH, *_STRATEGIC),
-    30321: Correction(23594, "השר לנושאים אסטרטגיים", *_IN_THE_25TH, *_STRATEGIC),
-    24217: Correction(23631, "שרת משאבי המים", *_IN_THE_24TH, *_WATER),
-    30343: Correction(23631, "שרת משאבי המים", *_IN_THE_25TH, *_WATER),
-    32366: _acting(_KATZ, "ממלא מקום שר הבריאות", _NOVEMBER, date(2025, 10, 20)),
-    32367: _acting(_KATZ, "ממלא מקום שר הרווחה והביטחון החברתי", _NOVEMBER, date(2025, 10, 20)),
-    32368: _acting(_LEVIN, "ממלא מקום שר הפנים", _DECEMBER, date(2025, 10, 22)),
-    32369: _acting(_LEVIN, "ממלא מקום שר העבודה", _NOVEMBER, date(2025, 10, 20)),
-    32370: _acting(_LEVIN, "ממלא מקום השר לשירותי דת", _NOVEMBER, date(2025, 10, 20)),
+    24216: Correction(**_STRATEGIC, **_IN_THE_24TH),
+    30321: Correction(**_STRATEGIC, **_IN_THE_25TH),
+    24217: Correction(**_WATER, **_IN_THE_24TH),
+    30343: Correction(**_WATER, **_IN_THE_25TH),
+    22241: Correction(
+        person_id=4397, title="שר משאבי המים", ministry_id=1203, start=date(2020, 5, 17), end=date(2020, 12, 27),
+        without_ministry=True, why="it was a ministry of its own, and not the ministry of energy",
+        basis="Section 4 of government decision 134 of 19 July 2021 closes it by its name. AI read it in a copy.",
+        source_url=_DECISION_134),
+    32366: _acting_2025(_KATZ, "ממלא מקום שר הבריאות", date(2025, 10, 20)),
+    32367: _acting_2025(_KATZ, "ממלא מקום שר הרווחה והביטחון החברתי", date(2025, 10, 20)),
+    32368: _acting_2025(_LEVIN, "ממלא מקום שר הפנים", date(2025, 10, 22), end=date(2025, 12, 24)),
+    32369: _acting_2025(_LEVIN, "ממלא מקום שר העבודה", date(2025, 10, 20)),
+    32370: _acting_2025(_LEVIN, "ממלא מקום השר לשירותי דת", date(2025, 10, 20)),
+    23503: _acting_2021(**_EDUCATION, start=date(2020, 12, 27), end=_NEW_KNESSET),
+    23721: _acting_2021(**_EDUCATION, start=_NEW_KNESSET, end=date(2021, 5, 3)),
+    23505: _acting_2021(**_JUSTICE, start=date(2021, 1, 1), end=_NEW_KNESSET),
+    23692: _acting_2021(**_JUSTICE, start=_NEW_KNESSET, end=date(2021, 4, 28)),
+    # It goes on from row 23506, which ends in time.
+    23713: _acting_2021(_GANTZ, "ממלא מקום שר המדע והטכנולוגיה", _NEW_KNESSET, date(2021, 5, 3), date(2021, 4, 12)),
+    21260: Correction(
+        person_id=965, title="ממלא מקום שר החינוך", ministry_id=987, start=date(2019, 6, 4), end=date(2019, 6, 23),
+        ministry=(1001, "משרד החינוך"), government=34,
+        why="the feed puts it in the 21st government, which ended decades earlier",
+        basis="In the feed, the ministry's own rows in the 34th government leave exactly this gap: 20344 ends and 20657 starts.",
+        source_url=""),
+    21262: Correction(
+        person_id=23511, title="השר לירושלים והתפוצות", ministry_id=580, start=date(2015, 5, 14), end=date(2015, 5, 19),
+        ministry=(579, "המשרד לירושלים והתפוצות"),
+        why="the feed puts it in משרד ירושלים ומורשת, which was set up later, by government decision 46 of 31 May 2015",
+        basis="Decision 46 is known from an AI review.", source_url=""),
+    14376: Correction(
+        person_id=_LEVIN, title='יו"ר ועדה', start=date(2013, 2, 13), end=date(2015, 3, 31), starts_on=date(2015, 1, 1),
+        why="until then others chaired the committee: Liberman, Edelstein in place of a chair, and Elkin",
+        basis="AI read the list of its chairs in the Hebrew Wikipedia. In the feed, Elkin's row 14345 ends on 31 December 2014, "
+              "and Levin's as chair of ועדת הכנסת, 14217, on 1 January 2015. No official document was found.",
+        source_url="https://he.wikipedia.org/wiki/ועדת_החוץ_והביטחון"),
 }
 
 
@@ -80,23 +151,57 @@ def ends_at_the_latest(id_: int, end: date) -> bool:
     return known is not None and known.at_the_latest and end == known.ends_on
 
 
-def correct(id_: int, person_id: int, title: str, start: date, end: date) -> tuple[date | None, str] | None:
-    """When the role ended, or None if it isn't stored, with a line for the report. None if we
-    have nothing to correct in this row."""
+def without_ministry(id_: int, title: str) -> bool:
+    """Whether the ministry of this stored role isn't shown."""
+    known = CORRECTIONS.get(id_)
+    return known is not None and known.without_ministry and title == spelled(known.title)
+
+
+@dataclass(frozen=True)
+class Corrected:
+    start: date
+    # None if the row isn't stored.
+    end: date | None
+    # What to replace in the feed's row.
+    fields: dict
+    # For the report.
+    said: str
+
+
+def correct(id_: int, person_id: int, title: str, start: date, end: date, ministry_id: int | None) -> Corrected | None:
+    """The row as we store it, or None if we have nothing to correct in it."""
     known = CORRECTIONS.get(id_)
     if known is None:
         return None
     if (person_id, title) != (known.person_id, known.title):
         # No longer the role that we know to be wrong.
-        return end, f"LOOK AGAIN: the row is now of person {person_id}, „{title}”, so it is shown as in the feed"
-    ends = min(end, known.ends_on) if start <= known.ends_on else None
-    done = f"ends on {ends}" if ends else "not shown"
-    if ends and ends_at_the_latest(id_, ends):
-        done += " at the latest"
-    said = f"„{title}”, {start} to {end} in the feed: {done}, since {known.why}. {known.basis} {known.source_url}"
+        return Corrected(start, end, {}, f"LOOK AGAIN: the row is now of person {person_id}, „{title}”, so it is shown as in the feed")
+    begins = max(start, known.starts_on or start)
+    ends: date | None = min(end, known.ends_on or end)
+    done = []
+    if ends < begins:
+        ends = None
+        done.append("not shown")
+    else:
+        if known.starts_on:
+            done.append(f"starts on {begins}")
+        if known.ends_on:
+            done.append(f"ends on {ends}" + (" at the latest" if ends_at_the_latest(id_, ends) else ""))
+        if known.without_ministry:
+            done.append("shown without a ministry")
+    fields: dict = {}
+    if known.ministry:
+        fields |= {"GovMinistryID": known.ministry[0], "GovMinistryName": known.ministry[1]}
+        done.append(f"in {known.ministry[1]}")
+    if known.government:
+        fields["GovernmentNum"] = known.government
+        done.append(f"in government {known.government}")
+    said = f"„{title}”, {start} to {end} in the feed: {', '.join(done)}, since {known.why}. {known.basis} {known.source_url}".rstrip()
     if (start, end) != (known.start, known.end):
         said = f"LOOK AGAIN, the feed had {known.start} to {known.end}: {said}"
-    return ends, said
+    if known.ministry_id and ministry_id != known.ministry_id:
+        said = f"LOOK AGAIN, the feed had ministry {known.ministry_id} and now has {ministry_id}: {said}"
+    return Corrected(begins, ends, fields, said)
 
 
 def missing(ids: Collection[int], older: bool) -> list[str]:

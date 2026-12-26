@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .covered import FIRST_COVERED_TERM
 from .knesset import read_list
 from .models import MEMBERS, Committee, EarlierService, Ministry, MinistryId, Person, Role, RoleKind, RoleRead
-from .role_corrections import correct, missing
+from .role_corrections import correct, missing, spelled
 from .votes import israeli_day
 
 # The feed's ids of its positions.
@@ -53,21 +53,24 @@ IN_COMMITTEE = {RoleKind.committee_chair, RoleKind.committee_member, RoleKind.co
 # ministry, and its other names. Beside each is the government's decision that AI read in a copy,
 # or None if nobody checked the join against a decision.
 SAME_MINISTRY: dict[str, dict[str, str | None]] = {
-    "ביטחון הפנים": {"ביטחון לאומי": None, "ביטחון פנים": None},
-    "התפוצות": {"התפוצות והמאבק באנטישמיות": None, "ירושלים והתפוצות": "6, May 2015", "ההסברה והתפוצות": None},
-    "פיתוח הפריפריה, הנגב והגליל": {"הנגב, הגליל והחוסן הלאומי": None},
-    "החקלאות ופיתוח הכפר": {"החקלאות וביטחון המזון": None},
-    # In part also decisions 2732 and 130.
-    "האנרגיה": {"האנרגיה והתשתיות": None, "התשתיות הלאומיות": None},
+    "ביטחון הפנים": {"ביטחון לאומי": "22, 8 January 2023", "ביטחון פנים": None},
+    "התפוצות": {
+        "התפוצות והמאבק באנטישמיות": "100, 5 February 2023", "ירושלים והתפוצות": "6, May 2015", "ההסברה והתפוצות": None,
+    },
+    "פיתוח הפריפריה, הנגב והגליל": {"הנגב, הגליל והחוסן הלאומי": "109, 5 February 2023"},
+    "החקלאות ופיתוח הכפר": {"החקלאות וביטחון המזון": "1937, 30 June 2024"},
+    # Of the last, decisions 2732 and 130 say only a part.
+    "האנרגיה": {"האנרגיה והתשתיות": "130, 19 February 2023", "התשתיות הלאומיות": None},
     "העלייה והקליטה": {"העלייה, הקליטה והתפוצות": None, "קליטת עלייה": None},
-    "ירושלים ומורשת": {"המורשת": None, "המורשת, החוסן הלאומי והלכידות החברתית": None},
+    # Not משרד ירושלים ומסורת ישראל, which decision 60 set up as a ministry of its own.
+    "ירושלים ומורשת": {"המורשת": "90, 29 January 2023", "המורשת, החוסן הלאומי והלכידות החברתית": None},
     # Not משרד העבודה of the 37th government.
     "הרווחה והביטחון החברתי": {
         "העבודה והרווחה": None,
         "הרווחה והשירותים החברתיים": "1754, 31 July 2016; 133, 19 July 2021; 349, 22 August 2021",
         "העבודה, הרווחה והשירותים החברתיים": "1754, 31 July 2016; 133, 19 July 2021; 349, 22 August 2021",
     },
-    "שוויון חברתי": {"שוויון חברתי וקידום מעמד האישה": None, "אזרחים ותיקים": "335, 4 August 2015"},
+    "שוויון חברתי": {"שוויון חברתי וקידום מעמד האישה": "1316, date not known", "אזרחים ותיקים": "335, 4 August 2015"},
     "ההתיישבות והמשימות הלאומיות": {"ההתיישבות": "137, 19 February 2023"},
     "הכלכלה והתעשייה": {"הכלכלה": "783, 29 November 2015"},
     "החדשנות, המדע והטכנולוגיה": {
@@ -131,9 +134,9 @@ def _same_words(text: str) -> str:
 
 
 def _title(kind: RoleKind, row: dict, position: str, woman: bool) -> tuple[str, bool]:
-    """The title in the feed's words, and whether its own duty text was refused."""
-    duty = " ".join((row["DutyDesc"] or "").split())
-    own = " ".join(position.split()).replace('מ"מ', "ממלאת מקום" if woman else "ממלא מקום")
+    """The title in the feed's words, without its spelling mistakes, and whether its own duty text was refused."""
+    duty = spelled(" ".join((row["DutyDesc"] or "").split()))
+    own = spelled(" ".join(position.split())).replace('מ"מ', "ממלאת מקום" if woman else "ממלא מקום")
     title, odd = _words(kind, row, duty, own)
     # A temporary role is never shown as the full one.
     if (temporary := re.search(r"\bזמנית?\b", duty)) and not re.search(r"\bזמנית?\b", title):
@@ -188,11 +191,12 @@ def place(rows: list[dict], positions: list[dict], committees: list[dict]) -> Ro
         if kind is None:
             read.service[id_] = {"person_id": row["PersonID"], "start_date": start, "end_date": end}
             continue
-        if corrected := correct(id_, row["PersonID"], " ".join((row["DutyDesc"] or "").split()), start, end):
-            end, said = corrected
-            read.corrections.append(f"{who}: {said}")
-            if end is None:
+        duty = " ".join((row["DutyDesc"] or "").split())
+        if right := correct(id_, row["PersonID"], duty or names.get(position, ""), start, end, row["GovMinistryID"]):
+            read.corrections.append(f"{who}: {right.said}")
+            if right.end is None:
                 continue
+            row, start, end = row | right.fields, right.start, right.end
         committee = row["CommitteeID"] if kind in IN_COMMITTEE else None
         if kind in IN_COMMITTEE and committee not in read.committees:
             read.left_out.append(f"{who}: unknown committee {committee}, {row['CommitteeName']}")
