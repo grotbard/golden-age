@@ -17,7 +17,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from .configuration import settings
 from .db import DatabaseHandler, get_db_handler
-from .routers import auth, laws, profile, votes
+from .routers import auth, laws, profile, trends, votes
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("golden-age")
@@ -118,6 +118,7 @@ app.include_router(auth.router)
 app.include_router(laws.router)
 app.include_router(profile.router)
 app.include_router(votes.router)
+app.include_router(trends.router)
 
 
 @app.get("/api/health")

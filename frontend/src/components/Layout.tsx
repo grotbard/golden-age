@@ -33,8 +33,10 @@ export function Layout() {
           <nav aria-label="ראשי" className="order-last flex w-full flex-wrap gap-x-4 sm:order-none sm:gap-6 sm:w-auto">
             <NavLink to="/laws" className={nav}>כל החוקים</NavLink>
             <NavLink to="/legislators" className={nav}>חברי הכנסת</NavLink>
+            <NavLink to="/trends" className={nav}>תמונת מצב</NavLink>
             <NavLink to="/views" className={nav}>העמדות שלי</NavLink>
-            <NavLink to="/method" className={nav}>איך זה עובד</NavLink>
+            {/* The footer has it on every screen. */}
+            <NavLink to="/method" className={(state) => `${nav(state)} max-sm:hidden`}>איך זה עובד</NavLink>
           </nav>
           <div className="ms-auto text-sm">
             {user ? (

@@ -185,7 +185,7 @@ function Result({ rows, analysed, standing, pastDate, repealed, counts }: {
           ))}
         </dl>
         <p className="mt-3">
-          ייתכן שחלקם שונו, בוטלו או פקעו מאז. <Link to="/method" className="link">איך זה עובד</Link>
+          ייתכן שחלקם שונו, בוטלו או פקעו מאז.
         </p>
         <div className="mt-1"><NotReviewed /></div>
         {pastDate > 0 && (

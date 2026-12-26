@@ -15,11 +15,15 @@ export interface Row {
 /** Rows are labelled only when the law really pulls somewhere for this visitor. */
 const LABELLED: VerdictKind[] = ['positive', 'negative', 'mixed']
 
-export function LawRow({ law, verdict, summaries, showOutcome = false }: Row & {
+export function LawRow({ law, verdict, summaries, showOutcome = false, votedOn, fullCommittee = false }: Row & {
   /** undefined while loading, null when they could not be loaded */
   summaries?: Summaries | null
   /** Label every outcome, for a list filtered by it. */
   showOutcome?: boolean
+  /** The day of the final vote, for a list that goes by it. */
+  votedOn?: string
+  /** The committee's name as the Knesset gives it, for a list that goes by it. */
+  fullCommittee?: boolean
 }) {
   const { pathname, search } = useLocation()
   const { subject, details } = splitTitle(law.title)
@@ -49,7 +53,7 @@ export function LawRow({ law, verdict, summaries, showOutcome = false }: Row & {
           <p className="mt-1.5 text-ink-soft">הכנסת עוד לא פרסמה תקציר לחוק הזה.</p>
         )}
         <p className="mt-2 text-sm text-ink-soft">
-          {[formatDate(law.published_at), shortCommittee(law.committee), details].filter(Boolean).join(' · ')}
+          {[votedOn && `ההצבעה הסופית: ${formatDate(votedOn)}`, votedOn && law.published_at ? `פורסם: ${formatDate(law.published_at)}` : formatDate(law.published_at), fullCommittee ? law.committee : shortCommittee(law.committee), details].filter(Boolean).join(' · ')}
         </p>
       </article>
     </li>

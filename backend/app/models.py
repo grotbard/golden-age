@@ -357,3 +357,37 @@ class VoteRecord(Base):
     result: Mapped[VoteResult] = mapped_column(
         Enum(VoteResult, native_enum=False, length=16, values_callable=_values)
     )
+
+
+class KnessetSession(Base):
+    """When the plenum sat, as the feed gives it: Israeli days, both ends included.
+
+    The feed joins the winter and summer sittings, so the spring recess between
+    them is not known.
+    """
+
+    __tablename__ = "knesset_sessions"
+    __table_args__ = (UniqueConstraint("term", "number"),)
+
+    id: Mapped[int] = mapped_column(BigIntPK, primary_key=True)
+    term: Mapped[int] = mapped_column(Integer)
+    number: Mapped[int] = mapped_column(Integer)
+    start_date: Mapped[date] = mapped_column(Date)
+    # Null while it is still running.
+    end_date: Mapped[date | None] = mapped_column(Date)
+
+
+class BillCounts(Base):
+    """How many private bills one Knesset had. Only passed bills are stored as
+    laws, so these are counts, each with the feed query it came from."""
+
+    __tablename__ = "bill_counts"
+
+    term: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    submitted: Mapped[int] = mapped_column(Integer)
+    passed: Mapped[int] = mapped_column(Integer)
+    # Merged into any other bill, and into one that passed, directly or through others.
+    merged: Mapped[int] = mapped_column(Integer)
+    merged_into_passed: Mapped[int] = mapped_column(Integer)
+    source_url: Mapped[str] = mapped_column(Text)
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

@@ -1,6 +1,7 @@
 from datetime import date, datetime
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
 
 from .axes import AXES_BY_KEY
 from .models import Basis, Scope, Validity, VoteMethod, VoteResult
@@ -202,3 +203,79 @@ class LegislatorOut(LegislatorListItem):
     votes: list[LawVoteItem]
     # Votes on the day their service began or ended, without a record of them.
     replaced: list[LawVoteItem]
+
+
+class Measure(BaseModel):
+    """One number of the trends page: a set of laws, and nothing counted apart from it."""
+
+    key: str
+    label: str
+    # The heading of the list behind the number.
+    list_title: str = ""
+    # Law ids, newest first. Null only for bills that never became laws.
+    laws: list[int] | None
+    # Theirs comes from the feed, so it is stored with the query behind it.
+    stored_count: int | None = Field(default=None, exclude=True)
+    source_url: str | None = None
+
+    @computed_field
+    @property
+    def count(self) -> int:
+        return self.stored_count if self.laws is None else len(self.laws)
+
+    @model_validator(mode="after")
+    def _one_source(self):
+        if (self.laws is None) != (self.stored_count is not None and self.source_url is not None):
+            raise ValueError(f"{self.key}: either laws, or a stored count with its source")
+        return self
+
+
+class Month(BaseModel):
+    """What the pace chart draws besides the number."""
+
+    # The Knesset at the end of the month.
+    term: int
+    # Not over on the day of the data.
+    partial: bool
+    # How much of it falls in a recess between two sessions.
+    recess: Literal["whole", "part"] | None
+
+
+class Bar(Measure):
+    # The one bar the headline talks about.
+    highlight: bool = False
+    remark: str | None = None
+    month: Month | None = None
+
+
+class ListLink(BaseModel):
+    """A number inside a sentence, linked to its list."""
+
+    list: str
+    text: str
+
+
+Sentence = list[str | ListLink]
+
+
+class Chart(BaseModel):
+    key: str
+    title: str
+    # Above the chart.
+    definition: Sentence
+    period: str
+    bars: list[Bar]
+    # The long recesses, only for months.
+    recesses: list[Period] = []
+    # Below it: the limits of the data.
+    notes: list[Sentence]
+    # Lists linked from the sentences only.
+    lists: list[Measure] = []
+
+
+class TrendsOut(BaseModel):
+    # The day the votes were last read. Null, with no charts, before the imports ran.
+    as_of: date | None
+    # The day of the final vote, by law id.
+    voted_on: dict[int, date]
+    charts: list[Chart]
