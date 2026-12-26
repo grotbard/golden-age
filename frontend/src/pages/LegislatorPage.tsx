@@ -7,6 +7,7 @@ import { MAY_LEAVE, RoleHistory } from '../components/Roles'
 import { EndedLabel } from '../components/RulingNotice'
 import { Totals } from '../components/VoteSection'
 import { ApiError } from '../lib/api'
+import { FIRST_COVERED_DAY, FIRST_COVERED_TERM } from '../lib/covered'
 import { countLaws, formatDate } from '../lib/format'
 import { readPlace, writePlace } from '../lib/listState'
 import { useAxes, useLaws, useLegislator } from '../lib/queries'
@@ -22,6 +23,8 @@ const NONE = 'none'
 const kind = (v: LawVoteItem) => v.result ?? NONE
 const LABEL: Record<string, string> = { ...RESULT_NAME, [NONE]: NOT_RECORDED }
 const dates = ({ start, end }: Period) => (end ? `${formatDate(start)} עד ${formatDate(end)}` : `מ־${formatDate(start)}`)
+const served = ({ start, end }: Period) =>
+  start === FIRST_COVERED_DAY ? `מתחילת הכנסת ה־${FIRST_COVERED_TERM}${end ? ` עד ${formatDate(end)}` : ''}` : dates({ start, end })
 
 export function LegislatorPage() {
   const { id = '' } = useParams()
@@ -58,7 +61,10 @@ export function LegislatorPage() {
             {[...new Set(member.factions.map((f) => f.term))].map((term) => (
               <History key={term} title={`סיעות בכנסת ה־${term}`} rows={member.factions.filter((f) => f.term === term).map((f) => [f.name, dates(f)])} />
             ))}
-            <History title="כהונה בכנסת" rows={member.service.map((p) => [dates(p)])} />
+            <div>
+              <History title={`כהונה בכנסת מאז הכנסת ה־${FIRST_COVERED_TERM}`} rows={member.service.map((p) => [served(p)])} />
+              <p className="mt-1 text-sm">כהונה בכנסות קודמות עוד לא מוצגת כאן.</p>
+            </div>
           </div>
         </div>
       </header>

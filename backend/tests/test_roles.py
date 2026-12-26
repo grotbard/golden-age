@@ -78,11 +78,15 @@ def test_titles():
         "ממלא מקום ראש הממשלה": minister(8, "ממלא מקום ראש הממשלה", position=51, KNS_Person=MAN),
         "יושב–ראש הכנסת": row(9, 122, DutyDesc="יושב-ראש הכנסת"),
         "סגן שר": minister(10, "משהו אחר", position=40),
+        "שר הבריאות": minister(11, "שר משרד הבריאות"),
+        "ממלאת מקום שרת החינוך": minister(12, "ממלאת מקום שרת משרד החינוך"),
+        "שר במשרד האוצר": minister(13, "שר במשרד האוצר"),
+        "שר נוסף במשרד המשפטים": minister(14, "שר נוסף במשרד המשפטים"),
     }
     result = read(*titles.values())
     assert [r["title"] for r in result.roles.values()] == list(titles)
-    assert [id_ for id_, r in result.roles.items() if r["acting"]] == [7]  # the prime minister's stand-in is an office
-    assert [text.split(",")[0] for text in result.odd_titles] == ["row 5", "row 10"]
+    assert [id_ for id_, r in result.roles.items() if r["acting"]] == [7, 12]  # the prime minister's stand-in is an office
+    assert [text.split(",")[0] for text in result.odd_titles] == ["row 5", "row 10", "row 11", "row 12"]
     assert result.roles[2]["ministry_id"] is None
 
 
@@ -289,3 +293,13 @@ async def test_a_ministry_that_changes_its_id_or_name_within_a_government_is_one
         db, minister(1, "שר האנרגיה", "2023-01-01", "2024-01-01", ministry=11, name="משרד האנרגיה"),
         minister(2, "שר האנרגיה", "2024-01-01", ministry=12, name="משרד האנרגיה והתשתיות"))
     assert periods(held) == [("שר האנרגיה", "2023-01-01", None)] and held[0].ministry_name == "משרד האנרגיה והתשתיות"
+
+
+async def test_a_ministry_whose_field_moved(client, db):
+    await write_roles(db, read(
+        minister(1, "שר העבודה", end="2026-12-10", ministry=11, name="משרד העבודה"),
+        minister(2, "שר העבודה והרווחה", ministry=12, name="משרד העבודה והרווחה"), minister(3, "שר האוצר")))
+    await db.commit()
+    ours = {m.name: m.id for m in await db.scalars(select(Ministry))}
+    moved = {name: (await client.get(f"/api/ministries/{id_}")).json()["field_moved_to"] for name, id_ in ours.items()}
+    assert moved == {"משרד העבודה": {"id": ours["משרד העבודה והרווחה"], "name": "משרד העבודה והרווחה"}, "משרד העבודה והרווחה": None, "משרד האוצר": None}

@@ -6,6 +6,8 @@ import type { Law } from './types'
  * became of them. The server has the same number: backend/app/covered.py.
  */
 export const FIRST_COVERED_TERM = 25
+/** The day it began. Whoever served before it still has this day as their start in our data. */
+export const FIRST_COVERED_DAY = '2022-11-15'
 
 export const isOlder = (law: Pick<Law, 'term'>) => law.term === null || law.term < FIRST_COVERED_TERM
 

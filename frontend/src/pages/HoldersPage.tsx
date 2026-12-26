@@ -13,6 +13,9 @@ export function CommitteePage() {
   return (
     <Page query={query} missing="אין אצלנו ועדה בכתובת הזאת" note={NOT_ACTIVITY} about={(c: Committee) => (
       <>
+        {c.name === 'הוועדה המסדרת' && (
+          <p className="mt-2 max-w-2xl">הוועדה המסדרת פועלת בעיקר בתחילת הכנסת. סמכויות ועדת הכנסת היו בידיה רק עד שוועדת הכנסת נבחרה.</p>
+        )}
         <p className="mt-2">הכנסת ה־{c.term}{c.parent && <> · ועדת משנה של <Link to={`/committees/${c.parent.id}`} className="link">{c.parent.name}</Link></>}</p>
         {c.subcommittees.length > 0 && (
           <details className="mt-3">
@@ -28,8 +31,16 @@ export function CommitteePage() {
 export function MinistryPage() {
   const { id = '' } = useParams()
   return (
-    <Page query={useMinistry(id)} missing="אין אצלנו משרד בכתובת הזאת" note={MAY_LEAVE} about={() => (
-      <p className="mt-2 max-w-2xl">זה השם האחרון של המשרד במאגר. ייתכן שבעבר נקרא אחרת, או שחלק מהתחומים שלו השתנו.</p>
+    <Page query={useMinistry(id)} missing="אין אצלנו משרד בכתובת הזאת" note={MAY_LEAVE} about={(m: Ministry) => (
+      <>
+        <p className="mt-2 max-w-2xl">זה השם האחרון של המשרד במאגר. ייתכן שבעבר נקרא אחרת, או שחלק מהתחומים שלו השתנו.</p>
+        {!m.holders.some((h) => !h.end && h.kind !== 'deputy_minister') && (
+          <p className="mt-2 max-w-2xl font-medium">
+            לא רשום כעת שר במשרד הזה. ייתכן שהמשרד נסגר, או שתחומיו עברו למשרד אחר.
+            {m.field_moved_to && <> <Link to={`/ministries/${m.field_moved_to.id}`} className="link">{m.field_moved_to.name}</Link></>}
+          </p>
+        )}
+      </>
     )} />
   )
 }

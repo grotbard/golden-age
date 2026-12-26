@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..db import get_db
 from ..models import MEMBERS, Committee, Ministry, MinistryId, Person, Role
 from ..role_history import NOT_A_MINISTRY, Held, government_titles, history, in_government, order
+from ..roles import FIELD_MOVED_TO
 from ..schemas import CommitteeOut, Holder, MinisterOutside, MinistryOut, Named, PathId
 from ..sync import roles_checked_at
 from ..votes import israeli_day
@@ -67,7 +68,12 @@ async def get_ministry(ministry_id: PathId, db: AsyncSession = Depends(get_db)):
     if ministry is None or any(part in ministry.name for part in NOT_A_MINISTRY):
         raise HTTPException(404, "המשרד לא נמצא")
     roles = (await db.scalars(select(Role).join(MinistryId).where(MinistryId.ministry_id == ministry_id))).all()
-    return MinistryOut(id=ministry.id, name=ministry.name, holders=await _holders(db, roles), checked_on=await checked_on(db))
+    other = FIELD_MOVED_TO.get(ministry.name)
+    moved_to = other and await db.scalar(select(Ministry).where(Ministry.name == other).limit(1))
+    return MinistryOut(
+        id=ministry.id, name=ministry.name, field_moved_to=moved_to and Named(id=moved_to.id, name=moved_to.name),
+        holders=await _holders(db, roles), checked_on=await checked_on(db),
+    )
 
 
 @router.get("/government/without-a-page", response_model=list[MinisterOutside])

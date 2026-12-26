@@ -299,6 +299,8 @@ class CommitteeOut(BaseModel):
 class MinistryOut(BaseModel):
     id: int
     name: str
+    # The ministry that has its field today, for one without a minister.
+    field_moved_to: Named | None
     holders: list[Holder]
     checked_on: date | None
 
