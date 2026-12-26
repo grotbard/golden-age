@@ -3,7 +3,8 @@
  * `חוק הגנת הצרכן (תיקון מס' 74), התשפ"ו-2026`
  *   → subject `תיקון לחוק הגנת הצרכן`, details `תיקון מס' 74`, year `התשפ"ו-2026`.
  *
- * An amendment is always called one, so it is never mistaken for the whole law.
+ * An amendment is always called one, so it is never mistaken for the whole law,
+ * and "(repeal)" comes first, so a repeal is never mistaken for the law it ends.
  * Only known wording moves to the details. Anything else stays in the subject,
  * and a title that doesn't fit the pattern is returned whole.
  */
@@ -46,7 +47,7 @@ function split(text: string): { text: string; bracketed: boolean }[] | null {
 }
 
 export function splitTitle(title: string): LawTitle {
-  const clean = title.replace(/\s+/g, ' ').trim()
+  const clean = title.replace(/\s+/g, ' ').replace(/׳/g, "'").trim()
   const year = clean.match(YEAR)
   const parts = split(year ? clean.slice(0, year.index).trim() : clean)
   if (!parts || parts[0]?.bracketed !== false) return { subject: title, details: '', year: '' }
@@ -54,16 +55,19 @@ export function splitTitle(title: string): LawTitle {
   const subject: string[] = []
   const details: string[] = []
   let amends = false
+  let repeals = false
   for (const part of parts) {
     amends ||= part.bracketed && AMENDS.test(part.text)
     if (!part.bracketed) subject.push(part.text)
+    else if (part.text === 'ביטול') repeals = true
     else if (isDetail(part.text)) details.push(part.text)
     else subject.push(`(${part.text})`)
   }
   const name = subject.join(' ')
   amends ||= AMENDS_ORDINANCE.test(name)
+  const amended = name.replace(AMENDS_ORDINANCE, '')
   return {
-    subject: amends ? `תיקון ל${name.replace(AMENDS_ORDINANCE, '')}` : name,
+    subject: repeals ? (amends ? `ביטול התיקון ל${amended}` : `ביטול ${name}`) : amends ? `תיקון ל${amended}` : name,
     details: details.join(' · '),
     year: year?.[1] ?? '',
   }

@@ -16,7 +16,7 @@ const PAGE = 30
 
 export function LawsPage() {
   useTitle('כל החוקים')
-  const { laws, rows, topics, analysed, counts } = useRows()
+  const { laws, rows, topics, analysed, repealed: analysedRepealed, counts } = useRows()
   const summaries = useSummaries()
   const { positions, loading } = useSession()
   const entry = historyEntry(useLocation())
@@ -27,12 +27,14 @@ export function LawsPage() {
   const search = params.get('q') ?? ''
   const topic = params.get('topic') ?? ''
   const waiting = params.has('waiting')
+  const repealed = params.has('repealed')
+  const knesset = params.get('knesset') ?? ''
   // The verdict filter does, so it never gets there.
   const [savedOutcome, setOutcome] = useState<Outcome | ''>(readOutcome)
   const outcome = positions && savedOutcome && counts[savedOutcome] > 0 ? savedOutcome : ''
   const [shown, setShown] = useState(() => (returning && readPlace(entry)?.shown) || PAGE)
 
-  function filter(key: 'q' | 'topic' | 'waiting', value: string) {
+  function filter(key: 'q' | 'topic' | 'knesset' | 'repealed', value: string) {
     setShown(PAGE)
     setParams((p) => {
       if (value) p.set(key, value)
@@ -59,13 +61,18 @@ export function LawsPage() {
       return (
         words.every((w) => searched.includes(w)) &&
         (!topic || law.tags.some((t) => t.axis === topic)) &&
-        (!outcome || verdict.kind === outcome) &&
+        // Repealed laws are counted apart, so an outcome never includes them.
+        (!outcome || (verdict.kind === outcome && !law.repeal)) &&
+        (!knesset || String(law.term) === knesset) &&
+        (!repealed || law.repeal) &&
         (!waiting || !summaries.data || !text)
       )
     })
-  }, [rows, summaries.data, query, topic, outcome, waiting])
+  }, [rows, summaries.data, query, topic, outcome, waiting, repealed, knesset])
 
-  const filtered = Boolean(search || topic || outcome || waiting)
+  const terms = useMemo(() => [...new Set(rows.map((r) => r.law.term))].filter((t) => t !== null).sort((a, b) => b - a), [rows])
+  const repealedCount = rows.filter((r) => r.law.repeal).length
+  const filtered = Boolean(search || topic || outcome || waiting || repealed || knesset)
   const more = () => {
     writePlace(entry, { shown: shown + PAGE })
     setShown(shown + PAGE)
@@ -74,7 +81,7 @@ export function LawsPage() {
   return (
     <div className="wrap py-10">
       <h1 className="text-title">כל החוקים</h1>
-      <p className="mt-2 text-lg">החוקים שהתקבלו בכנסת ה־25, מהמאגר הרשמי של הכנסת.</p>
+      <p className="mt-2 text-lg">החוקים שהתקבלו מאז תחילת הכנסת ה־25, מהמאגר הרשמי של הכנסת.</p>
 
       <div role="search" className="mt-6">
         <label htmlFor="search" className="font-medium">חיפוש חוק</label>
@@ -82,13 +89,24 @@ export function LawsPage() {
           value={search} onChange={(e) => filter('q', e.target.value)} />
       </div>
 
+      {terms.length > 1 && (
+        <Choices label="כנסת" value={knesset} onChange={(v) => filter('knesset', v)}
+          options={terms.map((t) => ({ value: String(t), label: `הכנסת ה־${t}`, count: rows.filter((r) => r.law.term === t).length }))} />
+      )}
+      {repealedCount > 0 && (
+        <Choices label="ביטול" value={repealed ? '1' : ''} onChange={(v) => filter('repealed', v)}
+          options={[{ value: '1', label: 'חוקים שבוטלו', count: repealedCount }]} />
+      )}
       {topics.length > 0 && (
         <Choices label="נושא" value={topic} onChange={(v) => filter('topic', v)}
           options={topics.map(({ axis, count }) => ({ value: axis.key, label: axis.name, count }))} />
       )}
       {positions && analysed > 0 ? (
-        <Choices label="מול העמדות שלי" value={outcome} onChange={(v) => filterOutcome(v as Outcome | '')}
-          options={OUTCOMES.filter((o) => counts[o] > 0).map((o) => ({ value: o, label: `${VERDICTS[o].icon} ${VERDICTS[o].label}`, count: counts[o] }))} />
+        <>
+          <Choices label="מול העמדות שלי" value={outcome} onChange={(v) => filterOutcome(v as Outcome | '')}
+            options={OUTCOMES.filter((o) => counts[o] > 0).map((o) => ({ value: o, label: `${VERDICTS[o].icon} ${VERDICTS[o].label}`, count: counts[o] }))} />
+          {analysedRepealed > 0 && <p className="mt-1.5 text-sm text-ink-soft">חוקים שבוטלו לא נספרים כאן.</p>}
+        </>
       ) : !loading && !positions && analysed > 0 && (
         <p className="mt-5"><Link to="/views" className="link font-medium">עשר שאלות קצרות</Link>, וליד כל חוק שניתחנו יופיע אם הוא מתקרב לעמדות שלך.</p>
       )}
@@ -116,7 +134,7 @@ export function LawsPage() {
             <div className="mt-8 border-t-2 border-ink py-8">
               <h2 className="text-heading">אין חוקים שמתאימים לסינון</h2>
               <p className="mt-2">
-                {search ? `לא מצאנו את „${search}” בשם החוק, בתקציר או בשם הוועדה${topic || outcome || waiting ? ', יחד עם שאר הסינון' : ''}.` : 'אין חוק שמתאים לכל הבחירות יחד.'}
+                {search ? `לא מצאנו את „${search}” בשם החוק, בתקציר או בשם הוועדה${topic || outcome || waiting || repealed || knesset ? ', יחד עם שאר הסינון' : ''}.` : 'אין חוק שמתאים לכל הבחירות יחד.'}
               </p>
               <button className="btn-primary mt-5" onClick={clearFilters}>ניקוי הסינון</button>
             </div>

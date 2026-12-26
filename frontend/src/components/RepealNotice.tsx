@@ -1,0 +1,65 @@
+import { Link } from 'react-router-dom'
+import { formatDate } from '../lib/format'
+import { splitTitle } from '../lib/title'
+import type { Repeal, RepealBasis, Repealed } from '../lib/types'
+
+const READ_BY_AI = 'הביטול זוהה בבינה מלאכותית וטרם אושר בידי אדם.'
+const Basis = ({ basis }: { basis: RepealBasis }) => (basis === 'ai' ? <p className="text-sm">{READ_BY_AI}</p> : null)
+
+/** "from 13 December", with the publication day too when the repeal applies from another day. */
+function when({ effective_on, repealing }: Repeal) {
+  const from = formatDate(effective_on)
+  const published = formatDate(repealing.published_at)
+  return published && published !== from ? `הביטול חל מ־${from} ופורסם ב־${published}` : `החל מ־${from}`
+}
+
+/** For a list row: comes before the title and any verdict. */
+export function RepealedLabel({ repeal }: { repeal: Repeal }) {
+  return (
+    <div className="mb-2 border-s-4 border-ink ps-3">
+      <p>
+        <strong>החוק בוטל</strong> · {when(repeal)} ·{' '}
+        <Link to={`/laws/${repeal.repealing.id}`} className="link">לחוק המבטל</Link>
+      </p>
+      <Basis basis={repeal.basis} />
+    </div>
+  )
+}
+
+/** The first thing on the page of a repealed law. */
+export function RepealedBanner({ repeal }: { repeal: Repeal }) {
+  return (
+    <section aria-label="החוק בוטל" className="bg-ink text-white">
+      <div className="wrap space-y-1 py-5">
+        <p className="text-heading">החוק בוטל</p>
+        <p>{when(repeal)}.</p>
+        <p>
+          החוק המבטל:{' '}
+          <Link to={`/laws/${repeal.repealing.id}`} className="inline-block py-1 font-medium underline underline-offset-4">{splitTitle(repeal.repealing.title).subject}</Link>
+          {' · '}
+          <a href={repeal.source_url} target="_blank" rel="noreferrer" className="inline-block py-1 underline underline-offset-4">הנוסח שפורסם (PDF)</a>
+        </p>
+        <Basis basis={repeal.basis} />
+      </div>
+    </section>
+  )
+}
+
+/** On the page of the law that did the repealing. */
+export function Repeals({ repeals }: { repeals: Repealed[] }) {
+  if (repeals.length === 0) return null
+  return (
+    <section>
+      <h2 className="text-heading">{repeals.length === 1 ? 'החוק שבוטל' : 'החוקים שבוטלו'}</h2>
+      <ul className="mt-3 space-y-3">
+        {repeals.map(({ decision, effective_on, basis }) => (
+          <li key={decision.id}>
+            <Link to={`/laws/${decision.id}`} className="link inline-block py-1 text-lg font-medium">{splitTitle(decision.title).subject}</Link>
+            <p>בוטל החל מ־{formatDate(effective_on)}.</p>
+            <Basis basis={basis} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}

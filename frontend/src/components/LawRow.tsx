@@ -3,6 +3,7 @@ import { formatDate } from '../lib/format'
 import { splitTitle } from '../lib/title'
 import type { Law, Summaries } from '../lib/types'
 import type { Verdict, VerdictKind } from '../lib/verdict'
+import { RepealedLabel } from './RepealNotice'
 import { VerdictBadge } from './VerdictBadge'
 
 export interface Row {
@@ -25,6 +26,7 @@ export function LawRow({ law, verdict, summaries, showOutcome = false }: Row & {
   return (
     <li className="py-6">
       <article>
+        {law.repeal && <RepealedLabel repeal={law.repeal} />}
         {(showOutcome || LABELLED.includes(verdict.kind)) && <div className="mb-2"><VerdictBadge kind={verdict.kind} /></div>}
         <h3 className="text-xl font-semibold leading-snug">
           {/* The law page links back to the list as it was. */}

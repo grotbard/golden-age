@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import { LoadError, NotReviewed } from '../components/Notes'
+import { RepealedBanner, Repeals } from '../components/RepealNotice'
 import { mainTag, TwoViews } from '../components/TwoViews'
 import { VerdictBadge } from '../components/VerdictBadge'
 import { ApiError } from '../lib/api'
@@ -43,6 +44,7 @@ export function LawPage() {
 
   return (
     <article>
+      {law.repeal && <RepealedBanner repeal={law.repeal} />}
       <header className="bg-gold">
         <div className="wrap pb-6 pt-2">
           <Link to={list} className="link inline-block min-h-11 content-center decoration-ink/60">לכל החוקים</Link>
@@ -57,6 +59,7 @@ export function LawPage() {
 
       <div className="wrap grid gap-x-14 gap-y-12 pt-12 lg:grid-cols-[minmax(0,1fr)_19rem]">
         <div className="space-y-14">
+          <Repeals repeals={law.repeals} />
           <WhatChanges law={law} notReviewed={!positions && law.tags.length > 0 /* otherwise said beside the verdict */} />
           {/* The vote result goes here, once votes are imported. */}
           {/* With no summary, the law's path is the best account of it. */}

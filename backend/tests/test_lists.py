@@ -37,7 +37,7 @@ def test_excerpt_cuts_at_a_word():
 
 async def test_lists(client, db):
     analysed, silent = law("1"), law("3", official_summary=None)
-    db.add_all([analysed, law("2"), silent, law("4", term=24)])
+    db.add_all([analysed, law("2"), silent, law("4", term=26)])
     await db.commit()
     apply_analysis(analysed, LawAnalysis(plain_summary="בקיצור", tags=[
         {"axis": "economy", "direction": 1, "explanation": "הסבר", "quote": "הסדר חדש"},
@@ -45,10 +45,10 @@ async def test_lists(client, db):
     await db.commit()
 
     laws = {x["id"]: x for x in (await client.get("/api/laws")).json()}
-    assert len(laws) == 3
+    assert {x["term"] for x in laws.values()} == {25, 26}
     assert laws[analysed.id]["tags"] == [{"axis": "economy", "direction": 1}]
     assert (await client.get("/api/laws/summaries")).json() == {
-        "1": {"plain": "בקיצור"}, "2": {"official": "החוק קובע הסדר חדש."}}
+        "1": {"plain": "בקיצור"}, "2": {"official": "החוק קובע הסדר חדש."}, "4": {"official": "החוק קובע הסדר חדש."}}
 
     detail = (await client.get(f"/api/laws/{analysed.id}")).json()
     assert detail["analysis_partial"] is True
