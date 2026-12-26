@@ -564,7 +564,8 @@ class Committee(Base):
     kind: Mapped[str] = mapped_column(String(64))
     # The committee that a subcommittee belongs to.
     parent_id: Mapped[int | None] = mapped_column(ForeignKey("committees.id"))
-    parent: Mapped[Committee | None] = relationship(remote_side=id, lazy="joined", join_depth=1)
+    # Two, since the way from a role to its committee counts as the first.
+    parent: Mapped[Committee | None] = relationship(remote_side=id, lazy="joined", join_depth=2)
 
 
 class Ministry(Base):

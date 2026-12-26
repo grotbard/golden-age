@@ -2,8 +2,14 @@ import { useDeferredValue } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { ListSkeleton, LoadError } from '../components/Notes'
 import { useCommittees, useLegislators } from '../lib/queries'
+import type { LegislatorItem } from '../lib/types'
 import { useTitle } from '../lib/useTitle'
 import { latestFaction } from '../lib/votes'
+
+const GOVERNMENT = [
+  { value: 'members', label: 'בממשלה', has: (m: LegislatorItem) => m.in_government },
+  { value: 'deputies', label: 'סגני שרים', has: (m: LegislatorItem) => m.role?.kind === 'deputy_minister' },
+]
 
 export function LegislatorsPage() {
   useTitle('חברי הכנסת')
@@ -12,7 +18,7 @@ export function LegislatorsPage() {
   const search = params.get('q') ?? ''
   const faction = params.get('faction') ?? ''
   const committee = params.get('committee') ?? ''
-  const government = params.has('government')
+  const government = params.get('government') ?? ''
   const committees = useCommittees().data ?? []
   const query = useDeferredValue(search)
 
@@ -31,7 +37,7 @@ export function LegislatorsPage() {
     words.every((w) => `${m.first_name} ${m.last_name}`.includes(w)) &&
     (!faction || m.factions.some((f) => f.name === faction)) &&
     (!committee || m.committees.includes(Number(committee))) &&
-    (!government || m.in_government))
+    (!government || GOVERNMENT.find((g) => g.value === government)?.has(m)))
 
   return (
     <div className="wrap py-10">
@@ -64,10 +70,18 @@ export function LegislatorsPage() {
         )}
       </div>
       {(government || data?.some((m) => m.in_government)) && (
-        <button type="button" className="pill mt-4" aria-pressed={government} onClick={() => filter('government', government ? '' : '1')}>
-          {government && <span aria-hidden>✓</span>}
-          בממשלה <span>{data?.filter((m) => m.in_government).length}</span>
-        </button>
+        <div role="group" aria-label="ממשלה" className="mt-4">
+          <div className="flex flex-wrap gap-2">
+            {GOVERNMENT.map(({ value, label, has }) => (
+              <button key={value} type="button" className="pill" aria-pressed={government === value}
+                onClick={() => filter('government', government === value ? '' : value)}>
+                {government === value && <span aria-hidden>✓</span>}
+                {label} <span>{data?.filter(has).length}</span>
+              </button>
+            ))}
+          </div>
+          <p className="mt-2 text-sm text-ink-soft">סגני שרים אינם חברי הממשלה.</p>
+        </div>
       )}
       {committee && <p className="mt-3"><Link to={`/committees/${committee}`} className="link inline-block py-1">לדף הוועדה, גם עם מי שהיו בה בעבר</Link></p>}
 

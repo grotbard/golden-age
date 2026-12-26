@@ -64,8 +64,10 @@ it('filters the list by the government and by a committee, and shows a deputy mi
     [['legislators'], others], [['committees'], [{ id: 7, name: 'ועדת הכספים' }]]]))
   expect(list('')).toContain('סגן שר במשרד האוצר')
   expect(list('')).toMatch(/יו(&quot;|")ר ועדה, ועדת הכספים/)
-  expect(list('?government=1')).toMatch(/תוצאה אחת.*דנה לוי/)
-  expect(list('?government=1')).not.toContain('רון')
+  expect(list('?government=members')).toMatch(/תוצאה אחת.*דנה לוי/)
+  expect(list('?government=members')).not.toContain('רון')
+  expect(list('?government=deputies')).toMatch(/תוצאה אחת.*רון לוי/)
+  expect(list('')).toContain('סגני שרים אינם חברי הממשלה.')
   expect(list('?committee=7')).toMatch(/תוצאה אחת.*גיל לוי/)
 })
 

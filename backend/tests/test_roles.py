@@ -180,3 +180,14 @@ async def test_a_committee_page(client, db):
     assert (await client.get("/api/committees/99")).status_code == 404
     member = (await client.get("/api/legislators")).json()[0]
     assert (member["role"], member["in_government"], member["committees"]) == (None, False, [1])
+
+
+async def test_a_member_of_a_subcommittee_who_is_not_on_its_parent(client, db):
+    db.add(Person(id=1, first_name="דנה", last_name="כהן", service=[ServicePeriod(start_date=date(2022, 11, 15), end_date=date.max)]))
+    await db.commit()
+    await write_roles(db, read(row(1, 66, CommitteeID=2)))
+    await db.commit()
+    db.expunge_all()  # as in a real request, where nothing was loaded before
+    answer = await client.get("/api/legislators/1")
+    assert answer.status_code == 200
+    assert answer.json()["roles"][0]["committee"] == {"id": 2, "name": "ועדת משנה", "parent": "ועדת הכספים"}
