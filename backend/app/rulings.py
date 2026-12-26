@@ -57,8 +57,10 @@ KNOWN_RULINGS = (
         2168881, "41953-07-26", date(2026, 9, 3), Effect.void,
         "הוחלט כאמור בחוות דעתו של המשנה לנשיא נעם סולברג, כי תיקון מס' 28 לחוק שירות בטחון – בּטל.",
         "https://supremedecisions.court.gov.il/Home/Download?path=NetVerdicts%2F2026%2F9%2F3%2F2026-7-41953-14-2&fileName=b8ea408bb864495596d32a1ea7b9b90f&type=4",
-        # Page 63 of a law firm's copy.
-        reports=("https://toledano.co.il",),
+        reports=(
+            # Page 63.
+            "https://www.toledano.co.il/wp-content/uploads/2026/09/ישראל-חופשית.pdf",
+        ),
     ),
 )
 
