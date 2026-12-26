@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link, useLocation, useNavigationType, useParams, useSearchParams } from 'react-router'
+import { BasicLawLabel } from '../components/BasicLawLabel'
 import { Choices } from '../components/Choices'
 import { EndDateLabel } from '../components/EndDateNotice'
 import { ListSkeleton, LoadError } from '../components/Notes'
@@ -9,6 +10,7 @@ import { ApiError } from '../lib/api'
 import { countLaws, formatDate } from '../lib/format'
 import { readPlace, writePlace } from '../lib/listState'
 import { useAxes, useLaws, useLegislator } from '../lib/queries'
+import { basicLaw } from '../lib/basicLaw'
 import { splitTitle } from '../lib/title'
 import type { LawVoteItem, Legislator, Period } from '../lib/types'
 import { historyEntry } from '../lib/useScroll'
@@ -148,6 +150,7 @@ function List({ votes }: { votes: LawVoteItem[] }) {
               <h3 className="font-semibold">
                 <Link to={`/laws/${v.law_id}`} className="inline-block py-0.5 decoration-gold decoration-[3px] underline-offset-4 hover:underline">{subject}</Link>
               </h3>
+              {basicLaw(v.title) && <p className="my-1"><BasicLawLabel title={v.title} /></p>}
               <p className="text-sm text-ink-soft">{[formatDate(v.date), details].filter(Boolean).join(' · ')}</p>
             </div>
             <p className={v.result ? 'font-semibold' : 'text-ink-soft'}>{LABEL[kind(v)]}</p>

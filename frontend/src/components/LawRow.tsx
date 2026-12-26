@@ -1,9 +1,11 @@
 import { Link, useLocation } from 'react-router'
 import { isOlder } from '../lib/covered'
 import { formatDate, shortCommittee } from '../lib/format'
+import { basicLaw } from '../lib/basicLaw'
 import { splitTitle } from '../lib/title'
 import type { Law, Summaries } from '../lib/types'
 import type { Verdict, VerdictKind } from '../lib/verdict'
+import { BasicLawLabel } from './BasicLawLabel'
 import { EndDateLabel } from './EndDateNotice'
 import { OpenQuestionsLabel } from './OpenQuestions'
 import { RepealedLabel, RepealsLine } from './RepealNotice'
@@ -55,6 +57,7 @@ export function LawRow({ law, verdict, summaries, showOutcome = false, votedOn, 
         ) : law.repeals.length > 0 ? null : (
           <p className="mt-1.5 text-ink-soft">{isOlder(law) ? 'אין לחוק הזה תקציר במאגר של הכנסת.' : 'הכנסת עוד לא פרסמה תקציר לחוק הזה.'}</p>
         )}
+        {basicLaw(law.title) && <p className="mt-2"><BasicLawLabel title={law.title} /></p>}
         <p className="mt-2 text-sm text-ink-soft">
           {[votedOn && `ההצבעה הסופית: ${formatDate(votedOn)}`, votedOn && law.published_at ? `פורסם: ${formatDate(law.published_at)}` : formatDate(law.published_at), fullCommittee ? law.committee : shortCommittee(law.committee), details].filter(Boolean).join(' · ')}
         </p>

@@ -38,7 +38,8 @@ export interface LawRef {
 }
 
 /** "ai" until a person has confirmed it. */
-export type Basis = 'ai' | 'person'
+/** 'ai_checked': AI compared it with other sources too, and no person confirmed it. */
+export type Basis = 'ai' | 'ai_checked' | 'person'
 interface RepealBase {
   /** An Israeli calendar day, YYYY-MM-DD. It can be before the repeal was published. */
   effective_on: string

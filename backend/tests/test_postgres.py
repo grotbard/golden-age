@@ -1,8 +1,9 @@
 """What SQLite can't show: requests at the same moment, and the migrations.
 
-Needs a server, and makes and removes a database of its own on it:
+Needs a server, and makes and removes a database of its own on it. Better not the one on port
+5434, which holds the real data:
 
-    GOLDEN_TEST_POSTGRES=postgresql+asyncpg://golden:golden@localhost:5434 .venv/bin/python -m pytest -q tests/test_postgres.py
+    GOLDEN_TEST_POSTGRES=postgresql+asyncpg://golden:golden@localhost:5440 .venv/bin/python -m pytest -q tests/test_postgres.py
 """
 import asyncio
 import os

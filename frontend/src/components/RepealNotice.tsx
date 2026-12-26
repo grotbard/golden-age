@@ -5,8 +5,12 @@ import { splitTitle } from '../lib/title'
 import type { Basis as Reader, LawRef, Repeal, Repealed, Summaries } from '../lib/types'
 import { HowItWorks } from './Notes'
 
-const READ_BY_AI = 'הביטול זוהה בבינה מלאכותית וטרם אושר בידי אדם.'
-const Basis = ({ basis }: { basis: Reader }) => (basis === 'ai' ? <p className="text-sm">{READ_BY_AI} <HowItWorks /></p> : null)
+const READ_BY: Record<Reader, string | null> = {
+  ai: 'הביטול זוהה בבינה מלאכותית וטרם אושר בידי אדם.',
+  ai_checked: 'בינה מלאכותית בדקה את הביטול מול הנוסח הרשמי ומול דיווחים בתקשורת.',
+  person: null,
+}
+const Basis = ({ basis }: { basis: Reader }) => (READ_BY[basis] ? <p className="text-sm">{READ_BY[basis]} <HowItWorks /></p> : null)
 
 /** "from 13 December", with the publication day too when the repeal applies from another day. */
 function when({ effective_on, repealing }: Repeal) {
@@ -52,8 +56,8 @@ const name = (law: LawRef) => splitTitle(law.title).subject.replace(/^תיקון
 const LawLink = ({ law, className = 'link' }: { law: LawRef; className?: string }) => (
   <Link to={`/laws/${law.id}`} className={className}>{name(law)}</Link>
 )
-/** Said once for the row, if any of its repeals is not confirmed. */
-const weakest = (repeals: Repealed[]) => (repeals.some((r) => r.basis === 'ai') ? 'ai' : 'person')
+/** Said once for the row: what the least checked of its repeals rests on. */
+const weakest = (repeals: Repealed[]) => (['ai', 'ai_checked'] as const).find((basis) => repeals.some((r) => r.basis === basis)) ?? 'person'
 
 /** What a repealing law does, for its list row: the title names the repealed law, so this says what it did. */
 export function RepealsLine({ repeals, summaries }: { repeals: Repealed[]; summaries: Summaries }) {
