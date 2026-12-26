@@ -20,6 +20,8 @@ services:
     env_file: ./backend/.env
     environment:
       GOLDEN_DB__URL: postgresql+asyncpg://golden:golden@db:5432/golden_age
+      # Safe here: the address above is this file's own database.
+      GOLDEN_RUN_MIGRATIONS: 'true'
     ports:
       - '8000:8000'
     depends_on:

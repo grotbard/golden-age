@@ -49,7 +49,8 @@ cd ../frontend && npm run dev                 # http://localhost:5173
 
 Commands that write ask for the database's name and stop unless it is the one in
 the settings (`GOLDEN_DB__URL`), so nothing is written to the wrong database by
-accident.
+accident. The API migrates on startup only when `GOLDEN_RUN_MIGRATIONS` is set;
+otherwise it logs the command to run.
 
 Tests: `.venv/bin/python -m pytest -q` in `backend`; `npm run typecheck && npm test` in `frontend`.
 
