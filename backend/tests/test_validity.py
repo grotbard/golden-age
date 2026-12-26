@@ -60,6 +60,7 @@ async def shown(client) -> dict[str, dict | None]:
     ("עד ה-15 בפברואר 2028", date(2028, 2, 15)),
     ("עד תום שנת 2026", date(2026, 12, 31)),
     ("עד לסוף 2026", date(2026, 12, 31)),
+    ("עד 30בינואר 2024", date(2024, 1, 30)),  # written so in one real summary
 ])
 def test_reads_every_form_of_a_date(text, expected):
     assert dates_in(text) == {expected}

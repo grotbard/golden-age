@@ -44,7 +44,7 @@ it('counts repealed laws apart from the rest', () => {
     effective_on: '2026-12-13', basis: 'ai', source_url: 'https://x', repealing: { id: 9, title: 'חוק (ביטול)', published_at: null },
   }
   const page = home(VIEWS, [law('2026-01-01'), { ...law('2026-01-01'), id: 2 }, { ...law('2026-01-01'), id: 3, repeal }])
-  expect(page).toContain('חוקים שלא מצאנו שבוטלו או שעבר התאריך שנקבע להם (2)')
+  expect(page).toContain('חוקים שלא מצאנו שבוטלו או הסתיימו (2)')
   expect(page).toContain('חוקים שבוטלו (1)')
   expect(page).toContain('זה כולל רק את 3 החוקים שניתחנו עד עכשיו. הם')
   expect(page.split('ייתכן שחלקם שונו, בוטלו או פקעו מאז.').length - 1).toBe(1)

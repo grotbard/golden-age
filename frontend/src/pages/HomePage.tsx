@@ -175,7 +175,7 @@ function Result({ rows, analysed, standing, pastDate, repealed, counts }: {
         </div>
       </div>
       <div className="wrap pt-8">
-        <h2 className="text-heading">חוקים שלא מצאנו שבוטלו או שעבר התאריך שנקבע להם ({standing.toLocaleString('he-IL')})</h2>
+        <h2 className="text-heading">חוקים שלא מצאנו שבוטלו או הסתיימו ({standing.toLocaleString('he-IL')})</h2>
         <dl className={totals ? 'mt-3 grid grid-cols-2 gap-6 sm:grid-cols-3 lg:grid-cols-6' : 'mt-3 flex flex-wrap gap-x-6 gap-y-1'}>
           {OUTCOMES.filter((o) => counts[o] > 0).map((o) => (
             <div key={o} className={`flex ${totals ? 'flex-col-reverse justify-end' : 'flex-row-reverse items-baseline gap-1.5'} ${o === 'positive' ? 'text-match' : o === 'negative' ? 'text-clash' : ''}`}>

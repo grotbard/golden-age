@@ -52,6 +52,21 @@ it('says a passed date before the verdict and the title, in lists and on the pag
   expect(full.indexOf('לפי התקציר, תוקף')).toBeLessThan(full.indexOf('<h1'))
 })
 
+it('describes a law past its date as it was passed, extended or not, and no other', () => {
+  const tagged: Partial<LawDetail> = { tags: [{ axis: 'economy', direction: 1, explanation: 'x', quote: 'x' }] as LawDetail['tags'] }
+  const THEN = ['מה החוק שינה כשהתקבל', 'החוק כפי שהתקבל, מול העמדות שלך', 'הניתוח מתאר את החוק כפי שהתקבל.']
+  for (const past of [until('2024-03-31'), until('2024-03-31', { extended_by: later, extended_until: '2025-06-30' })]) {
+    const html = page(past, tagged)
+    for (const line of THEN) expect(html).toContain(line)
+    expect(html).not.toContain('לפני שבוטל')
+  }
+  for (const other of [until('2027-01-01'), until('2024-03-31', { scope: 'part' }), until('2024-03-31', { extended_by: later, extended_until: '2026-06-30' })]) {
+    const html = page(other, tagged)
+    for (const line of THEN) expect(html).not.toContain(line)
+  }
+  expect(page(until('2024-03-31'), { ...tagged, repeal: REPEAL })).toContain('הניתוח מתאר את החוק לפני שבוטל.')
+})
+
 it('never says a law is in force or has expired', () => {
   const ahead = text(row(law(until('2027-01-01'))))
   expect(ahead).toContain(`לפי התקציר, החוק נקבע עד ${day('2027-01-01')}.`)
