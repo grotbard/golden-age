@@ -1,8 +1,9 @@
 """Import the passed laws of every Knesset from the 25th on.
 
-    python -m scripts.ingest
+    python -m scripts.ingest --db golden_age
 """
 
+import argparse
 import asyncio
 
 import httpx
@@ -10,6 +11,7 @@ import httpx
 from app.configuration import settings
 from app.db import get_db_handler
 from app.knesset import import_laws
+from scripts.target import add_target, confirm_target
 
 
 async def main() -> None:
@@ -25,4 +27,9 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    add_target(parser)
+    confirm_target(parser.parse_args().db)
     asyncio.run(main())

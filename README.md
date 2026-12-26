@@ -40,12 +40,16 @@ as `GOLDEN_<GROUP>__<FIELD>`.
 ./setup.sh          # venv, dependencies, backend/.env
 ./db.sh start       # Postgres on port 5434
 cd backend
-.venv/bin/alembic upgrade head
-.venv/bin/python -m scripts.ingest            # free, under a minute
-.venv/bin/python -m scripts.tag --limit 20    # uses your `claude auth login`, never an API key
+.venv/bin/alembic -x db=golden_age upgrade head
+.venv/bin/python -m scripts.ingest --db golden_age            # free, under a minute
+.venv/bin/python -m scripts.tag --db golden_age --limit 20    # uses your `claude auth login`, never an API key
 .venv/bin/uvicorn app.main:app --reload
 cd ../frontend && npm run dev                 # http://localhost:5173
 ```
+
+Commands that write ask for the database's name and stop unless it is the one in
+the settings (`GOLDEN_DB__URL`), so nothing is written to the wrong database by
+accident.
 
 Tests: `.venv/bin/python -m pytest -q` in `backend`; `npm run typecheck && npm test` in `frontend`.
 
