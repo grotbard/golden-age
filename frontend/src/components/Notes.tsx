@@ -22,7 +22,7 @@ export function LoadError({ text, onRetry }: { text: string; onRetry: () => Prom
 
 export function ListSkeleton() {
   return (
-    <div role="status" className="mt-8 space-y-10 border-t-2 border-line pt-6 motion-safe:animate-pulse">
+    <div role="status" data-loading className="mt-8 space-y-10 border-t-2 border-line pt-6 motion-safe:animate-pulse">
       <span className="sr-only">טוען חוקים</span>
       {[0, 1, 2].map((i) => (
         <div key={i} className="space-y-3 md:ms-44">

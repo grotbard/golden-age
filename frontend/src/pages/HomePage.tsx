@@ -109,7 +109,7 @@ function Intro() {
               <Link to={`/laws/${law.id}`} className="link decoration-ink/60">{title.subject}</Link>
               {title.details && <span className="block text-sm font-normal">{title.details}</span>}
             </p>
-            <TwoViews law={law} axis={axis} />
+            <TwoViews law={law} axis={axis}><NotReviewed /></TwoViews>
           </div>
         ) : (
           // The two halves of the logo, large: the page is whole without an example.

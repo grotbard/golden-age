@@ -1,33 +1,17 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { renderToStaticMarkup } from 'react-dom/server'
-import { StaticRouter } from 'react-router-dom/server'
-import { afterEach, expect, it, vi } from 'vitest'
-import { SessionProvider } from '../lib/session'
+import { expect, it } from 'vitest'
 import type { Law, Positions } from '../lib/types'
+import { render } from '../test/render'
 import { HomePage } from './HomePage'
-
-afterEach(() => vi.unstubAllGlobals())
 
 const law = (analyzed_at: string | null): Law => ({
   id: 1, title: 'חוק לדוגמה', committee: null, published_at: null, analyzed_at, tags: [{ axis: 'economy', direction: 1 }],
 })
 
-/** The home page as one visitor sees it. `laws` is undefined while loading. */
-function home(positions: Positions | null, laws?: Law[]) {
-  vi.stubGlobal('localStorage', { getItem: () => JSON.stringify(positions) })
-  const client = new QueryClient()
-  client.setQueryData(['axes'], [])
-  client.setQueryData(['summaries'], {})
-  client.setQueryData(['example'], null)
-  if (laws) client.setQueryData(['laws'], laws)
-  return renderToStaticMarkup(
-    <QueryClientProvider client={client}>
-      <StaticRouter location="/">
-        <SessionProvider><HomePage /></SessionProvider>
-      </StaticRouter>
-    </QueryClientProvider>,
-  )
-}
+/** `laws` is undefined while loading. */
+const home = (positions: Positions | null, laws?: Law[]) =>
+  render(<HomePage />, '/', positions, [
+    [['axes'], []], [['summaries'], {}], [['example'], null], ...(laws ? [[['laws'], laws] as [string[], Law[]]] : []),
+  ])
 const VIEWS = { economy: { position: 2, importance: 1 } }
 const INVITE = 'לשאלון: עשר שאלות'
 const NOTHING = 'עוד לא ניתחנו אף חוק'

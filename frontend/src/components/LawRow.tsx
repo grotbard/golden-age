@@ -32,7 +32,7 @@ export function LawRow({ law, verdict, summaries, showOutcome = false }: Row & {
             className="decoration-gold decoration-[3px] underline-offset-4 hover:underline">{subject}</Link>
         </h3>
         {summaries === null ? null : !summaries ? (
-          <div className="mt-3 h-4 w-4/5 rounded bg-wash" />
+          <div data-loading className="mt-3 h-4 w-4/5 rounded bg-wash" />
         ) : text?.plain ? (
           <p className="mt-1.5 line-clamp-3 sm:line-clamp-2">{text.plain}</p>
         ) : text?.official ? (

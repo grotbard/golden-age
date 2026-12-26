@@ -1,6 +1,6 @@
+import type { ReactNode } from 'react'
 import type { Axis, LawDetail, TagDetail } from '../lib/types'
 import { computeVerdict, type VerdictKind } from '../lib/verdict'
-import { NotReviewed } from './Notes'
 
 /** The tag that moves policy most; the first one when several are equal. */
 export function mainTag(tags: TagDetail[]): TagDetail | undefined {
@@ -20,7 +20,13 @@ const STYLE: Partial<Record<VerdictKind, { text: string; icon: string; className
  * official summary behind it. The two views are fixed examples: this must
  * never show, or depend on, the visitor's own.
  */
-export function TwoViews({ law, axis, evidence = true }: { law: LawDetail; axis: Axis; evidence?: boolean }) {
+export function TwoViews({ law, axis, evidence = true, children }: {
+  law: LawDetail
+  axis: Axis
+  evidence?: boolean
+  /** A note at the bottom of the card. */
+  children?: ReactNode
+}) {
   const tag = mainTag(law.tags)
   if (!tag || tag.axis !== axis.key) return null
   const sides = [
@@ -84,7 +90,7 @@ export function TwoViews({ law, axis, evidence = true }: { law: LawDetail; axis:
         <blockquote className="mt-3 border-s-4 border-gold ps-4 font-law text-lg leading-relaxed">„{tag.quote}”</blockquote>
         <p className="mt-1 ps-5 text-sm text-ink-soft">מתוך התקציר הרשמי של הכנסת</p>
       </div>}
-      <div className="border-t border-line px-5 py-3"><NotReviewed /></div>
+      {children && <div className="border-t border-line px-5 py-3">{children}</div>}
     </figure>
   )
 }

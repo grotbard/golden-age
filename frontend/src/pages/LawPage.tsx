@@ -57,7 +57,7 @@ export function LawPage() {
 
       <div className="wrap grid gap-x-14 gap-y-12 pt-12 lg:grid-cols-[minmax(0,1fr)_19rem]">
         <div className="space-y-14">
-          <WhatChanges law={law} />
+          <WhatChanges law={law} notReviewed={!positions && law.tags.length > 0 /* otherwise said beside the verdict */} />
           {/* The vote result goes here, once votes are imported. */}
           {/* With no summary, the law's path is the best account of it. */}
           {bare && <Path law={law} stages={docs.stages} wide />}
@@ -82,17 +82,18 @@ export function LawPage() {
   )
 }
 
-function WhatChanges({ law }: { law: LawDetail }) {
+function WhatChanges({ law, notReviewed }: { law: LawDetail; notReviewed: boolean }) {
   if (law.plain_summary) {
     return (
       <section>
         <h2 className="text-heading">מה משתנה</h2>
         <p className="mt-3 max-w-[42rem] text-xl leading-relaxed">{law.plain_summary}</p>
         <div className="mt-3 space-y-1">
-          <NotReviewed>
-            המקור הוא התקציר הרשמי, והמודל {law.analysis_model}. נותח ב־{formatDate(law.analyzed_at)}.{' '}
+          {notReviewed && <NotReviewed />}
+          <p className="text-sm text-ink-soft">
+            הטקסט נכתב בבינה מלאכותית ({law.analysis_model}) לפי התקציר הרשמי, ב־{formatDate(law.analyzed_at)}.{' '}
             <Link to="/method" className="link">איך זה עובד</Link>
-          </NotReviewed>
+          </p>
           {law.analysis_partial && (
             <p className="text-sm font-medium">הניתוח חלקי: חלק מהסימונים של המודל נפסלו בבדיקה האוטומטית.</p>
           )}
@@ -256,7 +257,7 @@ const DocLink = ({ url, children }: { url: string; children: ReactNode }) => (
 
 function Skeleton() {
   return (
-    <div role="status">
+    <div role="status" data-loading>
       <span className="sr-only">טוען את החוק</span>
       <div className="bg-gold"><div className="wrap space-y-4 py-9"><div className="h-10 w-2/3 rounded bg-ink/15" /><div className="h-5 w-1/3 rounded bg-ink/15" /></div></div>
       <div className="wrap space-y-4 motion-safe:animate-pulse pt-12"><div className="h-7 w-40 rounded bg-line" /><div className="h-5 max-w-2xl rounded bg-wash" /><div className="h-5 max-w-xl rounded bg-wash" /></div>

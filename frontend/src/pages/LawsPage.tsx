@@ -8,6 +8,7 @@ import { readOutcome, readPlace, writeOutcome, writePlace } from '../lib/listSta
 import { useSummaries } from '../lib/queries'
 import { useSession } from '../lib/session'
 import { useRows } from '../lib/useRows'
+import { historyEntry } from '../lib/useScroll'
 import { useTitle } from '../lib/useTitle'
 import { OUTCOMES, type Outcome } from '../lib/verdict'
 
@@ -18,7 +19,7 @@ export function LawsPage() {
   const { laws, rows, topics, analysed, counts } = useRows()
   const summaries = useSummaries()
   const { positions, loading } = useSession()
-  const entry = useLocation().key
+  const entry = historyEntry(useLocation())
   const returning = useNavigationType() === 'POP'
 
   // Search and topic say nothing about the visitor, so they can be shared in the URL.

@@ -1,12 +1,19 @@
 import { useEffect, useRef } from 'react'
-import { useLocation, useNavigationType } from 'react-router-dom'
+import { useLocation, useNavigationType, type Location } from 'react-router-dom'
 import { readPlace, writePlace } from './listState'
 
-const GIVE_UP_AFTER = 3000
+const GIVE_UP_AFTER = 10_000
+const SETTLED_AFTER = 300
+const VISITOR_ACTS = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const
 
-/** New pages open at the top; going back returns to the same place. */
+/** One entry of the browser's history. The first page of every visit has the same key. */
+export const historyEntry = ({ key, pathname }: Location) => `${key}${pathname}`
+
+/** New pages open at the top; going back or reloading returns to the same place. */
 export function useScroll() {
-  const { key, pathname } = useLocation()
+  const location = useLocation()
+  const { pathname } = location
+  const entry = historyEntry(location)
   const type = useNavigationType()
   const previous = useRef(pathname)
 
@@ -18,15 +25,24 @@ export function useScroll() {
     const samePage = previous.current === pathname
     previous.current = pathname
     let frame = 0
+    let restoring = false
     if (type === 'POP') {
-      // The page may still be loading, so wait until it is tall enough.
-      const target = readPlace(key)?.scroll ?? 0
+      // Texts that are still loading change the height, so the place is held
+      // until everything marked data-loading is in and the page has settled.
+      const target = readPlace(entry)?.scroll ?? 0
       const started = performance.now()
+      let height = 0
+      let changed = started
       const restore = () => {
-        window.scrollTo(0, target)
-        if (Math.abs(window.scrollY - target) > 2 && performance.now() - started < GIVE_UP_AFTER) {
-          frame = requestAnimationFrame(restore)
+        const now = performance.now()
+        const { scrollHeight } = document.documentElement
+        if (scrollHeight !== height || document.querySelector('[data-loading]')) {
+          height = scrollHeight
+          changed = now
         }
+        if (Math.abs(window.scrollY - target) > 1) window.scrollTo(0, target)
+        restoring = now - changed < SETTLED_AFTER && now - started < GIVE_UP_AFTER
+        if (restoring) frame = requestAnimationFrame(restore)
       }
       restore()
     } else if (!samePage) {
@@ -34,17 +50,20 @@ export function useScroll() {
       document.getElementById('main')?.focus({ preventScroll: true })
     }
 
-    const save = () => writePlace(key, { scroll: window.scrollY })
-    // The visitor scrolling by hand ends the restoring.
-    const stop = () => cancelAnimationFrame(frame)
+    const save = () => {
+      if (!restoring) writePlace(entry, { scroll: window.scrollY })
+    }
+    // The visitor moving on by hand ends the restoring.
+    const stop = () => {
+      restoring = false
+      cancelAnimationFrame(frame)
+    }
     window.addEventListener('scroll', save, { passive: true })
-    window.addEventListener('wheel', stop, { passive: true })
-    window.addEventListener('touchstart', stop, { passive: true })
+    for (const event of VISITOR_ACTS) window.addEventListener(event, stop, { passive: true })
     return () => {
       stop()
       window.removeEventListener('scroll', save)
-      window.removeEventListener('wheel', stop)
-      window.removeEventListener('touchstart', stop)
+      for (const event of VISITOR_ACTS) window.removeEventListener(event, stop)
     }
-  }, [key, pathname, type])
+  }, [entry, pathname, type])
 }

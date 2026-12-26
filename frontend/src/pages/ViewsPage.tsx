@@ -22,7 +22,7 @@ export function ViewsPage() {
   return (
     <div className="wrap max-w-3xl py-10">
       <h1 className="text-title">העמדות שלי</h1>
-      <p className="mt-2 text-lg">עד כמה כל משפט מתאים לך? אפשר לדלג. נושא שדילגת עליו לא ישפיע על התוצאות.</p>
+      <p className="mt-2 text-lg">מה דעתך על כל משפט? אפשר לדלג. נושא שדילגת עליו לא ישפיע על התוצאות.</p>
       {axes.isError ? <LoadError text="לא הצלחנו לטעון את השאלון." onRetry={() => axes.refetch()} />
         : loading || !axes.data ? <Skeleton />
         : <Questionnaire axes={axes.data} />}
@@ -143,7 +143,7 @@ function Question({ axis, view, onAnswer }: { axis: Axis; view?: Position; onAns
 
 function Skeleton() {
   return (
-    <div role="status" className="mt-8 space-y-10 motion-safe:animate-pulse">
+    <div role="status" data-loading className="mt-8 space-y-10 motion-safe:animate-pulse">
       <span className="sr-only">טוען את השאלון</span>
       {[0, 1, 2].map((i) => (
         <div key={i} className="space-y-4">
