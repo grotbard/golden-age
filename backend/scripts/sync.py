@@ -76,6 +76,14 @@ def lines(run: SyncRun) -> list[str]:
     # Reports from before roles were read don't have them.
     section("Roles that were left out. Everything else was saved", r.get("roles_left_out", []))
     section("Titles in the feed that don't fit their position", r.get("odd_titles", []))
+    if older_roles := r.get("older_roles"):
+        if "failed" in older_roles:
+            section("Roles from before the 25th Knesset FAILED. They are tried again every day", [
+                f"{older_roles['failed']} · last read {older_roles['last'] or 'never'}"])
+        else:
+            section("Roles from before the 25th Knesset were read", [
+                f"{older_roles['roles']} roles: {older_roles['new']} new, {older_roles['changed']} changed, {older_roles['gone']} gone",
+                *(f"left out: {row}" for row in older_roles["left_out"]), *older_roles["odd_titles"]])
     out += ["", "The feed has no court rulings. A law that the High Court voided is added by hand, in app/rulings.py."]
     if r["no_final_vote"]:
         out += ["", f"No final vote yet ({len(r['no_final_vote'])}): {', '.join(map(str, r['no_final_vote']))}"]
@@ -111,18 +119,18 @@ def role_lines(read: RolesRead, counts: dict[str, int]) -> list[str]:
 
 
 async def import_roles() -> int:
-    try:
-        result = await run_roles()
-    except Exception as exc:  # noqa: BLE001 - the command says what went wrong
-        print(f"FAILED, and nothing was saved. {type(exc).__name__}: {exc}")
-        return 1
-    finally:
-        await get_db_handler().dispose()
+    result = await run_roles()
+    await get_db_handler().dispose()
     if result is None:
         print("Nothing was done: another sync is running.")
         return 1
-    print("\n".join(role_lines(*result)))
-    return 0
+    for part, title in (("covered", "From the 25th Knesset on"), ("older", "Before the 25th Knesset, of our members")):
+        print(f"\n{title}")
+        if isinstance(done := result[part], Exception):
+            print(f"FAILED, and nothing of this part was saved. {type(done).__name__}: {done}")
+        else:
+            print("\n".join(role_lines(*done)))
+    return 1 if any(isinstance(done, Exception) for done in result.values()) else 0
 
 
 async def main(report_only: bool) -> int:

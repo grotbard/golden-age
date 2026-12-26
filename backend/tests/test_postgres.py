@@ -166,5 +166,6 @@ async def test_the_roles_alone_wait_for_no_one(handler):
     async with only_one(handler) as alone:
         assert alone and await only_roles() is None
     assert feed.asked == [] and await rows(handler, "SELECT count(*) FROM role_reads") == [(0,)]
-    assert (await only_roles())[1]["new"] == 1
-    assert await rows(handler, "SELECT count(*) FROM role_reads") == [(1,)]
+    done = await only_roles()
+    assert done["covered"][1]["new"] == 1 and "no members" in str(done["older"])
+    assert await rows(handler, "SELECT older, count(*) FROM role_reads GROUP BY older ORDER BY older") == [(False, 1)]

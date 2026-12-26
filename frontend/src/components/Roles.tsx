@@ -24,9 +24,9 @@ function Line({ role }: { role: Role }) {
     <li className="py-3">
       <p className={role.end ? '' : 'font-semibold'}>
         {title}
-        {committee && <>, <Link to={`/committees/${committee.id}`} className="link">{committee.name}</Link></>}
+        {committee && <>, {committee.id === null ? committee.name : <Link to={`/committees/${committee.id}`} className="link">{committee.name}</Link>}</>}
         {committee?.parent && <span className="font-normal"> (ועדת משנה של {committee.parent})</span>}
-        {ministry && <> · <Link to={`/ministries/${ministry.id}`} className="link">{ministry.name}</Link></>}
+        {ministry && <> · {ministry.id === null ? ministry.name : <Link to={`/ministries/${ministry.id}`} className="link">{ministry.name}</Link>}</>}
         {faction && `, ${faction}`}
       </p>
       <p className="text-sm text-ink-soft">{dates(role)}</p>
@@ -39,18 +39,38 @@ const Lines = ({ roles }: { roles: Role[] }) => (
 
 /** What someone did, by government and by Knesset, the latest first. The server joins and orders the roles. */
 export function RoleHistory({ member }: { member: Legislator }) {
-  const { roles, checked_on } = member
+  const { roles, checked_on, older_checked_on } = member
   if (!checked_on && roles.length === 0) {
     return <section><h2 className="text-heading">תפקידים</h2><p className="mt-3 text-lg">התפקידים עוד לא נטענו.</p></section>
   }
+  const [now, before] = [roles.filter((r) => !r.older), roles.filter((r) => r.older)]
+  return (
+    <section>
+      <h2 className="text-heading">תפקידים</h2>
+      {now.length === 0 && <p className="mt-3 text-lg">לא רשומים במאגר תפקידים נוספים על החברות בכנסת{before.length > 0 && ` מאז תחילת הכנסת ה־${FIRST_COVERED_TERM}`}.</p>}
+      <Groups roles={now} />
+      <RolesSource checkedOn={checked_on} />
+      {before.length > 0 && (
+        <details className="mt-6 border-y border-line py-3">
+          <summary className="min-h-11 cursor-pointer content-center text-lg font-semibold">תפקידים לפני הכנסת ה־{FIRST_COVERED_TERM} ({before.length})</summary>
+          <Groups roles={before} />
+          <p className="mt-4 text-sm text-ink-soft">
+            לפי המאגר הפתוח של הכנסת.{older_checked_on && ` נבדק ב־${formatDate(older_checked_on)}.`}
+          </p>
+        </details>
+      )}
+    </section>
+  )
+}
+
+/** By government and by Knesset, the latest first. */
+function Groups({ roles }: { roles: Role[] }) {
   const title = (r: Role) => (r.government !== null ? `הממשלה ה־${r.government}` : `הכנסת ה־${r.term}`)
   const latest = (rows: Role[]) => rows.reduce((day, r) => (r.start > day ? r.start : day), '')
   const groups = [...new Set(roles.map(title))].map((name) => ({ name, rows: roles.filter((r) => title(r) === name) }))
     .sort((a, b) => latest(b.rows).localeCompare(latest(a.rows)))
   return (
-    <section>
-      <h2 className="text-heading">תפקידים</h2>
-      {roles.length === 0 && <p className="mt-3 text-lg">לא רשומים במאגר תפקידים נוספים על החברות בכנסת.</p>}
+    <>
       {groups.map(({ name, rows }) => {
         // Being on a committee is the most common role and says the least, so it is folded.
         const [plain, others] = [rows.filter(isMembership), rows.filter((r) => !isMembership(r))]
@@ -68,8 +88,7 @@ export function RoleHistory({ member }: { member: Legislator }) {
         )
       })}
       {roles.some((r) => r.committee) && <p className="mt-4 text-sm text-ink-soft">{NOT_ACTIVITY}</p>}
-      <RolesSource checkedOn={checked_on} />
-    </section>
+    </>
   )
 }
 const isMembership = (r: Role) => r.committee !== null && r.kind !== 'committee_chair'

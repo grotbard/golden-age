@@ -211,6 +211,11 @@ export interface Named {
   id: number
   name: string
 }
+/** null: it has no page, since we know only our members' part in it. */
+interface MaybePage {
+  id: number | null
+  name: string
+}
 interface RolePeriod extends Period {
   /** The role may have started before `start`, which is only the first day we have. */
   maybe_earlier: boolean
@@ -225,9 +230,11 @@ export interface Role extends RolePeriod {
   /** null outside the government. */
   government: number | null
   /** `parent` is the committee that a subcommittee belongs to. */
-  committee: (Named & { parent: string | null }) | null
-  ministry: Named | null
+  committee: (MaybePage & { parent: string | null }) | null
+  ministry: MaybePage | null
   faction: string | null
+  /** Ended before the Knessets we cover. */
+  older: boolean
 }
 export interface Holder extends RolePeriod {
   person_id: number
@@ -241,10 +248,12 @@ export interface Holder extends RolePeriod {
 export interface Ministry extends Named {
   /** The ministry that has its field today, for one without a minister. */
   field_moved_to: Named | null
+  /** Over a week in which nobody was its minister, by the feed. */
+  gaps: { start: string; end: string }[]
   holders: Holder[]
   checked_on: string | null
 }
-export interface Committee extends Omit<Ministry, 'field_moved_to'> {
+export interface Committee extends Omit<Ministry, 'field_moved_to' | 'gaps'> {
   term: number
   parent: Named | null
   subcommittees: Named[]
@@ -281,6 +290,8 @@ export interface Legislator extends LegislatorItem {
   roles: Role[]
   /** null until the roles were read. */
   checked_on: string | null
+  /** The same for the older ones, which are read less often. */
+  older_checked_on: string | null
   totals: VoteTotals
   /** Every final vote recorded by name while they served, newest first. */
   votes: LawVoteItem[]

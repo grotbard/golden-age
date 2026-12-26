@@ -8,14 +8,14 @@ import { LegislatorPage } from './LegislatorPage'
 import { LegislatorsPage } from './LegislatorsPage'
 
 const role = (title: string, more: Partial<Role> = {}): Role => ({
-  kind: 'minister', title, acting: false, term: 25, government: 37, committee: null, ministry: null, faction: null, start: '2023-01-01', end: null, maybe_earlier: false, ...more,
+  kind: 'minister', title, acting: false, term: 25, government: 37, committee: null, ministry: null, faction: null, older: false, start: '2023-01-01', end: null, maybe_earlier: false, ...more,
 })
 const on = (name: string, more: Partial<Role> = {}) =>
   role('חברת ועדה', { kind: 'committee_member', government: null, committee: { id: 3, name, parent: null }, ...more })
 const MEMBER: Legislator = {
   id: 1, first_name: 'דנה', last_name: 'לוי', factions: [{ id: 5, term: 25, name: 'סיעה א', start: '2022-11-15', end: null }],
   service: [{ start: '2022-11-15', end: null }], totals: { for: 0, against: 0, abstained: 0, present: 0, recorded: 0 }, votes: [], replaced: [],
-  roles: [], checked_on: '2026-12-26', role: null, in_government: false, government_titles: [], committees: [],
+  roles: [], checked_on: '2026-12-26', older_checked_on: null, role: null, in_government: false, government_titles: [], committees: [],
 }
 const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
 const page = (more: Partial<Legislator>, positions: { economy: { position: number; importance: number } } | null = null) =>
@@ -77,7 +77,7 @@ const holder = (name: string, more: Partial<Holder> = {}): Holder => ({
   person_id: 1, name, is_member: true, kind: 'minister', title: 'שר האוצר', acting: false, government: 38, start: '2026-12-10', end: null, maybe_earlier: false, ...more,
 })
 it('links a holder only to a page that exists', () => {
-  const data: Ministry = { id: 4, field_moved_to: null, name: 'משרד האוצר', checked_on: null, holders: [
+  const data: Ministry = { id: 4, field_moved_to: null, gaps: [], name: 'משרד האוצר', checked_on: null, holders: [
     holder('דנה לוי'), holder('תמר בר', { person_id: 2, is_member: false, end: '2026-12-20' })] }
   const html = render(<Routes><Route path="/ministries/:id" element={<MinistryPage />} /></Routes>, '/ministries/4', null, [[['ministry', '4'], data]])
   expect(html).toContain('href="/legislators/1"')
@@ -120,7 +120,7 @@ it('does not give the first day we have as the start of a role that may be older
   const says = 'מתחילת הכנסת ה־25 או לפני כן, עד 29 בדצמ׳ 2022'
   const profile = text(page({ service: [], roles: [role('ראש הממשלה', early)] }))
   const ministry = text(render(<Routes><Route path="/ministries/:id" element={<MinistryPage />} /></Routes>, '/ministries/4', null, [
-    [['ministry', '4'], { id: 4, field_moved_to: null, name: 'משרד', checked_on: null, holders: [holder('דנה לוי', early)] }]]))
+    [['ministry', '4'], { id: 4, field_moved_to: null, gaps: [], name: 'משרד', checked_on: null, holders: [holder('דנה לוי', early)] }]]))
   for (const html of [profile, ministry]) {
     expect(html).toContain(says)
     expect(html).not.toContain('15 בנוב׳ 2022 עד')
@@ -143,7 +143,7 @@ it('never gives the first day of the 25th Knesset as the start of service', () =
 it('says when a ministry has no minister, and where its field went', () => {
   const show = (holders: Holder[], moved: Ministry['field_moved_to'] = null) =>
     render(<Routes><Route path="/ministries/:id" element={<MinistryPage />} /></Routes>, '/ministries/4', null, [
-      [['ministry', '4'], { id: 4, name: 'משרד העבודה', field_moved_to: moved, checked_on: null, holders }]])
+      [['ministry', '4'], { id: 4, name: 'משרד העבודה', field_moved_to: moved, gaps: [], checked_on: null, holders }]])
   const none = 'לא רשום כעת שר במשרד הזה. ייתכן שהמשרד נסגר, או שתחומיו עברו למשרד אחר.'
   const past = holder('דנה לוי', { end: '2026-12-10' })
   expect(show([past])).toContain(none)
@@ -157,4 +157,41 @@ it('explains the arrangements committee', () => {
     [['committee', '3'], { id: 3, name, term: 26, parent: null, subcommittees: [], holders: [], checked_on: null }]])
   expect(show('הוועדה המסדרת')).toContain('סמכויות ועדת הכנסת היו בידיה רק עד שוועדת הכנסת נבחרה.')
   expect(show('ועדת הכספים')).not.toContain('סמכויות')
+})
+
+it('closes the roles from before the 25th Knesset, and links only to pages that exist', () => {
+  const before = { older: true, end: '2015-01-01', start: '2013-03-18' }
+  const roles = [
+    role('שר החוץ', { government: 36, start: '2022-07-01', end: '2022-12-29', ministry: { id: 4, name: 'משרד החוץ' } }),
+    role('שרת התחבורה', { ...before, government: 33, ministry: { id: null, name: 'משרד התחבורה' } }),
+    role('שרת החינוך', { ...before, government: 33, ministry: { id: 9, name: 'משרד החינוך' } }),
+    on('ועדת הכספים', { ...before, term: 19, committee: { id: null, name: 'ועדת המים', parent: 'ועדת הכלכלה' } }),
+  ]
+  const html = page({ roles, older_checked_on: '2026-12-20' })
+  const at = html.indexOf('תפקידים לפני הכנסת ה־25 (3)')
+  expect(at).toBeGreaterThan(html.indexOf('1 ביולי 2022'))
+  for (const name of ['משרד התחבורה', 'ועדת המים', 'הכנסת ה־19', 'הממשלה ה־33']) expect(html.indexOf(name)).toBeGreaterThan(at)
+  expect(html).toContain('href="/ministries/9"')
+  expect(html).not.toMatch(/(committees|ministries)\/null/)
+  expect(text(html)).toContain('נבדק ב־20 בדצמ׳ 2026.')
+  expect(text(page({ roles: roles.slice(1) }))).toContain('נוספים על החברות בכנסת מאז תחילת הכנסת ה־25')
+  expect(page({ roles: roles.slice(0, 1) })).not.toContain('לפני הכנסת ה־25 (')
+})
+
+it('shows all the service once the earlier Knessets were read, and says since when votes count', () => {
+  const service = [{ start: '2009-02-24', end: null }]
+  const read = text(page({ first_name: 'יריב', last_name: 'לוין', service, older_checked_on: '2026-12-26',
+    votes: [{ law_id: 7, title: 'חוק', date: '2024-03-13', result: null }] }))
+  expect(read).toContain('כהונה בכנסת מ־24 בפבר׳ 2009')
+  expect(read).not.toContain('עוד לא מוצגת כאן')
+  expect(read).toContain('שנערכו בזמן הכהונה, מאז הכנסת ה־25.')
+  expect(read).toContain('נספרות רק הצבעות בקריאה שלישית מהכנסת ה־25 ואילך')
+  // Someone who really began that day.
+  expect(text(page({ service: [{ start: '2022-11-15', end: null }], older_checked_on: '2026-12-26' }))).toContain('כהונה בכנסת מ־15 בנוב׳ 2022')
+})
+
+it('names the gaps between ministers', () => {
+  const data: Ministry = { id: 4, name: 'משרד הפנים', field_moved_to: null, checked_on: null, holders: [holder('דנה לוי')], gaps: [{ start: '2025-12-24', end: '2026-11-11' }] }
+  const html = render(<Routes><Route path="/ministries/:id" element={<MinistryPage />} /></Routes>, '/ministries/4', null, [[['ministry', '4'], data]])
+  expect(text(html)).toContain('בין 24 בדצמ׳ 2025 ל־11 בנוב׳ 2026 לא רשום במאגר שר במשרד.')
 })

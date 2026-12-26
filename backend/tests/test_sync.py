@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import httpx
 import pytest
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 
 from app import knesset, open_questions, repeals, rulings, sync, validity, votes
 from app.configuration import settings
@@ -32,6 +32,7 @@ class Feed:
         # {list: the error status it answers with}
         self.down: dict[str, int] = {}
         self.asked: list[str] = []
+        self.older_roles: list[dict] = []
         self.roles = [self.role(10, 57, DutyDesc="שרת האוצר", GovMinistryID=5, GovMinistryName="משרד האוצר", GovernmentNum=37)]
 
     @staticmethod
@@ -67,7 +68,7 @@ class Feed:
                              {"Id": 54, "Description": "חבר/ת סיעה"}],
             "KNS_PersonToPosition": [
                 period | {"Id": 1, "PositionID": 43}, period | {"Id": 2, "PositionID": 54},
-                *([] if "PositionID" in filter_ else self.roles)],
+                *([] if "PositionID" in filter_ else self.roles)] if "KnessetNum lt 25" not in filter_ else self.older_roles,
             "KNS_Committee": [{"Id": 1, "Name": "ועדת הכספים", "KnessetNum": 25, "CommitteeTypeDesc": "ועדה ראשית", "ParentCommitteeID": None}],
             "KNS_PlenumVote": list(self.votes.values()),
             "KNS_PlenumVoteResult": [
@@ -521,6 +522,10 @@ async def test_the_other_results_are_not_asked_for_once_one_failed(feed, monkeyp
     assert 0 < len(stopped) <= votes.PARALLEL_REQUESTS
 
 
+async def role_reads(db) -> int:
+    return await db.scalar(select(func.count()).select_from(RoleRead).where(RoleRead.older.is_(False)))
+
+
 async def test_roles_are_a_step_of_their_own(feed, db, client):
     assert (await client.get("/api/legislators/1")).json()["roles"][0]["title"] == "שרת האוצר"
     first = (await client.get("/api/legislators/1")).json()["checked_on"]
@@ -528,7 +533,7 @@ async def test_roles_are_a_step_of_their_own(feed, db, client):
     feed.down = {"KNS_Committee": 500}
     run = await feed.sync()
     assert list(run.failed) == ["roles"] and run.laws_checked_at
-    assert await count(db, RoleRead) == 1
+    assert await role_reads(db) == 1
     page = (await client.get("/api/legislators/1")).json()
     assert [r["title"] for r in page["roles"]] == ["שרת האוצר"] and page["checked_on"] == first
 
@@ -574,12 +579,15 @@ async def test_the_roles_alone_are_not_a_daily_check(feed, db, client, monkeypat
                   feed.role(12, 50, DutyDesc="סדן ראש הממשלה", GovMinistryID=6, GovMinistryName="משרד ראש הממשלה", GovernmentNum=37)]
     feed.bills[500] = feed.bill(500, "חדש")
     feed.asked.clear()
-    read, counts = await only_roles()
+    result = await only_roles()
+    read, counts = result["covered"]
+    assert result["older"][1]["roles"] == 0
     assert counts == {"roles": 2, "new": 1, "changed": 1, "gone": 0}
     text = "\n".join(role_lines(read, counts))
     assert "2 roles: 1 new, 1 changed, 0 gone." in text and "position 999" in text and "סדן ראש הממשלה" in text
     assert {asked.split()[0] for asked in feed.asked} == {"KNS_Position", "KNS_Committee", "KNS_PersonToPosition"}
-    assert await count(db, RoleRead) == 2
+    assert older_reads(feed) == 1, "whatever the week says"
+    assert await role_reads(db) == 2
     assert await everything_else(db) == before and await next_run_at(db) == due
     assert (await client.get("/api/checked")).json() == checked
 
@@ -590,8 +598,9 @@ async def test_the_roles_alone_are_not_a_daily_check(feed, db, client, monkeypat
         pass
     monkeypatch.setattr("app.db.DatabaseHandler.dispose", stay_open)
     assert await import_roles() == 1
-    assert "FAILED, and nothing was saved" in capsys.readouterr().out
-    assert await count(db, RoleRead) == 2 and await count(db, Role) == 2
+    said = capsys.readouterr().out
+    assert said.count("FAILED, and nothing of this part was saved") == 2
+    assert await role_reads(db) == 2 and await count(db, Role) == 2
 
 
 async def test_the_roles_alone_on_a_site_that_was_never_checked(feed, db, client):
@@ -609,3 +618,75 @@ async def test_the_command_says_when_a_sync_is_running(monkeypatch, capsys):
         return None
     monkeypatch.setattr("scripts.sync.run_roles", busy)
     assert await import_roles() == 1 and "another sync is running" in capsys.readouterr().out
+
+
+def older_reads(feed) -> int:
+    return sum("KNS_PersonToPosition" in asked and "KnessetNum lt 25" in asked for asked in feed.asked)
+
+
+async def test_older_roles_are_read_once_a_week_and_never_fail_the_run(feed, db, client):
+    assert await db.scalar(select(func.count()).select_from(RoleRead).where(RoleRead.older)) == 1  # by the first run
+    run = await feed.sync()
+    assert older_reads(feed) == 0 and run.report["older_roles"] == {}
+
+    feed.older_roles = [feed.role(70, 57, DutyDesc="שרת החינוך", KnessetNum=20, GovMinistryID=3, GovMinistryName="משרד החינוך", GovernmentNum=34,
+                                  StartDate="2015-05-14T00:00:00+03:00", FinishDate="2016-01-01T00:00:00+02:00")]
+    old = datetime.now(UTC) - timedelta(days=8)
+    await db.execute(update(RoleRead).where(RoleRead.older).values(read_at=old))
+    await db.commit()
+    real = feed.rows
+
+    def broken(name, filter_):
+        if name == "KNS_PersonToPosition" and "KnessetNum lt 25" in filter_:
+            raise httpx.ConnectError("down")
+        return real(name, filter_)
+    feed.rows = broken
+    run = await feed.sync()
+    assert run.outcome is SyncOutcome.success and "failed" in run.report["older_roles"]
+    assert "FAILED. They are tried again every day" in "\n".join(lines(run))
+    assert (await client.get("/api/legislators/1")).json()["older_checked_on"] == votes.israeli_day(old).isoformat()
+
+    feed.rows = real
+    run = await feed.sync()  # not a week later, since the last one failed
+    assert older_reads(feed) == 1 and run.report["older_roles"]["new"] == 1
+    assert "1 roles: 1 new, 0 changed, 0 gone" in "\n".join(lines(run))
+    page = (await client.get("/api/legislators/1")).json()
+    assert {r["title"]: r["older"] for r in page["roles"]} == {"שרת האוצר": False, "שרת החינוך": True}
+
+    # Neither the daily step nor the command touches them.
+    feed.older_roles = []
+    assert not (await feed.sync()).failed
+    assert (await client.get("/api/legislators/1")).json()["roles"] == page["roles"]
+
+
+async def test_one_part_of_the_roles_can_fail_alone(feed, db, client):
+    def only_roles():
+        return run_roles(httpx.AsyncClient(transport=httpx.MockTransport(feed.answer)))
+    feed.older_roles = [feed.role(70, 43, KnessetNum=24, StartDate="2021-04-06T00:00:00+03:00", FinishDate="2022-11-15T00:00:00+02:00"),
+                        feed.role(71, 45, KnessetNum=24, DutyDesc="ראש הממשלה", GovMinistryID=6, GovMinistryName="משרד ראש הממשלה", GovernmentNum=36,
+                                  StartDate="2022-07-01T00:00:00+03:00", FinishDate="2022-11-15T00:00:00+02:00")]
+    real = feed.rows
+
+    def without_present_roles(name, filter_):
+        if name == "KNS_PersonToPosition" and "KnessetNum lt 25" not in filter_:
+            raise httpx.ConnectError("down")
+        return real(name, filter_)
+    feed.rows = without_present_roles
+    result = await only_roles()
+    assert isinstance(result["covered"], Exception) and result["older"][1]["new"] == 1
+    page = (await client.get("/api/legislators/1")).json()
+    assert page["service"] == [{"start": "2021-04-06", "end": None}]
+
+    # A daily run writes the votes and the periods of service anew, and leaves the earlier service.
+    feed.rows = real
+    vote = f"/api/laws/{(await law(db, 7)).id}/vote"
+    before = (await client.get(vote)).json()["vote"]
+    assert not (await feed.sync()).failed
+    after = (await client.get("/api/legislators/1")).json()
+    assert after["service"] == page["service"] and (after["votes"], after["totals"]) == (page["votes"], page["totals"])
+    assert (await client.get(vote)).json()["vote"] == before
+
+
+async def test_earlier_roles_need_members(client):
+    result = await run_roles(httpx.AsyncClient(transport=httpx.MockTransport(Feed().answer)))
+    assert result["covered"][1]["new"] == 1 and "no members are stored yet" in str(result["older"])

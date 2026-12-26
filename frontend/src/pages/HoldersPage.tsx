@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router'
 import { ListSkeleton, LoadError } from '../components/Notes'
 import { Holders, MAY_LEAVE, NOT_ACTIVITY, RolesSource } from '../components/Roles'
 import { ApiError } from '../lib/api'
+import { formatDate } from '../lib/format'
 import { useCommittee, useMinistry } from '../lib/queries'
 import type { Committee, Ministry } from '../lib/types'
 import { useTitle } from '../lib/useTitle'
@@ -75,6 +76,11 @@ function Page<T extends Committee | Ministry>({ query: { data, error, refetch },
       <div className="wrap pb-4">
         {data.holders.length === 0 && <p className="mt-8 text-lg">לא רשומים במאגר בעלי תפקידים.</p>}
         <Holders holders={data.holders} />
+        {'gaps' in data && data.gaps.length > 0 && (
+          <ul className="mt-6">
+            {data.gaps.map((g) => <li key={g.start}>בין {formatDate(g.start)} ל־{formatDate(g.end)} לא רשום במאגר שר במשרד.</li>)}
+          </ul>
+        )}
         <p className="mt-6 text-sm text-ink-soft">{note}</p>
         <RolesSource checkedOn={data.checked_on} />
       </div>
