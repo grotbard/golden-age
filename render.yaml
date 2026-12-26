@@ -1,0 +1,38 @@
+# One web service serves the API and the SPA, so the session cookie is same-origin.
+databases:
+  - name: golden-age-db
+    databaseName: golden_age
+    user: golden
+    plan: free
+    postgresMajorVersion: "16"
+    region: frankfurt   # must match the web service
+
+services:
+  - type: web
+    name: golden-age
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    region: frankfurt
+    healthCheckPath: /api/health
+    envVars:
+      - key: GOLDEN_APP_ENV
+        value: production
+      - key: GOLDEN_RUN_MIGRATIONS   # the free plan has no preDeployCommand
+        value: "true"
+      - key: GOLDEN_DB__URL
+        fromDatabase:
+          name: golden-age-db
+          property: connectionString
+      - key: GOLDEN_SECURITY__SECRET_KEY
+        generateValue: true
+      - key: GOLDEN_SECURITY__COOKIE_SECURE
+        value: "true"
+      - key: GOLDEN_PUBLIC_API_URL   # https://<service>.onrender.com
+        sync: false
+      - key: GOLDEN_FRONTEND_URL     # same host
+        sync: false
+      - key: GOLDEN_GOOGLE__CLIENT_ID
+        sync: false
+      - key: GOLDEN_GOOGLE__CLIENT_SECRET
+        sync: false

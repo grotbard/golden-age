@@ -1,0 +1,102 @@
+from __future__ import annotations
+
+import enum
+from datetime import datetime
+
+from sqlalchemy import (
+    BigInteger, CheckConstraint, DateTime, Enum, ForeignKey, Integer, SmallInteger,
+    String, Text, UniqueConstraint, func,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+from sqlalchemy.types import JSON
+
+# BigInteger autoincrements on Postgres but not on SQLite, which tests use.
+BigIntPK = BigInteger().with_variant(Integer, "sqlite")
+Json = JSON().with_variant(JSONB(), "postgresql")
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class DecisionSource(str, enum.Enum):
+    knesset_law = "knesset_law"
+    government_decision = "government_decision"  # planned; no importer yet
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(BigIntPK, primary_key=True)
+    email: Mapped[str] = mapped_column(String(320), unique=True)
+    google_sub: Mapped[str] = mapped_column(String(255), unique=True)
+    full_name: Mapped[str] = mapped_column(String(255), default="")
+    picture_url: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PoliticalProfile(Base):
+    """Stored only after explicit consent; the user can delete it at any time."""
+
+    __tablename__ = "political_profiles"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    # {axis: {"position": -2..2, "importance": 0..2}}
+    positions: Mapped[dict] = mapped_column(Json)
+    # Where the positions came from; later: other opt-in sources.
+    origin: Mapped[str] = mapped_column(String(32), default="questionnaire")
+    consented_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class Decision(Base):
+    """A law or government decision, whatever body issued it."""
+
+    __tablename__ = "decisions"
+    __table_args__ = (UniqueConstraint("source", "external_id"),)
+
+    id: Mapped[int] = mapped_column(BigIntPK, primary_key=True)
+    source: Mapped[DecisionSource] = mapped_column(Enum(DecisionSource, native_enum=False, length=32))
+    external_id: Mapped[str] = mapped_column(String(64))
+    title: Mapped[str] = mapped_column(Text)
+    official_summary: Mapped[str | None] = mapped_column(Text)
+    initiative: Mapped[str | None] = mapped_column(String(64))
+    committee: Mapped[str | None] = mapped_column(String(255))
+    term: Mapped[int | None] = mapped_column(Integer, index=True)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    source_url: Mapped[str] = mapped_column(Text)
+    documents: Mapped[list] = mapped_column(Json, default=list)
+
+    # Filled by scripts/tag.py; null means "not analysed yet".
+    plain_summary: Mapped[str | None] = mapped_column(Text)
+    analyzed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    analysis_model: Mapped[str | None] = mapped_column(String(64))
+    analysis_version: Mapped[int | None] = mapped_column(SmallInteger)
+
+    tags: Mapped[list[DecisionTag]] = relationship(
+        back_populates="decision", cascade="all, delete-orphan", lazy="selectin"
+    )
+
+
+class DecisionTag(Base):
+    """How far a decision moves policy along one axis, with its evidence."""
+
+    __tablename__ = "decision_tags"
+    __table_args__ = (
+        UniqueConstraint("decision_id", "axis"),
+        CheckConstraint("direction BETWEEN -2 AND 2 AND direction <> 0", name="direction_range"),
+    )
+
+    id: Mapped[int] = mapped_column(BigIntPK, primary_key=True)
+    decision_id: Mapped[int] = mapped_column(ForeignKey("decisions.id", ondelete="CASCADE"))
+    axis: Mapped[str] = mapped_column(String(32))
+    direction: Mapped[int] = mapped_column(SmallInteger)
+    explanation: Mapped[str] = mapped_column(Text)
+    quote: Mapped[str] = mapped_column(Text)
+
+    decision: Mapped[Decision] = relationship(back_populates="tags")

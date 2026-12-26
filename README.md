@@ -1,1 +1,50 @@
-# golden-age
+# golden-age · תור הזהב
+
+Makes Israeli legislation accessible: every law passed by the Knesset, what it
+changes in plain Hebrew, and whether it moves toward or away from **your** views.
+
+## How a verdict is made
+
+1. `scripts/ingest.py` imports passed laws from the Knesset's open OData feed.
+2. `scripts/tag.py` asks Claude, once per law, which policy axes the law moves
+   and in which direction. Every tag must quote the official summary; tags whose
+   quote is not found there are dropped.
+3. The user answers ten statements (`backend/app/axes.py`).
+4. An open formula (`frontend/src/lib/verdict.ts`) compares the two in the browser.
+
+Views are never sent to an AI provider. Without an account they stay in the
+browser; signed-in users can choose to save them, and can delete them any time.
+Google sign-in provides identity only: Google does not share political views.
+
+## Stack
+
+FastAPI, async SQLAlchemy, Alembic and PostgreSQL; React, TypeScript, Vite and
+Tailwind (Hebrew, RTL). Settings are typed in `backend/app/configuration/main.py`
+as `GOLDEN_<GROUP>__<FIELD>`.
+
+## Getting started
+
+```bash
+./setup.sh          # venv, dependencies, backend/.env
+./db.sh start       # Postgres on port 5434
+cd backend
+.venv/bin/alembic upgrade head
+.venv/bin/python -m scripts.ingest            # free, under a minute
+.venv/bin/python -m scripts.tag --limit 20    # paid; needs ANTHROPIC_API_KEY
+.venv/bin/uvicorn app.main:app --reload
+cd ../frontend && npm run dev                 # http://localhost:5173
+```
+
+Tests: `.venv/bin/python -m pytest -q` in `backend`; `npm run typecheck && npm test` in `frontend`.
+
+For Google sign-in, create a Web OAuth client with the redirect URI
+`http://localhost:8000/api/auth/google/callback` and fill in `GOLDEN_GOOGLE__*`.
+
+`render.yaml` deploys the app to Render; run the ingest and tag scripts against
+its database afterwards.
+
+## Not built yet
+
+- Government decisions (the data model has a source type for them; no importer).
+- Other opt-in profile sources, such as social networks.
+- Human review of the AI tags.

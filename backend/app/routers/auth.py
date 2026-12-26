@@ -1,0 +1,171 @@
+import secrets
+from urllib.parse import urlencode
+
+import httpx
+import jwt
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.responses import RedirectResponse
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..configuration import settings
+from ..db import get_db
+from ..models import User
+from ..schemas import UserOut
+from ..security import (
+    clear_session_cookie,
+    create_session_token,
+    get_current_user,
+    set_session_cookie,
+)
+
+router = APIRouter(prefix="/api/auth", tags=["auth"])
+
+GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
+GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
+GOOGLE_JWKS_URL = "https://www.googleapis.com/oauth2/v3/certs"
+
+OAUTH_STATE_COOKIE = "golden_oauth_state"
+
+
+@router.get("/config")
+async def auth_config() -> dict:
+    """Lets the frontend hide the Google button when OAuth isn't configured."""
+    return {"google_enabled": settings.google.configured}
+
+
+@router.get("/google/login")
+async def google_login() -> RedirectResponse:
+    if not settings.google.configured:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "Google OAuth is not configured on this server",
+        )
+    state = secrets.token_urlsafe(24)
+    params = {
+        "client_id": settings.google.client_id,
+        "redirect_uri": settings.google_redirect_uri,
+        "response_type": "code",
+        "scope": "openid email profile",
+        "state": state,
+        "access_type": "online",
+        "prompt": "select_account",
+    }
+    response = RedirectResponse(f"{GOOGLE_AUTH_URL}?{urlencode(params)}")
+    # CSRF guard: the state we get back must match this cookie.
+    response.set_cookie(
+        OAUTH_STATE_COOKIE,
+        state,
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite="lax",
+        max_age=600,
+        path="/",
+    )
+    return response
+
+
+async def _verify_google_id_token(id_token: str) -> dict:
+    """Validate the ID token signature and claims against Google's JWKS."""
+    async with httpx.AsyncClient(timeout=10) as client:
+        jwks = (await client.get(GOOGLE_JWKS_URL)).json()
+
+    try:
+        header = jwt.get_unverified_header(id_token)
+        key = next(k for k in jwks["keys"] if k["kid"] == header["kid"])
+        public_key = jwt.algorithms.RSAAlgorithm.from_jwk(key)
+        return jwt.decode(
+            id_token,
+            public_key,
+            algorithms=["RS256"],
+            audience=settings.google.client_id,
+            issuer=["https://accounts.google.com", "accounts.google.com"],
+        )
+    except (StopIteration, KeyError, jwt.PyJWTError) as exc:
+        raise HTTPException(
+            status.HTTP_401_UNAUTHORIZED, f"Invalid Google identity token: {exc}"
+        ) from exc
+
+
+@router.get("/google/callback")
+async def google_callback(
+    request: Request,
+    code: str | None = None,
+    state: str | None = None,
+    error: str | None = None,
+    db: AsyncSession = Depends(get_db),
+) -> RedirectResponse:
+    if error:
+        return RedirectResponse(f"{settings.frontend_url}/?login=failed")
+    if not code:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Missing authorization code")
+
+    expected_state = request.cookies.get(OAUTH_STATE_COOKIE)
+    if not expected_state or not state or not secrets.compare_digest(state, expected_state):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "OAuth state mismatch")
+
+    async with httpx.AsyncClient(timeout=10) as client:
+        token_res = await client.post(
+            GOOGLE_TOKEN_URL,
+            data={
+                "code": code,
+                "client_id": settings.google.client_id,
+                "client_secret": settings.google.client_secret.get_secret_value(),
+                "redirect_uri": settings.google_redirect_uri,
+                "grant_type": "authorization_code",
+            },
+        )
+    if token_res.status_code != 200:
+        raise HTTPException(
+            status.HTTP_401_UNAUTHORIZED, "Google token exchange failed"
+        )
+
+    id_token = token_res.json().get("id_token")
+    if not id_token:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Google response had no id_token")
+
+    claims = await _verify_google_id_token(id_token)
+    if not claims.get("email_verified", False):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Google email is not verified")
+
+    user = (
+        await db.execute(select(User).where(User.google_sub == claims["sub"]))
+    ).scalar_one_or_none()
+    if user is None:
+        user = User(google_sub=claims["sub"])
+        db.add(user)
+    user.email = claims["email"].lower()
+    user.full_name = claims.get("name", "")
+    user.picture_url = claims.get("picture")
+    await db.commit()
+
+    # Google shares identity only, never political views. The frontend loads
+    # the saved profile next and offers the questionnaire if there is none.
+    response = RedirectResponse(f"{settings.frontend_url}/?login=ok")
+    set_session_cookie(response, create_session_token(user))
+    response.delete_cookie(OAUTH_STATE_COOKIE, path="/")
+    return response
+
+
+@router.get("/me", response_model=UserOut)
+async def me(user: User = Depends(get_current_user)):
+    return user
+
+
+@router.post("/logout", status_code=204)
+async def logout() -> Response:
+    response = Response(status_code=204)
+    clear_session_cookie(response)
+    return response
+
+
+@router.delete("/me", status_code=204)
+async def delete_account(
+    user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
+) -> Response:
+    """Remove the account and, by cascade, the political profile."""
+    await db.delete(user)
+    await db.commit()
+    response = Response(status_code=204)
+    clear_session_cookie(response)
+    return response
