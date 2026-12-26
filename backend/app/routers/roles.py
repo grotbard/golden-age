@@ -34,7 +34,7 @@ async def _holders(db: AsyncSession, roles: list[Role]) -> list[Holder]:
     return [Holder(
         person_id=person.id, name=f"{person.first_name} {person.last_name}", is_member=person.id in members,
         kind=held.kind, title=held.title, acting=held.acting, government=held.government,
-        start=held.start, end=None if held.runs else held.end,
+        start=held.start, end=None if held.runs else held.end, maybe_earlier=held.maybe_earlier,
     ) for held, person in found]
 
 

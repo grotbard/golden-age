@@ -241,3 +241,51 @@ async def test_ministers_without_a_page_are_named(client, db, missing):
     await in_the_list(client, db, *rows)
     noa_out, ron_out = {"name": "נועה אור", "titles": ["שרת התרבות"]}, {"name": "רון לוי", "titles": ["שר העלייה", "השר המקשר בין הממשלה לבין הכנסת"]}
     assert (await client.get("/api/government/without-a-page")).json() == [[], [ron_out], [noa_out, ron_out]][missing]
+
+
+async def test_a_role_from_before_the_first_day_we_have(client, db):
+    db.add(Person(id=1, first_name="דנה", last_name="כהן", service=[ServicePeriod(start_date=date(2022, 11, 15), end_date=date.max)]))
+    await db.commit()
+    await write_roles(db, read(
+        minister(1, "ראש הממשלה", "2022-11-15", "2022-12-29", government=36, position=45),
+        minister(2, "שר האוצר", "2022-12-29", "2023-01-05"), minister(3, "שר האוצר", "2022-11-16", "2022-12-29", government=36),
+        # A committee of the new Knesset really starts then.
+        row(4, 42, "2022-11-15", "2022-12-29", CommitteeID=1)))
+    await db.commit()
+    roles = (await client.get("/api/legislators/1")).json()["roles"]
+    assert {(r["title"], r["start"]): r["maybe_earlier"] for r in roles} == {
+        ("ראש הממשלה", "2022-11-15"): True, ("שר האוצר", "2022-12-29"): False,
+        ("שר האוצר", "2022-11-16"): False, ("חבר ועדה", "2022-11-15"): False}
+    ministry = next(r["ministry"]["id"] for r in roles if r["ministry"])
+    holders = (await client.get(f"/api/ministries/{ministry}")).json()["holders"]
+    assert [(h["title"], h["maybe_earlier"]) for h in holders if h["maybe_earlier"]] == [("ראש הממשלה", True)]
+    assert len(holders) == 3
+
+
+async def test_a_ministry_has_the_name_of_that_government(client, db):
+    """As in 2025: three ministries that the next government calls something else."""
+    then = {"start": "2025-01-05", "end": "2025-06-30", "KNS_Person": MAN}
+    now = {"start": "2026-12-10", "government": 38, "PersonID": 2}
+    member = await in_the_list(
+        client, db,
+        minister(1, "ממלא מקום השר לביטחון לאומי", ministry=11, name="המשרד לביטחון לאומי", **then),
+        minister(2, "ממלא מקום שר הרווחה והביטחון החברתי", ministry=12, name="משרד הרווחה והביטחון החברתי", **then),
+        minister(3, "ממלא מקום שר המורשת", ministry=13, name="משרד המורשת", **then),
+        minister(4, "שרת הביטחון לאומי", start="2025-07-01", ministry=11, name="המשרד לביטחון לאומי"),
+        minister(5, "השר לביטחון פנים", ministry=21, name="המשרד לביטחון פנים", **now),
+        minister(6, "שר העבודה והרווחה", ministry=22, name="משרד העבודה והרווחה", **now),
+        minister(7, "שר המורשת", ministry=23, name="משרד המורשת, החוסן הלאומי והלכידות החברתית", **now))
+    assert member["role"]["at"] == "המשרד לביטחון לאומי"
+    acting = [r["ministry"] for r in (await client.get("/api/legislators/1")).json()["roles"] if r["acting"]]
+    assert {m["name"] for m in acting} == {"המשרד לביטחון לאומי", "משרד הרווחה והביטחון החברתי", "משרד המורשת"}
+    # Its own page has the latest name, and both governments.
+    pages = [(await client.get(f"/api/ministries/{m['id']}")).json() for m in acting]
+    assert {p["name"] for p in pages} == {"המשרד לביטחון פנים", "משרד העבודה והרווחה", "משרד המורשת, החוסן הלאומי והלכידות החברתית"}
+    assert all({h["government"] for h in p["holders"]} == {37, 38} for p in pages)
+
+
+async def test_a_ministry_that_changes_its_id_or_name_within_a_government_is_one_period(db):
+    held = await shown(
+        db, minister(1, "שר האנרגיה", "2023-01-01", "2024-01-01", ministry=11, name="משרד האנרגיה"),
+        minister(2, "שר האנרגיה", "2024-01-01", ministry=12, name="משרד האנרגיה והתשתיות"))
+    assert periods(held) == [("שר האנרגיה", "2023-01-01", None)] and held[0].ministry_name == "משרד האנרגיה והתשתיות"

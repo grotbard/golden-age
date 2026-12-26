@@ -252,7 +252,12 @@ class MainRole(BaseModel):
     at: str | None
 
 
-class RoleOut(Period):
+class RolePeriod(Period):
+    # The role may have started before `start`, which is only the first day we have.
+    maybe_earlier: bool
+
+
+class RoleOut(RolePeriod):
     kind: RoleKind
     title: str
     acting: bool
@@ -263,7 +268,7 @@ class RoleOut(Period):
     faction: str | None
 
 
-class Holder(Period):
+class Holder(RolePeriod):
     """Who held a role in a committee or a ministry."""
 
     person_id: int

@@ -89,7 +89,10 @@ reads nothing else. Until one of them ran, a profile says that the roles weren't
   isn't in the list of members and has no page.
 - The feed gives each ministry a new number in every government. `SAME_MINISTRY` in
   `app/roles.py` says which names we treat as one ministry. The list was made by hand and
-  hasn't been checked against the government's decisions yet.
+  hasn't been checked against the government's decisions yet. A profile shows the name of
+  that government, and the ministry's own page the latest one.
+- A role in the government that starts on the first day of the 25th Knesset may be older,
+  since the feed starts its rows anew with each Knesset. The site says so.
 
 ## The trends page
 

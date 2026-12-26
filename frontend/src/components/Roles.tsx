@@ -1,12 +1,13 @@
 import { Link } from 'react-router'
 import { FIRST_COVERED_TERM } from '../lib/covered'
 import { formatDate } from '../lib/format'
-import type { Holder, Legislator, Period, Role } from '../lib/types'
+import type { Holder, Legislator, Role } from '../lib/types'
 
 export const MAY_LEAVE = 'שרים וסגני שרים יכולים להפסיק את חברותם בכנסת ולהמשיך בתפקידם.'
 export const NOT_ACTIVITY = 'חברות בוועדה לא מעידה על נוכחות או פעילות בה.'
-const dates = ({ start, end }: Period) =>
-  !end ? `מ־${formatDate(start)}` : end === start ? formatDate(start) : `${formatDate(start)} עד ${formatDate(end)}`
+const dates = ({ start, end, maybe_earlier }: Role | Holder) =>
+  maybe_earlier ? `מתחילת הכנסת ה־${FIRST_COVERED_TERM} או לפני כן${end ? `, עד ${formatDate(end)}` : ''}`
+    : !end ? `מ־${formatDate(start)}` : end === start ? formatDate(start) : `${formatDate(start)} עד ${formatDate(end)}`
 
 /** Where the roles are from, and when they were last compared. */
 export function RolesSource({ checkedOn }: { checkedOn: string | null }) {

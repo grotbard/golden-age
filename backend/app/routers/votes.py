@@ -98,9 +98,9 @@ async def get_law_vote(decision_id: int, db: AsyncSession = Depends(get_db)):
 
 def _now(held: list[Held]) -> dict:
     first = main_role(held)
-    where = first and (first.committee or first.ministry)
+    where = first and (first.committee.name if first.committee else first.ministry_name)
     return {
-        "role": first and MainRole(kind=first.kind, title=first.title, at=where and where.name),
+        "role": first and MainRole(kind=first.kind, title=first.title, at=where),
         "government_titles": government_titles(held),
         "in_government": in_government(held),
         "committees": sorted({h.committee.id for h in held if h.runs and h.committee}),
@@ -112,9 +112,9 @@ def _role(held: Held, member: Person) -> RoleOut:
     return RoleOut(
         kind=held.kind, title=held.title, acting=held.acting, term=held.term, government=held.government,
         committee=at and CommitteeRef(id=at.id, name=at.name, parent=at.parent and at.parent.name),
-        ministry=held.ministry and Named(id=held.ministry.id, name=held.ministry.name),
+        ministry=held.ministry and Named(id=held.ministry.id, name=held.ministry_name),
         faction=next((f.faction_name for f in member.factions if f.faction_id == held.faction_id), None),
-        start=held.start, end=_end(held.end),
+        start=held.start, end=_end(held.end), maybe_earlier=held.maybe_earlier,
     )
 
 

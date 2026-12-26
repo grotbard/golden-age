@@ -7,6 +7,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
+from .covered import FIRST_COVERED_DAY
 from .models import Committee, Ministry, Role, RoleKind
 from .roles import HEADS, IN_COMMITTEE, MINISTERS
 
@@ -28,7 +29,9 @@ class Held:
     # Null outside the government.
     government: int | None
     committee: Committee | None
+    # Ours, across governments, and the name that the feed gives it in this one.
     ministry: Ministry | None
+    ministry_name: str | None
     faction_id: int | None
     start: date
     end: date
@@ -36,6 +39,12 @@ class Held:
     @property
     def runs(self) -> bool:
         return self.end == date.max
+
+    @property
+    def maybe_earlier(self) -> bool:
+        """Whether it may have started before the date we have. The feed starts the rows of a
+        government anew with each Knesset, and we don't have those of the Knesset before."""
+        return self.government is not None and self.start == FIRST_COVERED_DAY
 
 
 def _ministry(role: Role) -> Ministry | None:
@@ -55,7 +64,8 @@ def _joined(roles: Iterable[Held]) -> list[Held]:
     for held in sorted(roles, key=lambda h: (str(same(h)), h.start, h.end)):
         last = result[-1] if result else None
         if last and same(last) == same(held) and (last.runs or held.start <= last.end + timedelta(days=1)):
-            result[-1] = replace(last, end=max(last.end, held.end))
+            # The name of the latest row.
+            result[-1] = replace(last, end=max(last.end, held.end), ministry_name=held.ministry_name)
         else:
             result.append(held)
     return result
@@ -83,7 +93,8 @@ def order(held: Held) -> tuple:
 
 def history(roles: Iterable[Role]) -> list[Held]:
     """All roles of one person, in the order of display."""
-    held = [Held(r.kind, r.title, r.acting, r.term, r.government, r.committee, _ministry(r), r.faction_id,
+    held = [Held(r.kind, r.title, r.acting, r.term, r.government, r.committee, ministry := _ministry(r),
+                 r.feed_ministry.name if ministry else None, r.faction_id,
                  r.start_date, r.end_date) for r in roles]
     # The feed also lists a prime minister as a minister called "prime minister".
     prime = {h.title for h in held if h.kind is RoleKind.prime_minister}

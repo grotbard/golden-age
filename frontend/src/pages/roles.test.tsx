@@ -8,7 +8,7 @@ import { LegislatorPage } from './LegislatorPage'
 import { LegislatorsPage } from './LegislatorsPage'
 
 const role = (title: string, more: Partial<Role> = {}): Role => ({
-  kind: 'minister', title, acting: false, term: 25, government: 37, committee: null, ministry: null, faction: null, start: '2023-01-01', end: null, ...more,
+  kind: 'minister', title, acting: false, term: 25, government: 37, committee: null, ministry: null, faction: null, start: '2023-01-01', end: null, maybe_earlier: false, ...more,
 })
 const on = (name: string, more: Partial<Role> = {}) =>
   role('חברת ועדה', { kind: 'committee_member', government: null, committee: { id: 3, name, parent: null }, ...more })
@@ -74,7 +74,7 @@ it('filters the list by the government and by a committee, and shows a deputy mi
 })
 
 const holder = (name: string, more: Partial<Holder> = {}): Holder => ({
-  person_id: 1, name, is_member: true, kind: 'minister', title: 'שר האוצר', acting: false, government: 38, start: '2026-12-10', end: null, ...more,
+  person_id: 1, name, is_member: true, kind: 'minister', title: 'שר האוצר', acting: false, government: 38, start: '2026-12-10', end: null, maybe_earlier: false, ...more,
 })
 it('links a holder only to a page that exists', () => {
   const data: Ministry = { id: 4, name: 'משרד האוצר', checked_on: null, holders: [
@@ -113,4 +113,17 @@ it('names the ministers who have no page, only under the government', () => {
   expect(show('?government=members', [noa, ron])).toContain(`${line}נועה אור (שרת התרבות · שרת הספורט), רון לוי (שר העלייה).`)
   expect(show('?government=members', [ron])).toContain('בממשלה 1')
   for (const html of [show('?government=members', []), show('', [ron]), show('?government=deputies', [ron])]) expect(html).not.toContain('בממשלה גם')
+})
+
+it('does not give the first day we have as the start of a role that may be older', () => {
+  const early = { start: '2022-11-15', end: '2022-12-29', maybe_earlier: true }
+  const says = 'מתחילת הכנסת ה־25 או לפני כן, עד 29 בדצמ׳ 2022'
+  const profile = text(page({ service: [], roles: [role('ראש הממשלה', early)] }))
+  const ministry = text(render(<Routes><Route path="/ministries/:id" element={<MinistryPage />} /></Routes>, '/ministries/4', null, [
+    [['ministry', '4'], { id: 4, name: 'משרד', checked_on: null, holders: [holder('דנה לוי', early)] }]]))
+  for (const html of [profile, ministry]) {
+    expect(html).toContain(says)
+    expect(html).not.toContain('15 בנוב׳ 2022 עד')
+  }
+  expect(text(page({ service: [], roles: [role('שר האוצר', { start: '2022-12-29', end: '2023-01-05' })] }))).toContain('29 בדצמ׳ 2022 עד 5 בינו׳ 2023')
 })

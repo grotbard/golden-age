@@ -211,8 +211,12 @@ export interface Named {
   id: number
   name: string
 }
+interface RolePeriod extends Period {
+  /** The role may have started before `start`, which is only the first day we have. */
+  maybe_earlier: boolean
+}
 /** One role for one unbroken time, in the feed's words. */
-export interface Role extends Period {
+export interface Role extends RolePeriod {
   kind: RoleKind
   title: string
   /** Standing in for a minister. The title says so. */
@@ -225,7 +229,7 @@ export interface Role extends Period {
   ministry: Named | null
   faction: string | null
 }
-export interface Holder extends Period {
+export interface Holder extends RolePeriod {
   person_id: number
   name: string
   is_member: boolean
