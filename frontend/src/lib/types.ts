@@ -53,14 +53,16 @@ export interface Repealed extends RepealBase {
   decision: LawRef
 }
 
-/** Until when a law was set. Days are Israeli, YYYY-MM-DD, and the last one is included. */
 /** What a later law did with a temporary one, other than extend it. */
 export type Outcome = 'permanent' | 'permanent_changed' | 'permanent_identical' | 'renewed' | 'replaced'
 
+/** Until when a law was set. Days are Israeli, YYYY-MM-DD, and the last one is included. */
 export interface Validity {
   scope: 'whole' | 'part'
   /** null: no date is stated, only that it is temporary. */
   valid_until: string | null
+  /** It can end before that date. */
+  at_latest: boolean
   /** Which text says so, and where the published law is if that is the one. */
   source: 'summary' | 'title' | 'law'
   law_url: string | null
@@ -74,6 +76,9 @@ export interface Validity {
   followed_until: string | null
   /** The new arrangement can end before that date. */
   followed_at_latest: boolean
+  /** The very next law and what it did, even if it was repealed. Used to count a chain once. */
+  next_id: number | null
+  next_step: Outcome | 'extended' | null
 }
 
 export interface ValidityDetail extends Validity {

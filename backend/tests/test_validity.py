@@ -78,9 +78,10 @@ async def test_shows_every_temporary_law_and_nothing_else(client, db, laws):
     result = await apply_validity(db, [FIRST, PART, replace(UNDATED, extends=()), NOTHING])
     await db.commit()
     law = await shown(client)
-    assert law["1"] == {"scope": "whole", "valid_until": "2024-03-31", "source": "summary", "law_url": None, "basis": "ai",
+    assert law["1"] == {"scope": "whole", "valid_until": "2024-03-31", "at_latest": False, "source": "summary", "law_url": None, "basis": "ai",
                         "extended_by": None, "extended_until": None,
-                        "followed_by": None, "outcome": None, "followed_until": None, "followed_at_latest": False}
+                        "followed_by": None, "outcome": None, "followed_until": None, "followed_at_latest": False,
+                        "next_id": None, "next_step": None}
     assert law["2"]["scope"] == "part"
     assert (law["4"]["scope"], law["4"]["valid_until"]) == ("whole", None)
     assert law["3"] is law["5"] is None
@@ -117,6 +118,15 @@ async def test_an_extension_by_a_repealed_law_goes_to_review(client, db, laws):
     await db.commit()
     assert (await shown(client))["1"]["extended_by"] is None
     assert result.to_read[1] == "extended by bill 3, which was repealed"
+    # The next law is still known, so the chain can be counted as repealed.
+    ids = {i["title"][-1]: i["id"] for i in (await client.get("/api/laws")).json()}
+    first = (await shown(client))["1"]
+    assert (first["next_id"], first["next_step"]) == (ids["3"], "extended")
+
+
+async def test_a_repealed_law_in_the_middle_of_a_chain_goes_to_review(db, laws):
+    await apply_repeals(db, [KnownRepeal(1, 5, date(2026, 1, 1), "x")])
+    assert (await check_validity(db, [FIRST, EXTENDS])).to_read[1] == "repealed, yet bill 3 came after it"
 
 
 async def test_a_notice_is_confirmed_only_when_all_of_it_is(client, db, laws):
@@ -138,6 +148,7 @@ async def test_a_notice_is_confirmed_only_when_all_of_it_is(client, db, laws):
     (replace(FIRST, scope=Scope.none), "nothing ends"),
     (replace(FIRST, law_url="https://example.com/x.pdf"), "its address at the Knesset"),
     (replace(FIRST, law_url=LAW_URL, valid_until=date(2025, 1, 1)), "is not in the quote"),
+    (replace(FIRST, valid_until=None, at_latest=True), "needs a date"),
     (replace(FIRST, confirmed_by="site owner"), "both a role and a day"),
     (replace(FIRST, bill=99), "bill 99 is not stored"),
     (replace(EXTENDS, extends=(Extends("חוק אחר", 1),)), "not in the summary"),
@@ -239,15 +250,17 @@ async def test_every_law_of_a_chain_leads_to_its_last_step(client, db, laws):
 
 
 async def test_a_new_arrangement_brings_its_own_end(client, db, laws):
-    new = replace(UNDATED, extends=())
-    await apply_validity(db, [FIRST, new], [KnownOutcome(4, 1, Step.replaced, "הוארך בשנתיים", at_latest=True)])
+    new = replace(EXTENDS, extends=(), at_latest=True)
+    await apply_validity(db, [FIRST, new], [KnownOutcome(3, 1, Step.replaced, "הוארך")])
     await db.commit()
-    first = (await shown(client))["1"]
-    assert (first["outcome"], first["followed_until"], first["followed_at_latest"]) == ("replaced", None, True)
-    await apply_validity(db, [FIRST, replace(EXTENDS, extends=())], [KnownOutcome(3, 1, Step.renewed, "הוארך")])
+    law = await shown(client)
+    assert (law["1"]["outcome"], law["1"]["followed_until"], law["1"]["followed_at_latest"]) == ("replaced", "2025-12-31", True)
+    assert (law["1"]["at_latest"], law["3"]["at_latest"]) == (False, True)
+    await apply_validity(db, [FIRST, replace(UNDATED, extends=())], [KnownOutcome(4, 1, Step.renewed, "הוארך")])
     await db.commit()
     db.expire_all()
-    assert (await shown(client))["1"]["followed_until"] == "2025-12-31"
+    first = (await shown(client))["1"]
+    assert (first["outcome"], first["followed_until"], first["followed_at_latest"]) == ("renewed", None, False)
 
 
 async def test_the_last_step_can_come_from_the_published_law_of_an_unlisted_law(client, db, laws):

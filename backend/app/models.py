@@ -260,6 +260,8 @@ class Validity(Base):
     scope: Mapped[Scope] = mapped_column(Enum(Scope, native_enum=False, length=16))
     # The last day, as the text states it. Null: temporary with no stated date.
     valid_until: Mapped[date | None] = mapped_column(Date)
+    # It can end before that date.
+    at_latest: Mapped[bool] = mapped_column(default=False)
     # Null: only the title says it is temporary.
     quote: Mapped[str | None] = mapped_column(Text)
     # Where the published law is, when the quote is from it and not from the summary.

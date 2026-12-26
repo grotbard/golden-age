@@ -87,6 +87,8 @@ class ValidityOut(_Orm):
     scope: Scope
     # Null: no date is stated, only that it is temporary.
     valid_until: date | None
+    # It can end before that date.
+    at_latest: bool
     # Which text says so, and where the published law is if that is the one.
     source: Literal["summary", "title", "law"]
     law_url: str | None
@@ -99,6 +101,10 @@ class ValidityOut(_Orm):
     outcome: Step | None
     followed_until: date | None
     followed_at_latest: bool
+    # The very next law and what it did, even if it was repealed. The browser
+    # follows these to count a chain of laws once.
+    next_id: int | None
+    next_step: Step | None
 
 
 class ValidityDetail(ValidityOut):

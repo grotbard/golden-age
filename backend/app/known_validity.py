@@ -47,6 +47,8 @@ class KnownValidity:
     law_url: str | None = None
     # With `law_url`: the end that the summary states instead, in another year.
     summary_until: date | None = None
+    # It can end before `valid_until`.
+    at_latest: bool = False
     # The two readings differed, so a person checks this one first.
     disputed: bool = False
     # A role such as "site owner", never a name: this file is public.
@@ -67,8 +69,6 @@ class KnownOutcome:
     quote: str
     # Set when the quote is from the published law: where that text is.
     law_url: str | None = None
-    # The new arrangement can end before its date.
-    at_latest: bool = False
     confirmed_by: str | None = None
     confirmed_on: date | None = None
 
@@ -83,7 +83,8 @@ KNOWN_VALIDITY: tuple[KnownValidity, ...] = (
     # חוק הפצת שידורים באמצעות תחנות שידור ספרתיות (תיקון מס' 8 – הוראת שעה), התשפ"ו–2026
     KnownValidity(1045979, WHOLE, "528c8f66837e",
                   date(2029, 4, 1),
-                  "מיום 1.4.2026 עד ליום 1.4.2029 או עד המועד שבו תופסק פעילותן של תחנות השידור הספרתיות לפי חוק, לפי המוקדם מביניהם, תחול הוראת שעה"),
+                  "מיום 1.4.2026 עד ליום 1.4.2029 או עד המועד שבו תופסק פעילותן של תחנות השידור הספרתיות לפי חוק, לפי המוקדם מביניהם, תחול הוראת שעה",
+                  at_latest=True),
     # חוק שירות לאומי-אזרחי (תיקון מס' 8), התשפ"ו-2025
     KnownValidity(1046069, WHOLE, "8834f7b81679",
                   date(2026, 3, 31),
@@ -1316,6 +1317,5 @@ KNOWN_OUTCOMES: tuple[KnownOutcome, ...] = (
                  "הוראות שעה חדשות בנושא ייבוא רכב, המחליפות את הוראות השעה הקודמות"),
     # חוק הפצת שידורים באמצעות תחנות שידור ספרתיות (תיקון מס' 8 – הוראת שעה), התשפ"ו–2026
     KnownOutcome(1045979, 2227650, Step.replaced,
-                 "הוראת השעה קובעת הסדר חדש לעניין תשלום דמי ההפצה",
-                 at_latest=True),
+                 "הוראת השעה קובעת הסדר חדש לעניין תשלום דמי ההפצה"),
 )

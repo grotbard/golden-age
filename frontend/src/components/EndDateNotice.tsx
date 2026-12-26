@@ -5,6 +5,9 @@ import { isBefore, isPermanent, lastDate } from '../lib/validity'
 import { HowItWorks } from './Notes'
 
 const DATE_BY_AI = 'התאריך זוהה בבינה מלאכותית וטרם אושר בידי אדם.'
+// With a later law that made it permanent or replaced it.
+const DATE_AND_LAW_BY_AI = 'התאריך והחוק המאוחר זוהו בבינה מלאכותית וטרם אושרו בידי אדם.'
+const LIMIT_AND_LAW_BY_AI = 'ההגבלה בזמן והחוק המאוחר זוהו בבינה מלאכותית וטרם אושרו בידי אדם.'
 const LIMIT_BY_AI = 'ההגבלה בזמן זוהתה בבינה מלאכותית וטרם אושרה בידי אדם.'
 
 const According = ({ source, law_url }: Validity) =>
@@ -35,8 +38,8 @@ function Followed({ validity }: { validity: Validity }) {
 
 /** The end of a law that no later law made permanent, and who extended it. */
 function End({ validity }: { validity: Validity }) {
-  const { scope, valid_until, extended_by, extended_until, followed_by, source } = validity
-  const day = formatDate(valid_until)
+  const { scope, valid_until, at_latest, extended_by, extended_until, followed_by, source } = validity
+  const day = `${formatDate(valid_until)}${at_latest ? ' לכל המאוחר' : ''}`
   const part = `חלק מהחוק נקבע לזמן מוגבל${valid_until ? `, עד ${day}` : ''}.`
   const whole = !valid_until ? 'החוק נקבע לזמן מוגבל.' : isBefore(valid_until) ? `תוקף החוק היה עד ${day}.` : `החוק נקבע עד ${day}.`
   return (
@@ -59,9 +62,10 @@ function End({ validity }: { validity: Validity }) {
 
 /** Only what the texts say. Never that a law expired or is in force. */
 function Text({ validity, detail }: { validity: Validity; detail?: ValidityDetail }) {
-  const { scope, valid_until, extended_until, followed_until, source, basis } = validity
+  const { scope, valid_until, extended_until, followed_by, followed_until, source, basis } = validity
   const permanent = isPermanent(validity)
   const dated = !permanent && (valid_until || extended_until || followed_until)
+  const byAi = followed_by ? (dated ? DATE_AND_LAW_BY_AI : LIMIT_AND_LAW_BY_AI) : dated ? DATE_BY_AI : LIMIT_BY_AI
   return (
     <>
       <p>
@@ -72,7 +76,7 @@ function Text({ validity, detail }: { validity: Validity; detail?: ValidityDetai
         <p>בתקציר הרשמי נכתבה שנה אחרת, {detail.summary_until.slice(0, 4)}. התאריך כאן הוא מנוסח החוק.</p>
       )}
       {detail?.quote && !valid_until && <p>{source === 'law' ? 'בחוק' : 'בתקציר'} כתוב: <span className="font-law">„{detail.quote}”</span></p>}
-      {basis === 'ai' && <p className="text-sm">{dated ? DATE_BY_AI : LIMIT_BY_AI} <HowItWorks /></p>}
+      {basis === 'ai' && <p className="text-sm">{byAi} <HowItWorks /></p>}
     </>
   )
 }

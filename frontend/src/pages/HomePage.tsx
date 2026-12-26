@@ -5,13 +5,13 @@ import { MonthList } from '../components/MonthList'
 import { ListSkeleton, LoadError, NotReviewed } from '../components/Notes'
 import { mainTag, TwoViews } from '../components/TwoViews'
 import { VERDICTS } from '../components/VerdictBadge'
+import type { Counted } from '../lib/chains'
 import { countLaws, theLaws } from '../lib/format'
 import { useAxes, useExample, useSummaries } from '../lib/queries'
 import { useSession } from '../lib/session'
 import { splitTitle } from '../lib/title'
 import { clearestBothWays, hasText, useRows } from '../lib/useRows'
 import { useTitle } from '../lib/useTitle'
-import { groupOf } from '../lib/validity'
 import { OUTCOMES, type Outcome } from '../lib/verdict'
 
 const LATEST = 8
@@ -20,7 +20,7 @@ const ENOUGH_FOR_TOTALS = 100
 
 export function HomePage() {
   useTitle()
-  const { laws, rows, topics, analysed, standing, pastDate, repealed, counts } = useRows()
+  const { laws, rows, topics, analysed, standing, pastDate, repealed, continued, counts, groups, chains, lastNotAnalysed } = useRows()
   const summaries = useSummaries()
   const { positions } = useSession()
   const failed = laws.isError || summaries.isError
@@ -28,7 +28,7 @@ export function HomePage() {
   return (
     <>
       {!positions ? <Intro />
-        : analysed > 0 ? <Result rows={rows.filter((r) => groupOf(r.law) === 'standing')} {...{ analysed, standing, pastDate, repealed, counts }} />
+        : analysed > 0 ? <Result rows={rows.filter((r) => groups.get(r.law.id) === 'standing')} {...{ analysed, standing, pastDate, repealed, continued, counts, chains, lastNotAnalysed }} />
         : <Saved nothingAnalysed={laws.isSuccess} />}
 
       {topics.length > 0 && (
@@ -143,18 +143,21 @@ function Saved({ nothingAnalysed }: { nothingAnalysed: boolean }) {
 }
 
 /** Shown only on this visitor's screen; nothing here goes into a link or the page title. */
-function Result({ rows, analysed, standing, pastDate, repealed, counts }: {
-  /** Without repealed laws and laws past their date, which are only counted. */
+function Result({ rows, analysed, standing, pastDate, repealed, continued, counts, chains, lastNotAnalysed }: {
+  /** Without the laws that are counted apart. */
   rows: Row[]
   analysed: number
   standing: number
   pastDate: number
   repealed: number
+  continued: number
   counts: Record<Outcome, number>
+  chains: Counted['chains']
+  lastNotAnalysed: number
 }) {
   const summaries = useSummaries()
   const totals = analysed >= ENOUGH_FOR_TOTALS
-  const clearest = clearestBothWays(rows)
+  const clearest = clearestBothWays(rows, chains)
   const topics = (useAxes().data ?? [])
     .map((axis) => {
       const points = rows.flatMap((r) => r.verdict.contributions.filter((c) => c.tag.axis === axis.key).map((c) => c.points))
@@ -203,6 +206,19 @@ function Result({ rows, analysed, standing, pastDate, repealed, counts }: {
               ניתחנו אותם, אבל הם לא נספרים למעלה. <Link to="/laws?repealed=1" className="link">לכל החוקים שבוטלו</Link>
             </p>
           </>
+        )}
+        {continued > 0 && (
+          <>
+            <h2 className="mt-8 text-heading">חוקים שהוארכו או הוחלפו בחוק מאוחר יותר ({continued.toLocaleString('he-IL')})</h2>
+            <p className="mt-1">
+              חוק שהוארך כמה פעמים נספר פעם אחת. את אלה ניתחנו, אבל הם לא נספרים בשום סיכום אחר. <Link to="/laws?continued=1" className="link">לחוקים שלא נספרים</Link>
+            </p>
+          </>
+        )}
+        {lastNotAnalysed > 0 && (
+          <p className={continued > 0 ? 'mt-1' : 'mt-8'}>
+            {lastNotAnalysed === 1 ? 'חוק אחד שנספר הוארך או הפך לקבוע' : `${lastNotAnalysed.toLocaleString('he-IL')} חוקים שנספרו הוארכו או הפכו לקבועים`} בחוק מאוחר יותר שעוד לא ניתחנו.
+          </p>
         )}
         {clearest.length > 0 && (
           <>
