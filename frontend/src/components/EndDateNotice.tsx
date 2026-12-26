@@ -1,8 +1,10 @@
 import { Link } from 'react-router'
 import { formatDate } from '../lib/format'
+import { ENDINGS } from '../lib/labels'
 import type { Outcome, Validity, ValidityDetail } from '../lib/types'
 import { isBefore, isPermanent, lastDate } from '../lib/validity'
 import { HowItWorks } from './Notes'
+import { EndingLabel } from './Tags'
 
 const DATE_BY_AI = 'התאריך זוהה בבינה מלאכותית וטרם אושר בידי אדם.'
 // With a later law that made it permanent or replaced it.
@@ -84,16 +86,24 @@ function Text({ validity, detail }: { validity: Validity; detail?: ValidityDetai
 }
 
 /** For a list row: comes before the title and any verdict. Says nothing about a law of which only a part ends. */
-export function EndDateLabel({ validity }: { validity: Validity | null }) {
+export function EndDateLabel({ validity, past }: { validity: Validity | null; past: boolean }) {
   if (validity?.scope !== 'whole') return null
-  return <div className="mb-2 border-s-4 border-ink/40 ps-3"><Text validity={validity} /></div>
+  return (
+    <div className="mb-2 border-s-4 border-ink/40 ps-3" style={past ? { borderColor: ENDINGS.past_date.colour } : undefined}>
+      {past && <EndingLabel ending="past_date" />}
+      <Text validity={validity} />
+    </div>
+  )
 }
 
 /** On the law's own page, before everything else. */
-export function EndDateBanner({ validity }: { validity: ValidityDetail }) {
+export function EndDateBanner({ validity, past }: { validity: ValidityDetail; past: boolean }) {
   return (
     <section aria-label="תוקף החוק" className="border-b-2 border-ink bg-wash">
-      <div className="wrap space-y-1 py-4 text-lg"><Text validity={validity} detail={validity} /></div>
+      <div className="wrap space-y-1 py-4 text-lg">
+        {past && <EndingLabel ending="past_date" />}
+        <Text validity={validity} detail={validity} />
+      </div>
     </section>
   )
 }

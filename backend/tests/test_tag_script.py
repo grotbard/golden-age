@@ -139,7 +139,7 @@ async def test_child_is_isolated(claude, laws, monkeypatch):
 
 async def tagged(db, title="חוק 3") -> Decision:
     db.expire_all()
-    return await db.scalar(select(Decision).where(Decision.title == title).options(selectinload(Decision.domain_rows)))
+    return await db.scalar(select(Decision).where(Decision.title == title).options(selectinload(Decision.domain_rows), selectinload(Decision.subject_rows)))
 
 
 async def test_a_wrong_quote_is_corrected(claude, laws, db, capsys):

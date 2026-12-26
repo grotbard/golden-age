@@ -173,7 +173,8 @@ async def test_sets_the_tags(owner, db, feed):
         assert set(await tags(db, bill)) == {"commerce", "social"}
     page = (await owner.get(f"/api/laws/{(await stored(db, '1')).id}")).json()
     assert page["domains"] == ["commerce", "social"] and page["tags"] == []
-    assert not any("domains" in law for law in (await owner.get("/api/laws")).json())
+    assert page["domains_by"] == "person"
+    assert [(law["domains"], law["domains_by"]) for law in (await owner.get("/api/laws")).json() if "domains" in law] == [(["commerce", "social"], "person")]
     for unknown in ("777", "abc", "%00", "1 "):
         r = await owner.put(f"/api/laws/by-bill/{unknown}/domains", json={"domains": ["health"]})
         assert (r.status_code, r.json()["detail"]["code"]) == (404, "law_not_found")

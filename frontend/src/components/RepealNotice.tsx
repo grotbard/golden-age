@@ -1,9 +1,11 @@
 import { Fragment } from 'react'
 import { Link } from 'react-router'
 import { formatDate } from '../lib/format'
+import { ENDINGS } from '../lib/labels'
 import { splitTitle } from '../lib/title'
 import type { Basis as Reader, LawRef, Repeal, Repealed, Summaries } from '../lib/types'
 import { HowItWorks } from './Notes'
+import { EndingLabel } from './Tags'
 
 const READ_BY: Record<Reader, string | null> = {
   ai: 'הביטול זוהה בבינה מלאכותית וטרם אושר בידי אדם.',
@@ -24,9 +26,9 @@ function when({ effective_on, repealing }: Repeal) {
 /** For a list row: comes before the title and any verdict. */
 export function RepealedLabel({ repeal }: { repeal: Repeal }) {
   return (
-    <div className="mb-2 border-s-4 border-ink ps-3">
+    <div className="mb-2 border-s-4 ps-3" style={{ borderColor: ENDINGS.repealed.colour }}>
       <p>
-        <strong>החוק בוטל</strong> · {when(repeal)} ·{' '}
+        <EndingLabel ending="repealed" /> {when(repeal)} ·{' '}
         <Link to={`/laws/${repeal.repealing.id}`} className="link">לחוק המבטל</Link>
       </p>
       {repeal.before_start && <p>{BEFORE_START}</p>}

@@ -8,7 +8,7 @@ import { LawsPage } from './LawsPage'
 import { LegislatorPage } from './LegislatorPage'
 
 const law = (id: number, title: string, term = 25, more: Partial<Law> = {}): Law => ({
-  id, title, term, committee: null, published_at: '2024-01-01T00:00:00Z', analyzed_at: null, tags: [], repeal: null, repeals: [], validity: null, ...more,
+  id, title, term, committee: null, published_at: '2024-01-01T00:00:00Z', analyzed_at: null, tags: [], repeal: null, repeals: [], domains: [], validity: null, ...more,
 })
 const laws = [law(1, 'חוק-יסוד: הכנסת', 3), law(2, "חוק-יסוד: השפיטה (תיקון מס' 4)"), law(3, 'חוק יסודות המשפט, התש"ם-1980', 9), law(4, 'חוק לדוגמה')]
 const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
@@ -19,7 +19,7 @@ const page = (title: string, basis?: Basis) => text(render(<Routes><Route path="
 }]]))
 
 it('filters by Basic Laws, with their number, together with the other filters', () => {
-  expect(list()).toContain('סוג החוק חוקי יסוד 2')
+  expect(list()).toContain('סוג ומצב חוקי יסוד 2')
   expect(list('?basic=1')).toMatch(/ 2 חוקים .*השפיטה/)
   expect(list('?basic=1')).not.toMatch(/יסודות המשפט|חוק לדוגמה/)
   expect(list('?basic=1&knesset=3')).toContain('חוק אחד')

@@ -136,6 +136,10 @@ class DecisionListItem(_Orm):
     published_at: datetime | None
     analyzed_at: datetime | None
     tags: list[TagSummary]
+    # What it is about: by a person, else by the Knesset. Has nothing to do with `tags`, which
+    # move the visitor's result.
+    domains: list[Domain]
+    domains_by: Literal["person", "knesset", "ai"] | None
     repeal: RepealOut | None
     repeals: list[RepealedOut]
     rulings: list[RulingOut]
@@ -169,8 +173,6 @@ class DecisionDetail(DecisionListItem):
     official_summary: str | None
     source_url: str
     documents: list[dict]
-    # What it is about. Has nothing to do with `tags`, which move the visitor's result.
-    domains: list[Domain]
     analysis_model: str | None
     analysis_partial: bool
 

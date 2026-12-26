@@ -1,0 +1,105 @@
+import { basicLaw } from '../lib/basicLaw'
+import { countLaws } from '../lib/format'
+import { BASIC_LAW, CHOSEN, type Ending, ENDINGS, GROUND, tint, type Topic, TOPIC_KEYS, TOPICS } from '../lib/labels'
+import type { Law } from '../lib/types'
+import { BasicLawLabel } from './BasicLawLabel'
+
+const Square = ({ colour }: { colour: string }) => (
+  <span aria-hidden className="h-3 w-3 shrink-0 rounded-[2px]" style={{ backgroundColor: colour }} />
+)
+
+/** What a law is about. */
+export function TopicTag({ topic }: { topic: Topic }) {
+  const { name, colour } = TOPICS[topic]
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded border-[1.5px] px-2 py-0.5 text-sm font-semibold text-ink"
+      style={{ borderColor: colour, backgroundColor: tint(colour, GROUND) }}>
+      <Square colour={colour} />{name}
+    </span>
+  )
+}
+
+export function TopicTags({ topics }: { topics: Topic[] }) {
+  if (!topics.length) return null
+  return (
+    <ul aria-label="נושאים" className="flex flex-wrap gap-1.5">
+      {topics.map((topic) => <li key={topic}><TopicTag topic={topic} /></li>)}
+    </ul>
+  )
+}
+
+/** What became of a law. */
+export function EndingLabel({ ending }: { ending: Ending }) {
+  const { name, colour } = ENDINGS[ending]
+  return <strong className="inline-block rounded px-2 py-0.5 text-sm font-semibold text-white" style={{ backgroundColor: colour }}>{name}</strong>
+}
+
+/** The line under a law's name, the same wherever a law is shown. Nothing for a law with neither. */
+export function LawTags({ law, className = 'mt-2' }: { law: Pick<Law, 'title' | 'domains'>; className?: string }) {
+  if (!basicLaw(law.title) && !law.domains.length) return null
+  return (
+    <div className={`flex flex-wrap items-center gap-1.5 ${className}`}>
+      <BasicLawLabel title={law.title} />
+      <TopicTags topics={law.domains} />
+    </div>
+  )
+}
+
+/** The value in the address for laws without a topic. */
+export const NO_TOPIC = 'none'
+
+const PRESSED = 'ring-2 ring-ink ring-offset-2'
+const CHIP = 'inline-flex min-h-11 items-center gap-1.5 rounded border-[1.5px] px-2.5 py-1 font-semibold'
+const Count = ({ count }: { count: number }) => (
+  <span aria-label={countLaws(count)} className="font-normal">{count.toLocaleString('he-IL')}</span>
+)
+
+/** The list's filter, made of the same tags. A second tap on the chosen one removes it. */
+export function TopicFilter({ value, counts, onChange }: { value: string; counts: Record<string, number>; onChange: (value: string) => void }) {
+  const button = (key: string, name: string, colour?: string) => {
+    const chosen = value === key
+    return (
+      <button key={key} type="button" aria-pressed={chosen} onClick={() => onChange(chosen ? '' : key)}
+        className={`${CHIP} text-ink ${chosen ? PRESSED : 'hover:ring-1 hover:ring-ink'} ${colour ? '' : 'border-dashed border-ink-soft'}`}
+        style={colour ? { borderColor: colour, backgroundColor: tint(colour, chosen ? CHOSEN : GROUND) } : undefined}>
+        {chosen ? <span aria-hidden>✓</span> : colour && <Square colour={colour} />}
+        {name} <Count count={counts[key]} />
+      </button>
+    )
+  }
+  return (
+    <div role="group" aria-label="נושא" className="mt-4">
+      <p aria-hidden className="font-medium">נושא</p>
+      <div className="mt-1.5 flex flex-wrap gap-2">
+        {TOPIC_KEYS.filter((key) => counts[key] > 0).map((key) => button(key, TOPICS[key].name, TOPICS[key].colour))}
+        {counts[NO_TOPIC] > 0 && button(NO_TOPIC, 'בלי נושא')}
+      </div>
+    </div>
+  )
+}
+
+export interface LabelChoice {
+  key: string
+  name: string
+  colour: string
+  count: number
+  chosen: boolean
+}
+/** Basic Laws and what became of a law, in the colours of their labels. Each is on or off by itself. */
+export function LabelFilter({ choices, onChange }: { choices: LabelChoice[]; onChange: (key: string, on: boolean) => void }) {
+  if (!choices.length) return null
+  return (
+    <div role="group" aria-label="סוג ומצב" className="mt-4">
+      <p aria-hidden className="font-medium">סוג ומצב</p>
+      <div className="mt-1.5 flex flex-wrap gap-2">
+        {choices.map(({ key, name, colour, count, chosen }) => (
+          <button key={key} type="button" aria-pressed={chosen} onClick={() => onChange(key, !chosen)}
+            className={`${CHIP} ${colour === BASIC_LAW ? 'border-ink text-ink' : 'border-transparent text-white'} ${chosen ? PRESSED : 'hover:ring-1 hover:ring-ink hover:ring-offset-1'}`}
+            style={{ backgroundColor: colour }}>
+            {chosen && <span aria-hidden>✓</span>}{name} <Count count={count} />
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}

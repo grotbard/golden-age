@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import enum
+from collections.abc import Iterable
 from datetime import date, datetime
 
 from sqlalchemy import (
@@ -14,7 +15,7 @@ from sqlalchemy.orm import (
 )
 from sqlalchemy.types import JSON
 
-from .domains import Domain
+from .domains import Domain, topics
 
 # BigInteger autoincrements on Postgres but not on SQLite, which tests use.
 BigIntPK = BigInteger().with_variant(Integer, "sqlite")
@@ -120,6 +121,8 @@ class Decision(Base):
     )
     # What it is about. Loaded only where it is asked for.
     domain_rows: Mapped[list[DecisionDomain]] = relationship(cascade="all, delete-orphan", passive_deletes=True)
+    # The Knesset's own subjects. Loaded with them.
+    subject_rows: Mapped[list[DecisionSubject]] = relationship(cascade="all, delete-orphan", passive_deletes=True)
     final_vote: Mapped[FinalVote | None] = relationship(
         back_populates="decision", cascade="all, delete-orphan", passive_deletes=True
     )
@@ -150,8 +153,22 @@ class Decision(Base):
     @property
     def domains(self) -> list[Domain]:
         """In the order of the list of tags."""
-        mine = {row.domain for row in self.domain_rows}
-        return [domain for domain in Domain if domain in mine]
+        return domains_of(((row.domain, row.basis) for row in self.domain_rows), (row.subject for row in self.subject_rows))[0]
+
+    @property
+    def domains_by(self) -> str | None:
+        return domains_of(((row.domain, row.basis) for row in self.domain_rows), (row.subject for row in self.subject_rows))[1]
+
+
+def domains_of(given: Iterable[tuple[Domain, Basis]], subjects: Iterable[str]) -> tuple[list[Domain], str | None]:
+    """What a law is about, and who says so: a person, else the Knesset, else AI."""
+    given = list(given)
+    person = {domain for domain, basis in given if basis is Basis.person}
+    ai = {domain for domain, _ in given}
+    for by, found in (("person", person), ("knesset", set(topics(subjects))), ("ai", ai)):
+        if found:
+            return [domain for domain in Domain if domain in found], by
+    return [], None
 
 
 # The execution option of the few queries that also want the laws that aren't confirmed.
@@ -181,6 +198,24 @@ class DecisionDomain(Base):
         primary_key=True,
     )
     basis: Mapped[Basis] = mapped_column(Enum(Basis, native_enum=False, length=16))
+
+
+class DecisionSubject(Base):
+    """One of the Knesset's own subjects of the law that this one sets or amends, in its words.
+    `subjects.py` groups them into topics."""
+
+    __tablename__ = "decision_subjects"
+
+    decision_id: Mapped[int] = mapped_column(ForeignKey("decisions.id", ondelete="CASCADE"), primary_key=True)
+    subject: Mapped[str] = mapped_column(String(255), primary_key=True)
+
+
+class SubjectRead(Base):
+    """When all of the subjects were read."""
+
+    __tablename__ = "subject_reads"
+
+    read_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
 
 
 class DecisionTag(Base):

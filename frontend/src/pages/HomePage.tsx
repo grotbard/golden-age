@@ -1,16 +1,15 @@
 import { Link } from 'react-router'
-import { BasicLawLabel } from '../components/BasicLawLabel'
 import { Mark } from '../components/Layout'
 import { LawRow, type Row } from '../components/LawRow'
 import { MonthList } from '../components/MonthList'
 import { ListSkeleton, LoadError, NotReviewed } from '../components/Notes'
+import { LawTags } from '../components/Tags'
 import { mainTag, TwoViews } from '../components/TwoViews'
 import { VERDICTS } from '../components/VerdictBadge'
 import type { Counted } from '../lib/chains'
 import { analysedOf, countLaws, theLaws } from '../lib/format'
 import { useAxes, useExample, useSummaries } from '../lib/queries'
 import { useSession } from '../lib/session'
-import { basicLaw } from '../lib/basicLaw'
 import { splitTitle } from '../lib/title'
 import { clearestBothWays, hasText, useRows } from '../lib/useRows'
 import { useTitle } from '../lib/useTitle'
@@ -35,7 +34,7 @@ export function HomePage() {
 
       {topics.length > 0 && (
         <section className="wrap pt-14">
-          <h2 className="text-heading">לפי נושא</h2>
+          <h2 className="text-heading">לפי נושאי השאלון</h2>
           <ul className="mt-4 flex flex-wrap gap-2.5">
             {topics.map(({ axis, count }) => (
               <li key={axis.key}>
@@ -111,9 +110,9 @@ function Intro() {
           <div className="min-w-0">
             <p className="mb-3 text-lg font-semibold leading-snug">
               <Link to={`/laws/${law.id}`} className="link decoration-ink/60">{title.subject}</Link>
-              {basicLaw(law.title) && <span className="my-1 block"><BasicLawLabel title={law.title} /></span>}
-              {title.details && <span className="block text-sm font-normal">{title.details}</span>}
+                            {title.details && <span className="block text-sm font-normal">{title.details}</span>}
             </p>
+            <LawTags law={law} className="mb-3" />
             <TwoViews law={law} axis={axis}><NotReviewed /></TwoViews>
           </div>
         ) : (

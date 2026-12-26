@@ -77,7 +77,7 @@ class Feed:
             ] if name == "KNS_PlenumVoteResult" else [],
             "KNS_KnessetDates": [{"Id": t, "KnessetNum": t, "Plenum": 1, "PlenumStart": f"{1997 + t}-11-15T00:00:00+02:00",
                                   "PlenumFinish": f"{1997 + t}-12-15T00:00:00+02:00"} for t in (25, 26)],
-            "KNS_BillUnion": [],
+            "KNS_BillUnion": [], "KNS_IsraelLawClassificiation": [], "KNS_LawBinding": [],
         }[name]
 
     def answer(self, request):

@@ -22,7 +22,7 @@ const later = { id: 9, title: 'חוק מאריך', published_at: null }
 const REPEAL: Law['repeal'] = { effective_on: '2025-01-01', basis: 'ai', source_url: 'https://x', repealing: later }
 const law = (validity: Validity | null, more: Partial<Law> = {}): Law => ({
   id: 7, title: 'חוק לדוגמה', term: 25, committee: null, published_at: null, analyzed_at: '2025-01-01',
-  tags: [{ axis: 'economy', direction: 1 }], repeal: null, repeals: [], validity, ...more,
+  tags: [{ axis: 'economy', direction: 1 }], repeal: null, repeals: [], domains: [], validity, ...more,
 })
 const VIEWS = { economy: { position: 2, importance: 1 } }
 const row = (l: Law, summaries: Summaries = {}) =>

@@ -1,8 +1,10 @@
 import { formatDate } from '../lib/format'
+import { ENDINGS } from '../lib/labels'
 import type { Law, LawDetail, Ruling } from '../lib/types'
-import { voidedBy } from '../lib/validity'
+import { isPastDate, voidedBy } from '../lib/validity'
 import { EndDateBanner, EndDateLabel } from './EndDateNotice'
 import { HowItWorks } from './Notes'
+import { EndingLabel } from './Tags'
 import { RepealedBanner, RepealedLabel } from './RepealNotice'
 
 const Read = ({ basis }: { basis: Ruling['basis'] }) =>
@@ -20,12 +22,12 @@ export function EndedLabel({ law }: { law: Law }) {
   return (
     <>
       {ruling && (
-        <div className="mb-2 border-s-4 border-ink ps-3">
-          <p><strong>נפסל בבג״ץ</strong> · {formatDate(ruling.ruled_on)} · <Source ruling={ruling} /></p>
+        <div className="mb-2 border-s-4 ps-3" style={{ borderColor: ENDINGS.void.colour }}>
+          <p><EndingLabel ending="void" /> {formatDate(ruling.ruled_on)} · <Source ruling={ruling} /></p>
           <Read basis={ruling.basis} />
         </div>
       )}
-      {law.repeal ? <RepealedLabel repeal={law.repeal} /> : !ruling && <EndDateLabel validity={law.validity} />}
+      {law.repeal ? <RepealedLabel repeal={law.repeal} /> : !ruling && <EndDateLabel validity={law.validity} past={isPastDate(law)} />}
     </>
   )
 }
@@ -36,14 +38,14 @@ export function EndedBanner({ law }: { law: LawDetail }) {
   return (
     <>
       {ruling && (
-        <section aria-label="נפסל בבג״ץ" className="bg-ink text-white">
+        <section aria-label="נפסל בבג״ץ" className="text-white" style={{ backgroundColor: ENDINGS.void.colour }}>
           <div className="wrap space-y-1 py-5">
             <p className="text-heading">בג״ץ הורה על בטלות החוק הזה ב־{formatDate(ruling.ruled_on)} <span className="whitespace-nowrap">(<Source ruling={ruling} />).</span></p>
             <Read basis={ruling.basis} />
           </div>
         </section>
       )}
-      {law.repeal ? <RepealedBanner repeal={law.repeal} /> : !ruling && law.validity && <EndDateBanner validity={law.validity} />}
+      {law.repeal ? <RepealedBanner repeal={law.repeal} /> : !ruling && law.validity && <EndDateBanner validity={law.validity} past={isPastDate(law)} />}
     </>
   )
 }

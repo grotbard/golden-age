@@ -1,17 +1,16 @@
 import { useState } from 'react'
 import { Link, useLocation, useNavigationType, useParams, useSearchParams } from 'react-router'
-import { BasicLawLabel } from '../components/BasicLawLabel'
 import { Choices } from '../components/Choices'
 import { ListSkeleton, LoadError } from '../components/Notes'
 import { MAY_LEAVE, RoleHistory } from '../components/Roles'
 import { EndedLabel } from '../components/RulingNotice'
+import { LawTags } from '../components/Tags'
 import { Totals } from '../components/VoteSection'
 import { ApiError } from '../lib/api'
 import { FIRST_COVERED_DAY, FIRST_COVERED_TERM } from '../lib/covered'
 import { countLaws, formatDate } from '../lib/format'
 import { readPlace, writePlace } from '../lib/listState'
 import { useAxes, useLaws, useLegislator } from '../lib/queries'
-import { basicLaw } from '../lib/basicLaw'
 import { splitTitle } from '../lib/title'
 import type { LawVoteItem, Legislator, Period } from '../lib/types'
 import { historyEntry } from '../lib/useScroll'
@@ -165,7 +164,7 @@ function List({ votes }: { votes: LawVoteItem[] }) {
               <h3 className="font-semibold">
                 <Link to={`/laws/${v.law_id}`} className="inline-block py-0.5 decoration-gold decoration-[3px] underline-offset-4 hover:underline">{subject}</Link>
               </h3>
-              {basicLaw(v.title) && <p className="my-1"><BasicLawLabel title={v.title} /></p>}
+              <LawTags law={{ title: v.title, domains: law?.domains ?? [] }} className="my-1.5" />
               <p className="text-sm text-ink-soft">{[formatDate(v.date), details].filter(Boolean).join(' · ')}</p>
             </div>
             <p className={v.result ? 'font-semibold' : 'text-ink-soft'}>{LABEL[kind(v)]}</p>
