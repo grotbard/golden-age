@@ -1,3 +1,4 @@
+import { FIRST_COVERED_TERM } from '../lib/covered'
 import { formatMoment } from '../lib/format'
 import { useChecked } from '../lib/queries'
 
@@ -7,6 +8,6 @@ export function Checked() {
   if (!data?.at) return null
   const at = formatMoment(data.at)
   return data.stale
-    ? <p className="font-medium text-white">המידע לא נבדק בהצלחה מאז {at}, ולכן ייתכן שחסרים חוקים חדשים.</p>
-    : <p>המידע נבדק מול המאגר של הכנסת ב־{at}.</p>
+    ? <p className="font-medium text-white">החוקים מהכנסת ה־{FIRST_COVERED_TERM} ואילך לא נבדקו בהצלחה מאז {at}, ולכן ייתכן שחסרים חוקים חדשים.</p>
+    : <p>החוקים מהכנסת ה־{FIRST_COVERED_TERM} ואילך נבדקו מול המאגר של הכנסת ב־{at}.</p>
 }

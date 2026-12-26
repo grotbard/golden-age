@@ -180,7 +180,7 @@ async def test_chosen_ids(claude, laws, db, capsys):
     assert await analysed(db) == {"חוק 1"}
 
     assert await tag_script.main(ids=[laws["חוק 1"], laws["חוק 2"]]) == 0
-    assert f"Skipping, already analysed or without a summary: [{laws['חוק 1']}]" in capsys.readouterr().out
+    assert f"Skipping, already analysed, without a summary, or from before the 25th Knesset: [{laws['חוק 1']}]" in capsys.readouterr().out
     assert len(claude.prompts) == 2
 
     with pytest.raises(SystemExit, match="999"):

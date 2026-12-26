@@ -18,8 +18,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .configuration import settings
 from .knesset import as_utc, read_list
+from .covered import COVERED
 from .models import (
-    Decision, DecisionSource, FactionMembership, FinalVote, Legislator, ServicePeriod,
+    Decision, FactionMembership, FinalVote, Legislator, ServicePeriod,
     VoteMethod, VoteRecord, VoteResult,
 )
 
@@ -221,8 +222,7 @@ class Subject:
 
 
 async def stored_subject(db: AsyncSession) -> Subject:
-    laws = (await db.execute(select(Decision.external_id, Decision.term).where(
-        Decision.source == DecisionSource.knesset_law))).tuples().all()
+    laws = (await db.execute(select(Decision.external_id, Decision.term).where(COVERED))).tuples().all()
     return Subject({int(bill) for bill, _ in laws}, sorted({term for _, term in laws if term}))
 
 
@@ -293,7 +293,13 @@ async def read_votes(
         async with limit:
             return await read_list(client, "KNS_PlenumVoteResult", filter=f"VoteID eq {vote['Id']}")
 
-    rows = await asyncio.gather(*(results(vote) for vote in votes))
+    reading = [asyncio.create_task(results(vote)) for vote in votes]
+    try:
+        rows = await asyncio.gather(*reading)
+    finally:
+        # After one has failed there is no use in asking for the rest.
+        for task in reading:
+            task.cancel()
     read = VotesRead(subject.bills, members, {}, [])
     for vote, results_ in zip(votes, rows):
         final = read.final[vote["ItemID"]] = _to_final_vote(vote, results_, members)
@@ -315,7 +321,7 @@ async def write_votes(db: AsyncSession, read: VotesRead) -> dict[str, int]:
     db.add_all(read.members.values())
     await db.flush()
     now = datetime.now(timezone.utc)
-    for law in await db.scalars(select(Decision).where(Decision.source == DecisionSource.knesset_law)):
+    for law in await db.scalars(select(Decision).where(COVERED)):
         bill = int(law.external_id)
         if bill not in read.bills:
             continue  # imported while we were reading: not checked yet
@@ -332,7 +338,7 @@ async def write_votes(db: AsyncSession, read: VotesRead) -> dict[str, int]:
 
 
 async def import_votes(db: AsyncSession, client: httpx.AsyncClient) -> dict[str, int]:
-    """Read every vote again, for every Knesset that has laws in the database."""
+    """Read every vote again, for every covered Knesset that has laws in the database."""
     subject = await stored_subject(db)
     if not subject.bills:
         raise UnexpectedVotes("there are no laws to find votes for: import the laws first")

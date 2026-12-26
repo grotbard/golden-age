@@ -110,6 +110,24 @@ cd backend
 .venv/bin/python -m scripts.sync --report          # print the last report again
 ```
 
+### Older Knessets
+
+The names, dates, summaries and documents of laws are for every Knesset. Everything else (votes,
+repeals, end dates, analyses, the charts) is for the 25th on: `app/covered.py` and
+`frontend/src/lib/covered.ts` say so in one place each. Nobody has checked what became of an
+older law, so its page says that, and a visitor's results never count it.
+
+After everything else is saved, a daily run reads four older Knessets, those that wait longest,
+so each is read about once a week. Each is saved on its own, and a failure costs only that one.
+The first import reads all of them in a row, and goes on from where it stopped if run again:
+
+```bash
+.venv/bin/python -m scripts.sync --db golden_age --older
+```
+
+The list of all 7,756 laws is loaded whole, so that no request says which laws someone looks at.
+It is 166 KB gzipped (26 December 2026), and a test keeps it under 500 KB.
+
 ## Stack
 
 FastAPI, async SQLAlchemy, Alembic and PostgreSQL; React, TypeScript, Vite and

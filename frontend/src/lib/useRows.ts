@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import type { Row } from '../components/LawRow'
 import { countChains, type Counted, type ResultGroup } from './chains'
 import { useAxes, useLaws } from './queries'
+import { isOlder } from './covered'
 import type { Law, Summaries } from './types'
 import { useSession } from './session'
 import { computeVerdict, countOutcomes, type Verdict } from './verdict'
@@ -23,7 +24,9 @@ export function useRows() {
         .filter((t) => t.count > 0),
     [axes.data, rows],
   )
-  return { laws, rows, topics, ...useMemo(() => countRows(rows), [rows]) }
+  // Nobody checked which older laws were repealed or ended, so none is ever counted.
+  const covered = useMemo(() => rows.filter((r) => !isOlder(r.law)), [rows])
+  return { laws, rows, covered, topics, ...useMemo(() => countRows(covered), [covered]) }
 }
 
 /** Something to read in a list: a summary, or what the law repealed. */

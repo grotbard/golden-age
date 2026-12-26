@@ -113,6 +113,16 @@ export interface Law {
   analysis_removed?: boolean
 }
 
+/** What the list sends of a law. Empty fields are left out, and useLaws puts them back. */
+export type SentLaw = Partial<Law> & Pick<Law, 'id' | 'title'>
+
+export interface Coverage {
+  laws: number
+  without_summary: number
+  /** The first Knesset in which most laws have a summary. */
+  summaries_since_term: number | null
+}
+
 /** When our laws were last compared with the Knesset's. */
 export interface Checked {
   at: string | null

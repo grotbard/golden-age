@@ -31,7 +31,7 @@ it('links to a later law by its id, never by its name, and leaves the notice to 
 
 it('says in the footer when the laws were checked, in Israeli time', () => {
   const footer = (at: string | null, stale: boolean) => render(<Checked />, '/', null, [[['checked'], { at, stale }]])
-  expect(footer('2026-12-26T22:30:00Z', false)).toContain('המידע נבדק מול המאגר של הכנסת ב־27 בדצמ׳ 2026, בשעה 00:30.')
-  expect(footer('2026-12-24T10:00:00Z', true)).toMatch(/המידע לא נבדק בהצלחה מאז .*12:00, ולכן ייתכן שחסרים חוקים חדשים/)
+  expect(footer('2026-12-26T22:30:00Z', false)).toContain('החוקים מהכנסת ה־25 ואילך נבדקו מול המאגר של הכנסת ב־27 בדצמ׳ 2026, בשעה 00:30.')
+  expect(footer('2026-12-24T10:00:00Z', true)).toMatch(/החוקים מהכנסת ה־25 ואילך לא נבדקו בהצלחה מאז .*12:00, ולכן ייתכן שחסרים חוקים חדשים/)
   expect(footer(null, false)).toBe('')
 })

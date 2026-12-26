@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .configuration import settings
 from .knesset import STATUS_PASSED, read_list
+from .covered import COVERED
 from .models import BillCounts, Decision
 
 PRIVATE = 54
@@ -71,8 +72,8 @@ async def write_bill_counts(db: AsyncSession, counts: list[BillCounts]) -> None:
 
 
 async def import_bill_counts(db: AsyncSession, client: httpx.AsyncClient) -> list[BillCounts]:
-    """For every Knesset that has laws in the database."""
-    terms = sorted(set(await db.scalars(select(Decision.term).distinct())) - {None})
+    """For every covered Knesset that has laws in the database."""
+    terms = sorted(set(await db.scalars(select(Decision.term).where(COVERED).distinct())))
     if not terms:
         raise UnexpectedBills("there are no laws yet: import the laws first")
     # Reading takes minutes; no transaction stays open meanwhile.

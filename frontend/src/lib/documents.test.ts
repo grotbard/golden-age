@@ -20,3 +20,11 @@ it('names documents, drops repeats and orders the readings', () => {
   ])
   expect(groups.background).toHaveLength(1)
 })
+
+it('opens the published text of an old law as a PDF, and names files by what they are', () => {
+  const published = [doc('חוק - פרסום ברשומות', '5_1.TIF', 'PIC'), doc('חוק - פרסום ברשומות', '5_3.DOC', 'DOC'), doc('חוק - פרסום ברשומות', '5_2.PDF', 'PPT')]
+  const groups = groupDocuments(published)
+  expect([groups.final?.url, groups.final?.format]).toEqual(['https://x/5_2.PDF', 'PDF'])
+  expect(groups.background.map((d) => d.format)).toEqual(['תמונה, TIF', 'DOC'])
+  expect(groupDocuments(published.slice(0, 1)).final?.format).toBe('תמונה, TIF')
+})

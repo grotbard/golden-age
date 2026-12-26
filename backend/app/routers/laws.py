@@ -1,14 +1,20 @@
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+import hashlib
+import json
+from datetime import timezone
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from sqlalchemy import func, not_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from ..axes import axes_payload
 from ..configuration import settings
+from ..covered import COVERED
 from ..db import get_db
 from ..excerpt import official_excerpt
 from ..models import Decision, DecisionSource, Scope, Validity
-from ..schemas import DecisionDetail, DecisionListItem
+from ..knesset import as_utc
+from ..schemas import CoverageOut, DecisionDetail, DecisionListItem
 
 router = APIRouter(prefix="/api", tags=["laws"])
 
@@ -17,23 +23,67 @@ async def list_axes() -> list[dict]:
     return axes_payload()
 
 
-@router.get("/laws", response_model=list[DecisionListItem])
-async def list_laws(db: AsyncSession = Depends(get_db)):
-    """Every decision with its tags, without its texts.
+def _json(request: Request, value: object) -> Response:
+    """The value, or a 304 if the browser already has it. These lists are large and rarely change."""
+    body = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()
+    # Weak, since the body can also be sent compressed.
+    tag = f'W/"{hashlib.sha256(body).hexdigest()[:24]}"'
+    headers = {"ETag": tag, "Cache-Control": "no-cache"}
+    if tag in [known.strip() for known in request.headers.get("if-none-match", "").split(",")]:
+        return Response(status_code=304, headers=headers)
+    return Response(body, media_type="application/json", headers=headers)
+
+
+def _filled(fields: dict) -> dict:
+    """Without what is null, false or an empty list. The browser puts those back."""
+    return {name: value for name, value in fields.items() if value not in (None, False, [])}
+
+
+@router.get("/laws", responses={200: {"model": list[DecisionListItem]}})
+async def list_laws(request: Request, db: AsyncSession = Depends(get_db)):
+    """Every decision with its tags, without its texts. Empty fields are left out.
 
     Unpaged on purpose: the browser computes the personal verdict and filters
     by it, so a visitor's political views never have to be sent here.
     """
-    query = (
-        select(Decision)
-        .options(selectinload(Decision.repeals))
-        .order_by(Decision.published_at.desc().nulls_last(), Decision.id.desc())
+    order = Decision.published_at.desc().nulls_last(), Decision.id.desc()
+    full = or_(COVERED, Decision.maybe_repealed_by_id.is_not(None))
+    covered = await db.scalars(select(Decision).where(full).options(selectinload(Decision.repeals)).order_by(*order))
+    # Nothing else is known of the others, and there are thousands of them.
+    older = await db.execute(
+        select(Decision.id, Decision.title, Decision.term, Decision.committee, Decision.published_at, Decision.missing_since)
+        .where(not_(full)).order_by(*order))
+    laws = [(law.published_at, law.id, DecisionListItem.model_validate(law).model_dump(mode="json")) for law in covered]
+    laws += [
+        (law.published_at, law.id, {
+            "id": law.id, "title": law.title, "term": law.term, "committee": law.committee,
+            "published_at": law.published_at and f"{as_utc(law.published_at).astimezone(timezone.utc):%Y-%m-%dT%H:%M:%SZ}",
+            "missing": law.missing_since is not None,
+        })
+        for law in older
+    ]
+    # Together again, the newest first and those without a date last.
+    laws.sort(key=lambda law: (law[0] is not None, as_utc(law[0]) or law[1], law[1]), reverse=True)
+    return _json(request, [_filled(fields) for *_, fields in laws])
+
+
+@router.get("/coverage", response_model=CoverageOut)
+async def coverage(db: AsyncSession = Depends(get_db)):
+    """How many laws have no summary, and since which Knesset most of them do."""
+    rows = (await db.execute(
+        select(Decision.term, func.count(), func.count(func.nullif(Decision.official_summary, "")))
+        .where(Decision.source == DecisionSource.knesset_law, Decision.term.is_not(None))
+        .group_by(Decision.term).order_by(Decision.term)
+    )).tuples().all()
+    return CoverageOut(
+        laws=sum(laws for _, laws, _ in rows),
+        without_summary=sum(laws - summarised for _, laws, summarised in rows),
+        summaries_since_term=next((term for term, laws, summarised in rows if summarised * 2 > laws), None),
     )
-    return (await db.scalars(query)).all()
 
 
-@router.get("/laws/summaries")
-async def list_summaries(db: AsyncSession = Depends(get_db)) -> dict[int, dict[str, str]]:
+@router.get("/laws/summaries", responses={200: {"model": dict[int, dict[str, str]]}})
+async def list_summaries(request: Request, db: AsyncSession = Depends(get_db)):
     """The short text of every law that has one, by law id: ours as "plain",
     or the start of the Knesset's as "official".
 
@@ -47,6 +97,9 @@ async def list_summaries(db: AsyncSession = Depends(get_db)) -> dict[int, dict[s
             Decision.id, Decision.title, Decision.plain_summary, Decision.official_summary,
             Decision.repeal.has(),
         )
+        # The order is part of what an ETag compares.
+        .where(or_(Decision.plain_summary.is_not(None), Decision.official_summary.is_not(None)))
+        .order_by(Decision.id)
     )
     texts: dict[int, dict[str, str]] = {}
     for id_, title, plain, official, repealed in rows:
@@ -55,7 +108,7 @@ async def list_summaries(db: AsyncSession = Depends(get_db)) -> dict[int, dict[s
             text["official"] = excerpt
         if text:
             texts[id_] = text
-    return texts
+    return _json(request, texts)
 
 
 @router.get("/laws/example", response_model=DecisionDetail | None)
@@ -66,7 +119,7 @@ async def get_example(db: AsyncSession = Depends(get_db)):
         return None
     return await db.scalar(
         select(Decision).where(
-            Decision.source == DecisionSource.knesset_law,
+            COVERED,
             Decision.external_id == settings.example_bill,
             Decision.analyzed_at.is_not(None),
             ~Decision.repeal.has(),

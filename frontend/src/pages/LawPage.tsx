@@ -9,6 +9,7 @@ import { VoteSection } from '../components/VoteSection'
 import { VerdictBadge } from '../components/VerdictBadge'
 import { ApiError } from '../lib/api'
 import { groupDocuments, type NamedDoc, type Stage } from '../lib/documents'
+import { isOlder } from '../lib/covered'
 import { formatDate } from '../lib/format'
 import { useAxes, useLaw } from '../lib/queries'
 import { useSession } from '../lib/session'
@@ -66,7 +67,8 @@ export function LawPage() {
         <div className="space-y-14">
           <Repeals repeals={law.repeals} />
           <WhatChanges law={law} notReviewed={!positions && law.tags.length > 0 /* otherwise said beside the verdict */} />
-          <VoteSection lawId={law.id} />
+          {/* Votes on older laws were never looked up. */}
+          {!isOlder(law) && <VoteSection lawId={law.id} />}
           {/* With no summary, the law's path is the best account of it. */}
           {bare && <Path law={law} stages={docs.stages} wide />}
           {law.analyzed_at && <ForYou law={law} axes={axes.data ?? []} positions={positions} />}
@@ -114,12 +116,22 @@ function WhatChanges({ law, notReviewed }: { law: LawDetail; notReviewed: boolea
       <section>
         <h2 className="text-heading">{heading}, לפי התקציר הרשמי</h2>
         <p className="mt-3 max-w-[42rem] whitespace-pre-line font-law text-xl leading-relaxed">{law.official_summary}</p>
-        <p className="mt-4 text-ink-soft">עוד לא ניתחנו את החוק הזה, ולכן אין כאן השוואה לעמדות.</p>
+        <p className="mt-4 text-ink-soft">{isOlder(law) ? 'לא ניתחנו' : 'עוד לא ניתחנו'} את החוק הזה, ולכן אין כאן השוואה לעמדות.</p>
       </section>
     )
   }
   if (law.repeals.length > 0) {
     return <p className="max-w-[42rem] text-ink-soft">הכנסת עוד לא פרסמה תקציר לחוק הזה. הנוסח המלא והדרך שעבר בכנסת נמצאים כאן בדף.</p>
+  }
+  if (isOlder(law)) {
+    return (
+      <section>
+        <h2 className="text-heading">אין תקציר לחוק הזה</h2>
+        <p className="mt-3 max-w-[42rem] text-xl leading-relaxed">
+          במאגר של הכנסת אין תקציר לחוק הזה, ולכן אנחנו לא יכולים לומר כאן מה הוא שינה. {law.documents.length > 0 ? 'המסמכים הרשמיים' : 'הקישור לדף החוק באתר הכנסת'} כאן בדף.
+        </p>
+      </section>
+    )
   }
   return (
     <section>

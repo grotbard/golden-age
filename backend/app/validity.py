@@ -15,8 +15,9 @@ from datetime import date
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .covered import COVERED
 from .known_validity import KNOWN_OUTCOMES, KNOWN_VALIDITY, KnownOutcome, KnownValidity
-from .models import Basis, Decision, DecisionSource, Repeal, Scope, Step, Validity
+from .models import Basis, Decision, Repeal, Scope, Step, Validity
 
 
 # Why someone has to read a law.
@@ -179,9 +180,7 @@ async def check_validity(
         known, outcomes = KNOWN_VALIDITY, KNOWN_OUTCOMES
     laws = {
         int(law.external_id): law
-        for law in await db.scalars(
-            select(Decision).where(Decision.source == DecisionSource.knesset_law)
-        )
+        for law in await db.scalars(select(Decision).where(COVERED))
     }
     result = ValidityResult()
     errors = [f"bill {bill} is listed twice" for bill, n in Counter(e.bill for e in known).items() if n > 1]

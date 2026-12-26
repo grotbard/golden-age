@@ -1,11 +1,18 @@
 import { useQuery } from '@tanstack/react-query'
 import { api } from './api'
-import type { Axis, Checked, Law, LawDetail, LawVote, Legislator, LegislatorItem, Summaries, Trends } from './types'
+import type { Axis, Checked, Coverage, Law, LawDetail, LawVote, Legislator, LegislatorItem, SentLaw, Summaries, Trends } from './types'
 
 export const useAxes = () =>
   useQuery({ queryKey: ['axes'], queryFn: () => api.get<Axis[]>('/api/axes') })
+
+const EMPTY: Omit<Law, 'id' | 'title'> = {
+  term: null, committee: null, published_at: null, analyzed_at: null, tags: [], repeal: null, repeals: [], validity: null,
+}
 export const useLaws = () =>
-  useQuery({ queryKey: ['laws'], queryFn: () => api.get<Law[]>('/api/laws') })
+  useQuery({ queryKey: ['laws'], queryFn: async () => (await api.get<SentLaw[]>('/api/laws')).map((law): Law => ({ ...EMPTY, ...law })) })
+/** How many laws have no official summary, and since when most of them do. */
+export const useCoverage = () =>
+  useQuery({ queryKey: ['coverage'], queryFn: () => api.get<Coverage>('/api/coverage') })
 export const useLaw = (id: string) =>
   useQuery({ queryKey: ['law', id], queryFn: () => api.get<LawDetail>(`/api/laws/${id}`) })
 

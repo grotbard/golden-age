@@ -1,3 +1,4 @@
+import { isOlder } from './covered'
 import type { Law, Validity } from './types'
 
 /** Today in Israel, YYYY-MM-DD, wherever the visitor is. */
@@ -24,5 +25,5 @@ export type Group = 'standing' | 'past_date' | 'repealed'
 export const groupOf = (law: Law, today = israeliToday()): Group =>
   law.repeal ? 'repealed' : isPastDate(law, today) ? 'past_date' : 'standing'
 
-/** A law that was repealed or passed its date is described as it was when passed. */
-export const isDescribedAsPassed = (law: Law) => groupOf(law) !== 'standing'
+/** A law that was repealed or passed its date, or that nobody checked since, is described as it was when passed. */
+export const isDescribedAsPassed = (law: Law) => isOlder(law) || groupOf(law) !== 'standing'

@@ -17,6 +17,7 @@ from sqlalchemy import or_, select
 
 from app.axes import ANALYSIS_VERSION
 from app.claude_cli import ClaudeError, ClaudeUnavailable, require_claude_login
+from app.covered import COVERED
 from app.db import DatabaseHandler, get_db_handler
 from app.models import Decision
 from app.tagging import TaggingError, analyse, apply_analysis
@@ -29,6 +30,7 @@ async def laws_to_analyse(
     query = (
         select(Decision.id)
         .where(
+            COVERED,
             Decision.official_summary.is_not(None),
             or_(
                 Decision.analysis_version.is_(None),
@@ -45,7 +47,7 @@ async def laws_to_analyse(
             raise SystemExit(f"No such laws: {unknown}")
         chosen = list(await db.scalars(query.where(Decision.id.in_(ids))))
     if skipped := sorted(known - set(chosen)):
-        print(f"Skipping, already analysed or without a summary: {skipped}")
+        print(f"Skipping, already analysed, without a summary, or from before the 25th Knesset: {skipped}")
     return chosen
 
 

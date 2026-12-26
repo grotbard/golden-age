@@ -28,11 +28,25 @@ function unique(documents: Doc[]): Doc[] {
   return [...byFile.values()]
 }
 
+/** What the file is. The feed calls some PDF files "PPT", and scans "PIC". */
+function format({ url, format }: Doc) {
+  const ending = /\.(\w{2,4})$/.exec(url)?.[1].toUpperCase()
+  if (!ending) return format
+  return ending.startsWith('TIF') ? 'תמונה, TIF' : ending === 'DOCX' ? 'DOC' : ending
+}
+
+/** Old laws have the published text as a scan, a DOC and a PDF, in any order. A browser opens the PDF. */
+const EASIEST = ['PDF', 'DOC']
+const easiest = (docs: Doc[], title: string) => {
+  const rank = (doc: Doc) => (EASIEST.includes(doc.format) ? EASIEST.indexOf(doc.format) : EASIEST.length)
+  return docs.filter((d) => d.title === title).sort((a, b) => rank(a) - rank(b))[0] as Doc | undefined
+}
+
 /** Sorts a law's documents by what a reader needs first. */
 export function groupDocuments(documents: Doc[]) {
-  const docs = unique(documents)
-  const final = docs.find((d) => d.title === FINAL)
-  const unofficial = docs.find((d) => d.title === UNOFFICIAL)
+  const docs = unique(documents.map((doc) => ({ ...doc, format: format(doc) })))
+  const final = easiest(docs, FINAL)
+  const unofficial = easiest(docs, UNOFFICIAL)
   const stages: Stage[] = []
   const background: Doc[] = []
   for (const doc of docs) {

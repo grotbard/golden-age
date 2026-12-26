@@ -12,6 +12,7 @@ from datetime import date, datetime, timezone
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .covered import COVERED, FIRST_COVERED_TERM
 from .models import Basis, Decision, DecisionSource, Repeal, RepealReview
 
 
@@ -99,13 +100,13 @@ async def apply_repeals(db: AsyncSession, known: Sequence[KnownRepeal] | None = 
     await db.flush()
 
 
-async def queue_reviews(db: AsyncSession, first_term: int) -> int:
-    """Queue every law that might repeal another, once. Returns how many wait."""
+async def queue_reviews(db: AsyncSession) -> int:
+    """Queue every covered law that might repeal another, once. Returns how many wait."""
     queued = {r.decision_id: r for r in await db.scalars(select(RepealReview))}
     suspects = await db.execute(
         select(Decision.id, Decision.external_id, Decision.title).where(
-            Decision.source == DecisionSource.knesset_law,
-            or_(Decision.title.contains(REPEAL_WORD), Decision.term > first_term),
+            COVERED,
+            or_(Decision.title.contains(REPEAL_WORD), Decision.term > FIRST_COVERED_TERM),
         )
     )
     confirmed = set(await db.scalars(

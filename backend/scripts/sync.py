@@ -1,6 +1,7 @@
 """Bring the laws, votes, sessions and bill counts up to date with the Knesset's feed.
 
     python -m scripts.sync --db golden_age
+    python -m scripts.sync --db golden_age --older   # the first import of the older Knessets
     python -m scripts.sync --report        # print the last report again; only reads
 """
 
@@ -10,8 +11,15 @@ import sys
 
 from app.db import get_db_handler
 from app.models import SyncOutcome, SyncRun
-from app.sync import last_report, run_sync
+from app.older import not_read
+from app.sync import last_report, run_older, run_sync
 from scripts.target import add_target, confirm_target
+
+
+def _behind(knesset: dict) -> str:
+    last = f"last read {knesset['read']}" if knesset["read"] else "never read"
+    failing = f", failing since {knesset['failing_since']}: {knesset['why']}" if knesset["failing_since"] else ""
+    return f"Knesset {knesset['term']}: {last}{failing}"
 
 
 def lines(run: SyncRun) -> list[str]:
@@ -29,6 +37,7 @@ def lines(run: SyncRun) -> list[str]:
     section("A CHANGED SUMMARY MAY STATE ANOTHER END. The site still shows ours", [
         f"{e['bill']}: ours is {e['ours'] or 'no date'}, the summary has {', '.join(e['summary'])}" for e in r["other_ends"]])
     section("FAILING FOR DAYS", [f"{f['step']}: {f['days']} days, since {f['since']}" for f in r["failing"]])
+    section("OLDER KNESSETS NOT READ FOR OVER TWO WEEKS", [_behind(k) for k in r["older_not_read"]["late"]])
     section("NEEDS FIXING. If an entry of ours doesn't fit, the repeals and end dates on the site are from before", r["warnings"])
     section("Failed in this run", [f"{step}: {why}" for step, why in r["failed"].items()])
     retried = f"{run.retried} requests were tried again."
@@ -44,6 +53,14 @@ def lines(run: SyncRun) -> list[str]:
     section("Changed laws", [
         f"{c['bill']} · {c['title']} · {', '.join(c['fields'])}" + (" · its analysis was removed" if c["analysis_removed"] else "")
         for c in r["changed"]])
+    older, behind = r["older"], r["older_not_read"]
+    if older["read"]:
+        out += ["", "Older Knessets read: " + ", ".join(f"{k['term']} ({k['laws']} laws)" for k in older["read"])
+                + f". {older['new']} new, {older['changed']} changed, {len(older['missing'])} gone missing",
+                *(f"- {law['bill']} · {law['title']}" for law in older["some"])]
+    section("Older Knessets that weren't read. They are tried again every day", [_behind(k) for k in behind["failing"]])
+    if behind["never"]:
+        out += ["", f"Older Knessets never read yet: {', '.join(map(str, behind['never']))}"]
     section("End dates to read", [f"{e['bill']} · {e['why']}" for e in r["ends_to_read"]])
     section("Gone from the feed, until they return or someone looks into it", [
         f"{m['bill']} · {m['title']} · since {m['since']}" for m in r["still_missing"]])
@@ -54,6 +71,26 @@ def lines(run: SyncRun) -> list[str]:
     if r["no_final_vote"]:
         out += ["", f"No final vote yet ({len(r['no_final_vote'])}): {', '.join(map(str, r['no_final_vote']))}"]
     return out
+
+
+async def import_older() -> int:
+    handler = get_db_handler()
+    result = await run_older()
+    async with handler.session() as db:
+        never = (await not_read(db))["never"]
+    await handler.dispose()
+    if result is None:
+        print("Nothing was done: another sync is running.")
+        return 1
+    for term, laws in result.read.items():
+        print(f"Knesset {term}: {laws} laws")
+    print(f"{len(result.new)} new laws, {len(result.changed)} changed, {len(result.missing)} gone from the feed.")
+    for term, why in result.failed.items():
+        print(f"Knesset {term} FAILED: {why}")
+    if result.failed or never:
+        print("Run it again to go on from here.")
+        return 1
+    return 0
 
 
 async def main(report_only: bool) -> int:
@@ -77,7 +114,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     add_target(parser)
     parser.add_argument("--report", action="store_true", help="print the last report and do nothing else")
+    parser.add_argument("--older", action="store_true",
+                        help="read every Knesset before the 25th that wasn't read in the last day, and nothing else")
     args = parser.parse_args()
     if not args.report:
         confirm_target(args.db)
-    sys.exit(asyncio.run(main(args.report)))
+    sys.exit(asyncio.run(import_older() if args.older and not args.report else main(args.report)))

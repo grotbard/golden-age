@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { LoadError, NOT_REVIEWED } from '../components/Notes'
-import { useAxes } from '../lib/queries'
+import { FIRST_COVERED_TERM } from '../lib/covered'
+import { useAxes, useCoverage } from '../lib/queries'
 import { useTitle } from '../lib/useTitle'
 import { THRESHOLD } from '../lib/verdict'
 import { WHY_NOT_RECORDED } from '../lib/votes'
@@ -15,6 +16,7 @@ export function MethodPage() {
       <div className="mt-8 divide-y divide-line border-t-2 border-ink">
         <Part title="מאיפה המידע">
           <p>רשימת החוקים, התקצירים הרשמיים והמסמכים מגיעים מהמאגר הפתוח של הכנסת. האתר כולל כרגע חוקים שהתקבלו בקריאה שלישית, ועדיין לא החלטות ממשלה.</p>
+          <Coverage />
         </Part>
         <Part title="חוקים ששונו או בוטלו">
           <p>כל חוק מוצג כפי שהתקבל. אנחנו לא עוקבים אחרי כל שינוי, ביטול או פקיעה מאוחרים. לכן גם חוק בלי הודעת ביטול אולי תוקן, בוטל או פקע מאז.</p>
@@ -67,6 +69,22 @@ export function MethodPage() {
         </Part>
       </div>
     </div>
+  )
+}
+
+/** What older laws lack. The numbers are from the data. */
+function Coverage() {
+  const { data } = useCoverage()
+  return (
+    <>
+      <p>שמות החוקים, התאריכים, התקצירים והמסמכים הם מכל הכנסות שיש באתר. הצבעות, ביטולים, תאריכי סיום וניתוחים הם רק מהכנסת ה־{FIRST_COVERED_TERM} ואילך. בחוקים ישנים יותר לא בדקנו אם הם שונו, בוטלו או הסתיימו מאז, ולכן הם לא נספרים בתוצאות שלך. חוקים מהכנסות הקודמות נבדקים מול המאגר בערך פעם בשבוע.</p>
+      {data && data.without_summary > 0 && (
+        <p>
+          ל־{data.without_summary.toLocaleString('he-IL')} מתוך {data.laws.toLocaleString('he-IL')} החוקים באתר אין תקציר רשמי.
+          {data.summaries_since_term && ` לרוב החוקים יש תקציר רק החל מהכנסת ה־${data.summaries_since_term}.`}
+        </p>
+      )}
+    </>
   )
 }
 

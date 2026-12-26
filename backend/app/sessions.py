@@ -7,6 +7,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .knesset import read_list
+from .covered import COVERED
 from .models import Decision, KnessetSession
 from .votes import israeli_day
 
@@ -51,8 +52,8 @@ async def write_sessions(db: AsyncSession, sessions: list[KnessetSession]) -> No
 
 
 async def import_sessions(db: AsyncSession, client: httpx.AsyncClient) -> int:
-    """For every Knesset that has laws in the database."""
-    terms = set(await db.scalars(select(Decision.term).distinct())) - {None}
+    """For every covered Knesset that has laws in the database."""
+    terms = set(await db.scalars(select(Decision.term).where(COVERED).distinct()))
     if not terms:
         raise UnexpectedSessions("there are no laws yet: import the laws first")
     sessions = await read_sessions(client, terms)
