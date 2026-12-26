@@ -8,7 +8,7 @@ os.environ["GOLDEN_SECURITY__SECRET_KEY"] = secrets.token_urlsafe(32)
 import httpx
 import pytest_asyncio
 
-from app.configuration import DatabaseSettings
+from app.configuration import DatabaseSettings, settings
 from app.db import DatabaseHandler, set_db_handler
 from app.main import app
 from app.models import Base, User
@@ -30,7 +30,7 @@ async def db():
 @pytest_asyncio.fixture
 async def client(db):
     transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
+    async with httpx.AsyncClient(transport=transport, base_url="http://test", headers={"Origin": settings.frontend_url}) as c:
         yield c
 
 

@@ -8,9 +8,10 @@ from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from fastapi import FastAPI, Request, Response, status
+from fastapi.exceptions import ResponseValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import SQLAlchemyError
@@ -18,6 +19,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from .configuration import settings
 from .db import DatabaseHandler, get_db_handler
 from .routers import auth, laws, profile, trends, votes
+from .security import from_our_site
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("golden-age")
@@ -83,6 +85,37 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan,
 )
+
+# The text of these errors can hold what was being saved or sent, and that can be
+# someone's political views. So they are caught here, before the server logs them.
+
+@app.exception_handler(SQLAlchemyError)
+async def database_failed(request: Request, exc: SQLAlchemyError) -> JSONResponse:
+    log.error(
+        "Database error on %s %s: %s (%s) in: %s", request.method, request.url.path, type(exc).__name__,
+        getattr(getattr(exc, "orig", None), "sqlstate", None), getattr(exc, "statement", None),
+    )
+    return JSONResponse({"detail": "Database error"}, status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+@app.exception_handler(ResponseValidationError)
+async def answer_invalid(request: Request, exc: ResponseValidationError) -> JSONResponse:
+    log.error(
+        "Invalid response to %s %s: %s", request.method, request.url.path, sorted({e["type"] for e in exc.errors()}),
+    )
+    return JSONResponse({"detail": "Invalid response"}, status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+@app.middleware("http")
+async def only_from_our_site(request: Request, call_next):
+    if not from_our_site(request):
+        return JSONResponse({"detail": "Request from another site"}, status.HTTP_403_FORBIDDEN)
+    response = await call_next(request)
+    if request.url.path.startswith(("/api/auth", "/api/profile")):
+        # Nothing personal stays in the browser's cache on a shared computer.
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):

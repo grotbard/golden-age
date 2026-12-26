@@ -7,6 +7,7 @@ import jwt
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import RedirectResponse
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..configuration import settings
@@ -17,6 +18,7 @@ from ..security import (
     clear_session_cookie,
     create_session_token,
     get_current_user,
+    get_recent_user,
     set_session_cookie,
 )
 
@@ -37,7 +39,7 @@ class SignInFailed(Exception):
 def _back_to_site(outcome: str) -> RedirectResponse:
     """The visitor came by a link, so every outcome is a page, never raw JSON.
     The site turns `outcome` (ok, cancelled, failed) into a message."""
-    response = RedirectResponse(f"{settings.frontend_url}/?login={outcome}")
+    response = RedirectResponse(f"{settings.frontend_url}/login?login={outcome}")
     response.delete_cookie(OAUTH_STATE_COOKIE, path="/")
     return response
 
@@ -144,16 +146,20 @@ async def google_callback(
         log.warning("Google sign-in failed: %s", exc)
         return _back_to_site("failed")
 
-    user = (
-        await db.execute(select(User).where(User.google_sub == claims["sub"]))
-    ).scalar_one_or_none()
-    if user is None:
-        user = User(google_sub=claims["sub"])
-        db.add(user)
-    user.email = claims["email"].lower()
-    user.full_name = claims.get("name", "")
-    user.picture_url = claims.get("picture")
-    await db.commit()
+    try:
+        # Only ever by Google's own id, never by email.
+        user = await db.scalar(select(User).where(User.google_sub == claims["sub"]))
+        if user is None:
+            user = User(google_sub=claims["sub"])
+            db.add(user)
+        user.email = claims["email"].strip().lower()
+        # Google sends a picture with the name. We don't show it, so we don't keep it.
+        user.full_name = claims.get("name", "")
+        await db.commit()
+    except SQLAlchemyError as exc:
+        # Its text can hold the email.
+        log.error("Could not save the account after a Google sign-in: %s", type(exc).__name__)
+        return _back_to_site("failed")
 
     # Google shares identity only, never political views. The frontend loads
     # the saved profile next and offers the questionnaire if there is none.
@@ -176,9 +182,9 @@ async def logout() -> Response:
 
 @router.delete("/me", status_code=204)
 async def delete_account(
-    user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
+    user: User = Depends(get_recent_user), db: AsyncSession = Depends(get_db)
 ) -> Response:
-    """Remove the account and, by cascade, the political profile."""
+    """Remove the account and, by cascade, the political profile. Needs a recent sign-in."""
     await db.delete(user)
     await db.commit()
     response = Response(status_code=204)

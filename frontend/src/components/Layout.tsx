@@ -1,9 +1,9 @@
 import { Link, NavLink, Outlet } from 'react-router-dom'
-import { googleLoginUrl } from '../lib/api'
 import { useSession } from '../lib/session'
 import { useScroll } from '../lib/useScroll'
+import { BrowserViewsNotice } from './BrowserViewsNotice'
 import { NOT_REVIEWED } from './Notes'
-import { SignInMessage } from './SignInMessage'
+import { SignInLink } from './SignInLink'
 
 /** One square, two opposite halves: the same law from two sides. */
 export function Mark({ className = '' }: { className?: string }) {
@@ -20,7 +20,7 @@ const nav = ({ isActive }: { isActive: boolean }) =>
   `flex min-h-11 items-center border-b-[3px] pt-[3px] ${isActive ? 'border-gold font-semibold' : 'border-transparent hover:border-line'}`
 
 export function Layout() {
-  const { user, googleEnabled, logout } = useSession()
+  const { user, loading, logout, epoch } = useSession()
   useScroll()
   return (
     <div className="flex min-h-screen flex-col">
@@ -44,14 +44,17 @@ export function Layout() {
                 <span className="max-w-32 truncate">{user.full_name || user.email}</span>
                 <button className="link min-h-11" onClick={() => void logout()}>יציאה</button>
               </span>
+            ) : loading ? (
+              // Its place, until we know who is here.
+              <span aria-hidden className="btn-quiet invisible">כניסה</span>
             ) : (
-              googleEnabled && <a className="btn-quiet" href={googleLoginUrl}>כניסה</a>
+              <SignInLink className="btn-quiet">כניסה</SignInLink>
             )}
           </div>
         </div>
       </header>
 
-      <SignInMessage />
+      <BrowserViewsNotice key={`${user?.id}-${epoch}`} />
       <main id="main" tabIndex={-1} className="flex-1 outline-none"><Outlet /></main>
 
       <footer className="mt-20 bg-ink text-white">

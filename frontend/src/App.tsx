@@ -5,6 +5,7 @@ import { LawPage } from './pages/LawPage'
 import { LawsPage } from './pages/LawsPage'
 import { LegislatorPage } from './pages/LegislatorPage'
 import { LegislatorsPage } from './pages/LegislatorsPage'
+import { LoginPage } from './pages/LoginPage'
 import { MethodPage } from './pages/MethodPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { TrendListPage } from './pages/TrendListPage'
@@ -23,6 +24,7 @@ export function App() {
         <Route path="/trends" element={<TrendsPage />} />
         <Route path="/trends/:chart/:measure" element={<TrendListPage />} />
         <Route path="/views" element={<ViewsPage />} />
+        <Route path="/login" element={<LoginPage />} />
         <Route path="/method" element={<MethodPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>

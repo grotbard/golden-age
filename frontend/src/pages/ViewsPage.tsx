@@ -1,8 +1,10 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { LoadError } from '../components/Notes'
-import { googleLoginUrl } from '../lib/api'
+import { SignInLink } from '../components/SignInLink'
+import { ApiError, googleLoginUrl } from '../lib/api'
 import { useAxes } from '../lib/queries'
+import { rememberReturn } from '../lib/returnTo'
 import { useSession } from '../lib/session'
 import type { Axis, Position, Positions } from '../lib/types'
 import { useTitle } from '../lib/useTitle'
@@ -17,7 +19,7 @@ const ANSWERS = [
 
 export function ViewsPage() {
   useTitle('העמדות שלי')
-  const { loading } = useSession()
+  const { loading, user, question, accountFailed, epoch } = useSession()
   const axes = useAxes()
   return (
     <div className="wrap max-w-3xl py-10">
@@ -25,7 +27,10 @@ export function ViewsPage() {
       <p className="mt-2 text-lg">מה דעתך על כל משפט? אפשר לדלג. נושא שדילגת עליו לא ישפיע על התוצאות.</p>
       {axes.isError ? <LoadError text="לא הצלחנו לטעון את השאלון." onRetry={() => axes.refetch()} />
         : loading || !axes.data ? <Skeleton />
-        : <Questionnaire axes={axes.data} />}
+        // First the question or the error above the page: an empty form here could replace saved views.
+        : question === 'ask' ? <p className="mt-6 rounded bg-wash p-5">כדי להמשיך, צריך קודם לענות על השאלה שבראש העמוד.</p>
+        : accountFailed ? null
+        : <Questionnaire key={`${user?.id}-${epoch}`} axes={axes.data} />}
     </div>
   )
 }
@@ -37,6 +42,7 @@ function Questionnaire({ axes }: { axes: Axis[] }) {
   const [consent, setConsent] = useState(session.savedToAccount)
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
+  const [signInAgain, setSignInAgain] = useState(false)
   const answered = axes.filter((a) => draft[a.key]).length
 
   async function run(action: () => Promise<void>, then?: () => void) {
@@ -45,8 +51,10 @@ function Questionnaire({ axes }: { axes: Axis[] }) {
     try {
       await action()
       then?.()
-    } catch {
-      setError('הפעולה לא הושלמה. כדאי לנסות שוב.')
+    } catch (err) {
+      // From deleting the account, which can't be undone.
+      if (err instanceof ApiError && err.message === 'Sign in again') setSignInAgain(true)
+      else setError('הפעולה לא הושלמה. כדאי לנסות שוב.')
     }
   }
   function answer(axis: string, view: Position | undefined) {
@@ -57,10 +65,11 @@ function Questionnaire({ axes }: { axes: Axis[] }) {
   return (
     <form onSubmit={(e) => {
       e.preventDefault()
+      if (session.question === 'differ' && !consent && !confirm('בדפדפן הזה יש תשובות אחרות. השמירה תחליף אותן. להמשיך?')) return
       void run(() => session.savePositions(draft, Boolean(session.user) && consent), () => navigate('/'))
     }}>
       {!session.user && session.googleEnabled && (
-        <p className="mt-2">כבר שמרת עמדות בחשבון? <a className="link" href={googleLoginUrl}>כניסה עם Google</a></p>
+        <p className="mt-2">כבר שמרת עמדות בחשבון? <SignInLink className="link">כניסה</SignInLink></p>
       )}
 
       <div className="sticky top-0 z-10 -mx-4 mt-6 border-b border-line bg-white px-4 py-3">
@@ -96,12 +105,18 @@ function Questionnaire({ axes }: { axes: Axis[] }) {
           )}
           {session.user && (
             <button type="button" className="link min-h-11" onClick={() => {
-              if (confirm('למחוק את החשבון ואת כל העמדות השמורות בו?')) void run(session.deleteAccount, () => navigate('/'))
+              if (confirm(`למחוק את החשבון של ${session.user!.email} ואת כל העמדות השמורות בו? אי אפשר לבטל את המחיקה.`)) void run(session.deleteAccount, () => navigate('/'))
             }}>מחיקת החשבון</button>
           )}
         </div>
         {answered === 0 && <p className="mt-3 text-sm text-ink-soft">כדי לראות תוצאות צריך לענות על שאלה אחת לפחות.</p>}
         <p role="status" className="mt-3 empty:hidden">{status}</p>
+        {signInAgain && (
+          <p role="alert" className="mt-3 font-medium">
+            החשבון עוד לא נמחק. אי אפשר לבטל מחיקה, ולכן צריך להיכנס שוב ואז ללחוץ על „מחיקת החשבון” תוך 10 דקות.{' '}
+            <a className="link" href={googleLoginUrl} onClick={() => rememberReturn('/views')}>כניסה עם Google</a>
+          </p>
+        )}
         {error && <p role="alert" className="mt-3 font-medium">{error}</p>}
       </div>
     </form>
