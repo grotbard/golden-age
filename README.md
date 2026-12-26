@@ -41,7 +41,9 @@ An entry can come from the published law instead, with its link, when someone ha
 it. Nothing can check that quote automatically.
 
 An extension is linked to the law that set the previous end only when that law is
-certain. Otherwise the entry says why it isn't.
+certain. Otherwise the entry says why it isn't. `KNOWN_OUTCOMES`, in the same file,
+lists the later laws that made a temporary one permanent or set a new arrangement
+after it. We can miss one whose summary doesn't mention the earlier law.
 
 `.venv/bin/python -m scripts.end_dates` prints what a person has to check: the laws on
 which the two readings differed, every analysed law past its date, 20 random others,

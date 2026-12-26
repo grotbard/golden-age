@@ -4,7 +4,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
 
 from .axes import AXES_BY_KEY
-from .models import Basis, Scope, Validity, VoteMethod, VoteResult
+from .models import Basis, Scope, Step, Validity, VoteMethod, VoteResult
 
 
 class _Orm(BaseModel):
@@ -94,10 +94,17 @@ class ValidityOut(_Orm):
     # The last known extension. Its date is null when its summary states none.
     extended_by: LawRef | None
     extended_until: date | None
+    # The last step: the law that made it permanent or replaced it, and the new end, if stated.
+    followed_by: LawRef | None
+    outcome: Step | None
+    followed_until: date | None
+    followed_at_latest: bool
 
 
 class ValidityDetail(ValidityOut):
     quote: str | None
+    # The end the summary states, when it isn't the published law's.
+    summary_until: date | None
 
 
 class DecisionListItem(_Orm):

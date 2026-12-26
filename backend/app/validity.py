@@ -15,8 +15,8 @@ from datetime import date
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .known_validity import KNOWN_VALIDITY, KnownValidity
-from .models import Basis, Decision, DecisionSource, Repeal, Scope, Validity
+from .known_validity import KNOWN_OUTCOMES, KNOWN_VALIDITY, KnownOutcome, KnownValidity
+from .models import Basis, Decision, DecisionSource, Repeal, Scope, Step, Validity
 
 
 class InvalidValidity(Exception):
@@ -83,6 +83,11 @@ def may_be_temporary(title: str, summary: str | None) -> bool:
     )
 
 
+# After these the arrangement is temporary again, with the later law's own end.
+NEW_END = (Step.renewed, Step.replaced)
+KNESSET_FILES = "https://fs.knesset.gov.il/"
+
+
 def _problem(entry: KnownValidity, law: Decision, changed: bool) -> str | None:
     """Why the entry can't be shown, or None."""
     summary = law.official_summary or ""
@@ -94,8 +99,13 @@ def _problem(entry: KnownValidity, law: Decision, changed: bool) -> str | None:
         if entry.valid_until or entry.quote or entry.extends:
             return "nothing ends, yet it has a date, a quote or an extension"
         return None
-    if entry.law_url and not (entry.quote and entry.law_url.startswith("https://fs.knesset.gov.il/")):
+    if entry.law_url and not (entry.quote and entry.law_url.startswith(KNESSET_FILES)):
         return "an entry from the published law needs its quote and its address at the Knesset"
+    if entry.summary_until and not (
+        entry.law_url and entry.valid_until and entry.summary_until.year != entry.valid_until.year
+        and (changed or entry.summary_until in dates_in(summary))
+    ):
+        return "`summary_until` is for a published law whose summary states another year"
     if entry.quote is None:
         if entry.valid_until:
             return "a date needs a quote"
@@ -114,10 +124,13 @@ def _problem(entry: KnownValidity, law: Decision, changed: bool) -> str | None:
 
 
 async def check_validity(
-    db: AsyncSession, known: Sequence[KnownValidity] | None = None
+    db: AsyncSession,
+    known: Sequence[KnownValidity] | None = None,
+    outcomes: Sequence[KnownOutcome] = (),
 ) -> ValidityResult:
-    """Check the list against the stored laws. Only reads."""
-    known = KNOWN_VALIDITY if known is None else known
+    """Check the lists against the stored laws. Only reads."""
+    if known is None:
+        known, outcomes = KNOWN_VALIDITY, KNOWN_OUTCOMES
     laws = {
         int(law.external_id): law
         for law in await db.scalars(
@@ -151,6 +164,24 @@ async def check_validity(
                 result.to_read[bill] = "not read yet"
 
     repealed = set(await db.scalars(select(Repeal.decision_id)))
+
+    def follows(bill: int, earlier: int, verb: str) -> bool:
+        """Whether the chain of the earlier law can go on to this one."""
+        before = entries.get(earlier)
+        if before is None or before.scope is Scope.none:
+            if earlier not in changed:
+                errors.append(f"bill {bill} {verb} {earlier}, which is not listed as temporary")
+        elif len(before.extends) > 1:
+            # Its end isn't one: following it could show another provision's date.
+            errors.append(f"bill {bill} {verb} {earlier}, which extended several provisions")
+        elif _order(laws[bill]) <= _order(laws[earlier]):
+            errors.append(f"bill {bill} {verb} {earlier}, which is not an earlier law")
+        else:
+            return True
+        return False
+
+    # {earlier bill: the very next law and what it did}
+    following: dict[int, tuple[int, Step]] = {}
     # {earlier bill: the law that extended it, and until when}. With several, the last one published.
     later: dict[int, tuple[KnownValidity, date | None]] = {}
     for entry in entries.values():
@@ -158,40 +189,82 @@ async def check_validity(
             if step.bill is None:
                 continue
             until = step.until or entry.valid_until
-            earlier = entries.get(step.bill)
-            if earlier is None or earlier.scope is Scope.none:
-                if step.bill not in changed:
-                    errors.append(f"bill {entry.bill} extends {step.bill}, which is not listed as temporary")
-            elif len(earlier.extends) > 1:
-                # Its end isn't one: following it could show another provision's date.
-                errors.append(f"bill {entry.bill} extends {step.bill}, which extended several provisions")
-            elif _order(laws[entry.bill]) <= _order(laws[step.bill]):
-                errors.append(f"bill {entry.bill} extends {step.bill}, which is not an earlier law")
-            elif until and earlier.valid_until and until <= earlier.valid_until:
+            if not follows(entry.bill, step.bill, "extends"):
+                continue
+            earlier = entries[step.bill]
+            if until and earlier.valid_until and until <= earlier.valid_until:
                 errors.append(f"bill {entry.bill} ends before bill {step.bill}, which it extends")
-            elif laws[entry.bill].id in repealed:
+                continue
+            if step.bill not in following or _order(laws[entry.bill]) > _order(laws[following[step.bill][0]]):
+                following[step.bill] = entry.bill, Step.extended
+            if laws[entry.bill].id in repealed:
                 result.to_read[step.bill] = f"extended by bill {entry.bill}, which was repealed"
             elif step.bill not in later or _order(laws[entry.bill]) > _order(laws[later[step.bill][0].bill]):
                 later[step.bill] = entry, until
+    # {earlier bill: what came after the last extension}
+    ends: dict[int, KnownOutcome] = {}
+    for step in outcomes:
+        name = f"bill {step.bill} after {step.earlier}"
+        law, entry = laws.get(step.bill), entries.get(step.bill)
+        if law is None:
+            errors.append(f"bill {step.bill} is not stored")
+            continue
+        if not follows(step.bill, step.earlier, "follows"):
+            continue
+        if (step.confirmed_by is None) != (step.confirmed_on is None):
+            errors.append(f"{name}: a confirmation needs both a role and a day")
+        elif step.how is Step.extended or step.earlier in following:
+            errors.append(f"{name}: an extension belongs in `extends`, and one law continues another")
+        elif step.law_url and not step.law_url.startswith(KNESSET_FILES):
+            errors.append(f"{name}: the published law needs its address at the Knesset")
+        elif not step.law_url and step.bill not in listed:
+            errors.append(f"{name}: a quote from a summary needs that law in the list")
+        elif not step.law_url and step.quote not in (law.official_summary or ""):
+            if step.bill not in changed:
+                errors.append(f"{name}: not in the summary: {step.quote}")
+        elif step.how in NEW_END and (entry is None or entry.scope is Scope.none):
+            if step.bill not in changed:
+                errors.append(f"{name}: the new arrangement is not listed as temporary")
+        else:
+            following[step.earlier] = step.bill, step.how
+            if law.id in repealed:
+                result.to_read[step.earlier] = f"followed by bill {step.bill}, which was repealed"
+            else:
+                ends[step.earlier] = step
     if errors:
         raise InvalidValidity("app/known_validity.py: " + "; ".join(errors))
 
     for entry in entries.values():
         chain, until = [entry], None
         # Every step goes to a later law, so this ends.
-        while (following := later.get(chain[-1].bill)) is not None:
-            chain.append(following[0])
-            until = following[1]
+        while (extension := later.get(chain[-1].bill)) is not None:
+            chain.append(extension[0])
+            until = extension[1]
         extended = len(chain) > 1
         # The notice is confirmed only when a person confirmed all it says.
-        confirmed = all(e.confirmed_by and e.bill not in changed for e in chain)
+        said_by: list[KnownValidity | KnownOutcome] = [*chain]
+        end, new = ends.get(chain[-1].bill), None
+        if end:
+            said_by.append(end)
+            if end.how in NEW_END:
+                new = entries[end.bill]
+                said_by.append(new)
+        confirmed = all(e.confirmed_by and e.bill not in changed for e in said_by)
+        next_bill, next_step = following.get(entry.bill, (None, None))
         result.rows[laws[entry.bill].id] = {
             "scope": entry.scope,
             "valid_until": entry.valid_until,
             "quote": entry.quote,
             "law_url": entry.law_url,
+            "summary_until": entry.summary_until,
             "extended_by_id": laws[chain[-1].bill].id if extended else None,
             "extended_until": until,
+            "followed_by_id": laws[end.bill].id if end else None,
+            "outcome": end.how if end else None,
+            "followed_until": new.valid_until if new else None,
+            "followed_at_latest": bool(end and end.at_latest),
+            "next_id": laws[next_bill].id if next_bill else None,
+            "next_step": next_step,
             "basis": Basis.person if confirmed else Basis.ai,
             "confirmed_by": entry.confirmed_by if confirmed else None,
             "confirmed_on": entry.confirmed_on if confirmed else None,
@@ -200,10 +273,12 @@ async def check_validity(
 
 
 async def apply_validity(
-    db: AsyncSession, known: Sequence[KnownValidity] | None = None
+    db: AsyncSession,
+    known: Sequence[KnownValidity] | None = None,
+    outcomes: Sequence[KnownOutcome] = (),
 ) -> ValidityResult:
-    """Make the database say exactly what the list says. Runs after the repeals."""
-    result = await check_validity(db, known)
+    """Make the database say exactly what the lists say. Runs after the repeals."""
+    result = await check_validity(db, known, outcomes)
     stored = {row.decision_id: row for row in await db.scalars(select(Validity))}
     for decision_id, fields in result.rows.items():
         row = stored.pop(decision_id, None)

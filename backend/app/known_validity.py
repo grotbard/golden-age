@@ -7,7 +7,7 @@ someone reads the summary again, or the law itself.
 from dataclasses import dataclass
 from datetime import date
 
-from .models import Scope
+from .models import Scope, Step
 
 BEFORE = "passed before the 25th Knesset, so it isn't stored here"
 REGULATIONS = "emergency regulations, not a law"
@@ -45,9 +45,30 @@ class KnownValidity:
     # Set when someone read the published law and the quote is from there, not
     # from the summary: where that text is.
     law_url: str | None = None
+    # With `law_url`: the end that the summary states instead, in another year.
+    summary_until: date | None = None
     # The two readings differed, so a person checks this one first.
     disputed: bool = False
     # A role such as "site owner", never a name: this file is public.
+    confirmed_by: str | None = None
+    confirmed_on: date | None = None
+
+
+@dataclass(frozen=True)
+class KnownOutcome:
+    """What a later law did with a temporary one, other than extend it."""
+
+    # The later law. It may be one in which nothing ends, or that isn't listed here.
+    bill: int
+    # The law that set the last end before it.
+    earlier: int
+    how: Step
+    # The words that say so, from the later law's summary.
+    quote: str
+    # Set when the quote is from the published law: where that text is.
+    law_url: str | None = None
+    # The new arrangement can end before its date.
+    at_latest: bool = False
     confirmed_by: str | None = None
     confirmed_on: date | None = None
 
@@ -155,6 +176,8 @@ KNOWN_VALIDITY: tuple[KnownValidity, ...] = (
     # חוק התוכנית לסיוע כלכלי (הוראת שעה) (תעסוקה), התשפ"ו-2026
     KnownValidity(1056979, WHOLE, "d4577be7267b",
                   quote="במהלך מבצע שאגת הארי"),
+    # חוק התוכנית לסיוע כלכלי (הוראת שעה) (סיוע לעסקים ולמוסדות ציבור), התשפ"ו-2026
+    KnownValidity(1056982, WHOLE, "e3b0c44298fc"),
     # חוק לתיקון פקודת סדר הדין הפלילי (מעצר וחיפוש) (מס' 19 - הוראת שעה), התשפ"ו-2026
     KnownValidity(1057200, WHOLE, "c1f3d04822ad",
                   date(2027, 6, 30),
@@ -463,6 +486,7 @@ KNOWN_VALIDITY: tuple[KnownValidity, ...] = (
                   'ועד יום כ"ה בתמוז התשפ"ד (31 ביולי 2024)',
                   extends=(Extends("הוראת השעה בעניין הסדר השחרור המנהלי המורחב", 2200651),),
                   law_url="https://fs.knesset.gov.il/25/law/25_lsr_2997882.pdf",
+                  summary_until=date(2023, 7, 31),
                   disputed=True),
     # חוק סיוע לסטודנטים ששירתו במילואים (תיקוני חקיקה והוראת שעה), התשפ"ד-2024
     KnownValidity(2208658, PART, "05cc5c2aee57",
@@ -1104,6 +1128,8 @@ KNOWN_VALIDITY: tuple[KnownValidity, ...] = (
                   date(2025, 6, 30),
                   'תוקפו של החוק הוארך לתקופת זמן נוספת ועד ליום ד\' בתמוז התשפ"ה (30 ביוני 2025)',
                   extends=(Extends("החוק לייעול האכיפה והפיקוח העירוניים ברשויות המקומיות", 2225771),)),
+    # חוק נוכחות עורך דין בחקירת קטינים ואנשים עם מוגבלות (תיקוני חקיקה והוראת שעה), התשפ"ו-2026
+    KnownValidity(2229019, PART, "e3b0c44298fc"),
     # חוק סדר הדין הפלילי (תיקון מס' 101), התשפ"ו-2025
     KnownValidity(2229020, WHOLE, "c09a5833d29d",
                   date(2025, 12, 31),
@@ -1130,6 +1156,8 @@ KNOWN_VALIDITY: tuple[KnownValidity, ...] = (
                   date(2025, 11, 17),
                   'עד ליום כ"ו בחשוון התשפ"ו (17 בנובמבר 2025)',
                   extends=(Extends("חוק התמודדות עם תקיפות סייבר חמורות במגזר השירותים הדיגיטליים ושירותי האחסון (הוראת שעה – חרבות ברזל)", 2218539),)),
+    # חוק שיפוט בתי דין רבניים (נישואין וגירושין) (תיקון מס' 6 - הוראת שעה), התשפ"ו-2025
+    KnownValidity(2229723, WHOLE, "e3b0c44298fc"),
     # חוק חדלות פירעון ושיקום כלכלי (תיקון מס' 9), התשפ"ו-2026
     KnownValidity(2229878, NONE, "bf0cbfe77eb0"),
     # חוק משפחות חיילים שנספו במערכה (תגמולים ושיקום) (תיקון מס' 47), התשפ"ו-2026
@@ -1171,6 +1199,8 @@ KNOWN_VALIDITY: tuple[KnownValidity, ...] = (
                   date(2025, 11, 15),
                   'הוארך תוקפו עד ליום כ"ד בחשוון התשפ"ו (15 בנובמבר 2025)',
                   extends=(Extends('חוק שירות לאומי-אזרחי, התשע"ד–2014', 2219100),)),
+    # חוק הטבות מס ליישוב אזור קו עימות מזרחי (הוראת שעה), התשפ"ו–2026
+    KnownValidity(2232339, WHOLE, "e3b0c44298fc"),
     # חוק שירות אזרחי (תיקון מס' 7), התשפ"ה-2025
     KnownValidity(2232444, NONE, "477612770e76"),
     # חוק להשתתפותם של העובדים ובעלי תפקיד בשירות הציבורי, בצעדים לייצוב המצב הפיסקלי במדינה במהלך השנים 2025 ו-2026 (הוראת שעה) (תיקון מס' 2), התשפ"ה-2025
@@ -1207,6 +1237,8 @@ KNOWN_VALIDITY: tuple[KnownValidity, ...] = (
     # חוק התוכנית לסיוע כלכלי (הוראת שעה - חרבות ברזל), התשפ"ה-2025
     KnownValidity(2233694, WHOLE, "a93432af599b",
                   quote='במהלך מבצע "עם כלביא"'),
+    # חוק עידוד יישוב עירוני מעורב (הוראת שעה), התשפ"ו–2026
+    KnownValidity(2233804, WHOLE, "e3b0c44298fc"),
     # חוק לתיקון ולהארכת תוקפן של תקנות שעת חירום (חרבות ברזל) (פגישה עם עורך דין של עצור בעבירת ביטחון) (תיקון מס' 6), התשפ"ה-2025
     KnownValidity(2233919, WHOLE, "0a426cf890b9",
                   date(2026, 1, 29),
@@ -1217,6 +1249,8 @@ KNOWN_VALIDITY: tuple[KnownValidity, ...] = (
                   date(2026, 1, 29),
                   "ההארכה שנקבעה בחוק זה היא עד ליום ה-29 בינואר 2026",
                   extends=(Extends("תקנות שעת החירום, המאריכות את תקופות המעצרים", 2227649),)),
+    # חוק קיום דיונים בהיוועדות חזותית בעת הכרזה על הגבלה (עצורים, אסירים וכלואים) (הוראת שעה), התשפ"ו-2026
+    KnownValidity(2234330, WHOLE, "e3b0c44298fc"),
     # חוק התמודדות עם תקיפות סייבר חמורות במגזר השירותים הדיגיטליים ושירותי האחסון (הוראת שעה – חרבות ברזל) (תיקון מס' 3), התשפ"ה-2025
     KnownValidity(2234441, WHOLE, "479baa8f41e5",
                   date(2026, 1, 31),
@@ -1247,4 +1281,41 @@ KNOWN_VALIDITY: tuple[KnownValidity, ...] = (
     # חוק מימון מפלגות (תיקון מס' 46 – הוראת שעה), התשפ"ו–2026
     KnownValidity(2244713, WHOLE, "943b1b9fb9db",
                   quote="בבחירות לכנסת ה-26"),
+)
+
+# A law that made permanent only some of the earlier rules is a `permanent_changed`.
+KNOWN_OUTCOMES: tuple[KnownOutcome, ...] = (
+    # חוק לייעול האכיפה והפיקוח העירוניים ברשויות המקומיות (הוראת שעה) (תיקון מס' 18), התשפ"ה–2025
+    KnownOutcome(2229620, 2233647, Step.permanent,
+                 'חוק לייעול האכיפה והפיקוח העירוניים ברשויות המקומיות (הוראת שעה), התשע"א-2011, יהפוך להוראת קבע'),
+    # חוק שחרור על־תנאי ממאסר (תיקון מס' 17 – הוראת שעה) (תיקון מס' 4), התשפ"ה-2025
+    KnownOutcome(2224368, 2208654, Step.permanent,
+                 "נקבע כי הוראת השעה תהפוך להסדר קבוע"),
+    # חוק גיל פרישה (הורה שילדו נפטר) (הוראת שעה) (תיקון מס' 3), התשפ"ה–2025
+    KnownOutcome(2199188, 2212495, Step.permanent,
+                 "החוק יהפוך מהוראת שעה להוראה קבועה"),
+    # חוק חדלות פירעון ושיקום כלכלי (תיקון מס' 9), התשפ"ו-2026
+    KnownOutcome(2229878, 2223555, Step.permanent_changed,
+                 "תיקון זה לחוק מעגן כהסדר קבע, בשינויים מסוימים, את הוראת השעה שנקבעה בעבר בתיקון מספר 4 לחוק"),
+    # חוק לתיקון דיני הראיות (הגנת ילדים) (תיקון מס' 20), התשפ"ו-2025
+    KnownOutcome(1046149, 2211939, Step.permanent_changed,
+                 "עוגנה כהוראת קבע. ואולם, נמחקה הוראת השעה בדבר חובה להיוועץ בחוקר ילדים"),
+    # חוק התכנון והבנייה (תיקון מס' 163), התשפ"ה–2025
+    # Section 6 moves the temporary section 11 into the main law and cancels section 12.
+    KnownOutcome(2222182, 2211683, Step.permanent_changed,
+                 'בחוק התכנון והבנייה (תיקון מס\' 149 והוראת שעה), התשפ"ד-2023',
+                 law_url="https://fs.knesset.gov.il/25/law/25_lsr_7816298.pdf"),
+    # חוק לשכת עורכי הדין (תיקון מס' 46), התשפ"ה-2025
+    KnownOutcome(2230250, 2212768, Step.permanent_identical,
+                 "החוק ייכנס לתוקף עם סיומה של הוראת שעה הקובעת הסדר זהה להסדר זה"),
+    # חוק לתיקון פקודת סדר הדין הפלילי (מעצר וחיפוש) (מס' 19 - הוראת שעה), התשפ"ו-2026
+    KnownOutcome(1057200, 2233299, Step.renewed,
+                 "נקבע ההסדר מחדש כהוראת שעה"),
+    # חוק רישוי שירותים ומקצועות בענף הרכב (תיקון מס' 13), התשפ"ה-2025
+    KnownOutcome(2229710, 2208655, Step.replaced,
+                 "הוראות שעה חדשות בנושא ייבוא רכב, המחליפות את הוראות השעה הקודמות"),
+    # חוק הפצת שידורים באמצעות תחנות שידור ספרתיות (תיקון מס' 8 – הוראת שעה), התשפ"ו–2026
+    KnownOutcome(1045979, 2227650, Step.replaced,
+                 "הוראת השעה קובעת הסדר חדש לעניין תשלום דמי ההפצה",
+                 at_latest=True),
 )

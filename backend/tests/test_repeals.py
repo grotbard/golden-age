@@ -123,6 +123,7 @@ async def test_the_import_reads_every_knesset_and_saves_all_or_nothing(db, monke
 
         monkeypatch.setattr(repeals, "KNOWN_REPEALS", (KNOWN,))
         monkeypatch.setattr("app.validity.KNOWN_VALIDITY", ())
+        monkeypatch.setattr("app.validity.KNOWN_OUTCOMES", ())
         result = await knesset.import_laws(db, client)
     assert (result.new, result.refreshed, result.to_review) == (2, 0, 1)
     assert "KnessetNum ge 25" in asked[0]

@@ -15,7 +15,8 @@ beforeEach(() => void vi.useFakeTimers({ now: new Date('2025-12-31T22:30:00Z') }
 afterEach(() => void vi.useRealTimers())
 
 const until = (valid_until: string | null, more: Partial<Validity> = {}): Validity =>
-  ({ scope: 'whole', valid_until, source: 'summary', law_url: null, basis: 'ai', extended_by: null, extended_until: null, ...more })
+  ({ scope: 'whole', valid_until, source: 'summary', law_url: null, basis: 'ai', extended_by: null, extended_until: null,
+    followed_by: null, outcome: null, followed_until: null, followed_at_latest: false, ...more })
 const later = { id: 9, title: 'חוק מאריך', published_at: null }
 const REPEAL: Law['repeal'] = { effective_on: '2025-01-01', basis: 'ai', source_url: 'https://x', repealing: later }
 const law = (validity: Validity | null, more: Partial<Law> = {}): Law => ({
@@ -25,9 +26,9 @@ const law = (validity: Validity | null, more: Partial<Law> = {}): Law => ({
 const VIEWS = { economy: { position: 2, importance: 1 } }
 const row = (l: Law, summaries: Summaries = {}) =>
   render(<LawRow law={l} verdict={{ kind: 'positive', score: 1, contributions: [] }} summaries={summaries} />, '/laws', null, [])
-const page = (validity: Validity | null, more: Partial<LawDetail> = {}, quote: string | null = null) =>
+const page = (validity: Validity | null, more: Partial<LawDetail> = {}, quote: string | null = null, summary_until: string | null = null) =>
   render(<Routes><Route path="/laws/:id" element={<LawPage />} /></Routes>, '/laws/7', VIEWS, [[['axes'], []], [['law', '7'], {
-    ...law(validity), validity: validity && { ...validity, quote }, official_summary: 'תקציר', plain_summary: null, initiative: null, source_url: 'https://x', documents: [],
+    ...law(validity), validity: validity && { ...validity, quote, summary_until }, official_summary: 'תקציר', plain_summary: null, initiative: null, source_url: 'https://x', documents: [],
     analysis_model: 'm', analysis_partial: false, tags: [], ...more,
   }]])
 const text = (html: string) => html.replace(/<[^>]+>/g, '')
@@ -124,6 +125,38 @@ it('links to the published law when the date is from there', () => {
   expect(text(html)).toContain(`לפי נוסח החוק, תוקף החוק היה עד ${day('2024-07-31')}. ייתכן שהוארך.`)
   expect(html).toContain('href="https://fs.knesset.gov.il/x.pdf"')
   expect(html).not.toContain('לפי התקציר, ')
+})
+
+it.each([
+  ['permanent', 'ההסדר הפך לקבוע בחוק מאוחר יותר.'],
+  ['permanent_changed', 'ההסדר הפך לקבוע, בשינויים, בחוק מאוחר יותר.'],
+  ['permanent_identical', 'הסדר זהה נקבע כקבוע בחוק מאוחר יותר.'],
+] as const)('a law made permanent (%s) leaves the past date group and shows no date', (outcome, said) => {
+  const made = until('2024-03-31', { extended_by: later, extended_until: '2025-06-30', followed_by: { ...later, id: 11 }, outcome })
+  expect(groupOf(law(made))).toBe('standing')
+  const html = page(made)
+  expect(text(html)).toContain(`החוק נקבע לזמן מוגבל. ${said}`)
+  expect(html).toContain('href="/laws/11"')
+  expect(text(html)).not.toMatch(/תוקף החוק היה|ייתכן שהוארך|הוארך עד|התאריך זוהה|כשהתקבל/)
+  expect(text(page({ ...made, scope: 'part' }))).toContain(`חלק מהחוק נקבע לזמן מוגבל. ${said}`)
+  expect(groupOf(law(made, { repeal: REPEAL }))).toBe('repealed')
+})
+
+it.each([
+  ['renewed', '2027-06-30', false, `הסדר דומה נקבע מחדש בחוק מאוחר יותר, עד ${day('2027-06-30')}.`],
+  ['replaced', null, false, 'הסדר חדש נקבע בחוק מאוחר יותר.'],
+  ['replaced', '2029-04-01', true, `הסדר חדש נקבע בחוק מאוחר יותר, עד ${day('2029-04-01')} לכל המאוחר.`],
+] as const)('a law followed by a new arrangement (%s, %s) stays past its date', (outcome, followed_until, followed_at_latest, said) => {
+  const old = until('2024-03-31', { followed_by: later, outcome, followed_until, followed_at_latest })
+  expect(groupOf(law(old))).toBe('past_date')
+  expect(text(row(law(old)))).toContain(`תוקף החוק היה עד ${day('2024-03-31')}. ${said}`)
+  expect(text(row(law(old)))).not.toContain('ייתכן שהוארך')
+})
+
+it('says on the law page when the summary states another year', () => {
+  const fromLaw = until('2024-07-31', { source: 'law', law_url: 'https://fs.knesset.gov.il/x.pdf' })
+  expect(text(page(fromLaw, {}, 'x', '2023-07-31'))).toContain('בתקציר הרשמי נכתבה שנה אחרת, 2023. התאריך כאן הוא מנוסח החוק.')
+  expect(text(page(fromLaw))).not.toContain('שנה אחרת')
 })
 
 it('drops the AI sentence only when a person confirmed the date', () => {

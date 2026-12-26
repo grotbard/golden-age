@@ -14,13 +14,19 @@ from datetime import datetime
 from sqlalchemy import select
 
 from app.db import get_db_handler
-from app.known_validity import KNOWN_VALIDITY
-from app.models import Basis, Decision, Scope, Validity
+from app.known_validity import KNOWN_OUTCOMES, KNOWN_VALIDITY
+from app.models import Basis, Decision, Scope, Step, Validity
 from app.validity import check_validity
 from app.votes import ISRAEL
 
 SAMPLE = 20
 SCOPES = {Scope.whole: "the whole law", Scope.part: "a part of it", Scope.none: "nothing"}
+STEPS = {
+    Step.permanent: "made permanent", Step.permanent_changed: "made permanent, with changes,",
+    Step.permanent_identical: "an identical arrangement made permanent",
+    Step.renewed: "a similar arrangement set again", Step.replaced: "replaced by a new arrangement",
+}
+OUTCOMES = {str(step.bill): step for step in KNOWN_OUTCOMES}
 DISPUTED = {str(entry.bill) for entry in KNOWN_VALIDITY if entry.disputed}
 
 
@@ -28,10 +34,16 @@ def entry(law: Decision, row: Validity) -> str:
     until = row.valid_until or "no date stated"
     if row.extended_by:
         until = f"{until}, extended until {row.extended_until or 'an unstated date'} by {row.extended_by.title}"
+    after = "none known"
+    if row.followed_by:
+        step = OUTCOMES[row.followed_by.external_id]
+        until_new = f" until {row.followed_until}" if row.followed_until else ""
+        after = f'{STEPS[row.outcome]}{until_new} by {row.followed_by.title} ({step.law_url or "its summary"}: "{step.quote}")'
     return "\n".join([
         f"### {law.title}",
         f"- Temporary: {SCOPES[row.scope]}",
         f"- Until: {until}",
+        f"- Afterwards: {after}",
         f"- Quote: {row.quote or ('none' if row.scope is Scope.none else 'none: temporary by its title only')}",
         f"- Quoted from: {row.law_url or 'the official summary'}",
         f"- Text: {law.source_url}",
@@ -55,6 +67,8 @@ async def main(seed: int) -> None:
     await handler.dispose()
 
     def past(law: Decision, row: Validity) -> bool:
+        if row.outcome and row.outcome.value.startswith("permanent"):
+            return False
         end = row.extended_until if row.extended_by_id else row.valid_until
         return law.analyzed_at is not None and end is not None and end < today
 

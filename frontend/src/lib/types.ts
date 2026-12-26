@@ -54,6 +54,9 @@ export interface Repealed extends RepealBase {
 }
 
 /** Until when a law was set. Days are Israeli, YYYY-MM-DD, and the last one is included. */
+/** What a later law did with a temporary one, other than extend it. */
+export type Outcome = 'permanent' | 'permanent_changed' | 'permanent_identical' | 'renewed' | 'replaced'
+
 export interface Validity {
   scope: 'whole' | 'part'
   /** null: no date is stated, only that it is temporary. */
@@ -65,6 +68,19 @@ export interface Validity {
   /** The last known extension. Its date is null when its summary states none. */
   extended_by: LawRef | null
   extended_until: string | null
+  /** The last step: the law that made it permanent or replaced it, and the new end, if stated. */
+  followed_by: LawRef | null
+  outcome: Outcome | null
+  followed_until: string | null
+  /** The new arrangement can end before that date. */
+  followed_at_latest: boolean
+}
+
+export interface ValidityDetail extends Validity {
+  /** The words that say so, or null when only the title does. */
+  quote: string | null
+  /** The end the summary states, when it isn't the published law's. */
+  summary_until: string | null
 }
 
 export interface Law {
@@ -87,8 +103,7 @@ export interface Law {
 export type Summaries = Record<string, { plain?: string; official?: string }>
 
 export interface LawDetail extends Law {
-  /** `quote`: the words that say so, or null when only the title does. */
-  validity: (Validity & { quote: string | null }) | null
+  validity: ValidityDetail | null
   tags: TagDetail[]
   plain_summary: string | null
   initiative: string | null
