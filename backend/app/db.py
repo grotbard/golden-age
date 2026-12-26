@@ -68,7 +68,8 @@ class DatabaseHandler:
                 pool_recycle=self._config.pool_recycle_seconds,
                 pool_pre_ping=self._config.pool_pre_ping,
             )
-        engine = create_async_engine(self._config.url, **kwargs)
+        # The values can be someone's political views, and errors end up in logs.
+        engine = create_async_engine(self._config.url, hide_parameters=True, **kwargs)
 
         if self._config.is_sqlite:
             # SQLite ships with foreign keys disabled, so ON DELETE CASCADE

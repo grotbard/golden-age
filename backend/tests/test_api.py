@@ -49,7 +49,7 @@ async def test_deleting_account_deletes_views(client, auth, db):
 async def test_failed_google_sign_in_returns_to_the_site(client, query, outcome):
     res = await client.get(f"/api/auth/google/callback?{query}")
     assert res.status_code == 307
-    assert res.headers["location"] == f"{settings.frontend_url}/?login={outcome}"
+    assert res.headers["location"] == f"{settings.frontend_url}/login?login={outcome}"
     assert "golden_session" not in res.headers.get("set-cookie", "")
 
 
@@ -59,7 +59,7 @@ async def test_google_errors_return_to_the_site(client, monkeypatch):
 
     monkeypatch.setattr(auth_router, "_google_claims", unreachable)
     res = await client.get("/api/auth/google/callback?code=x&state=y")
-    assert res.headers["location"].endswith("/?login=failed")
+    assert res.headers["location"].endswith("/login?login=failed")
 
 
 async def test_google_sign_in_opens_a_session(client, monkeypatch):
@@ -68,5 +68,5 @@ async def test_google_sign_in_opens_a_session(client, monkeypatch):
 
     monkeypatch.setattr(auth_router, "_google_claims", claims)
     res = await client.get("/api/auth/google/callback?code=x&state=y")
-    assert res.headers["location"].endswith("/?login=ok")
+    assert res.headers["location"].endswith("/login?login=ok")
     assert (await client.get("/api/auth/me")).json()["email"] == "new@example.com"

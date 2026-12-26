@@ -18,6 +18,11 @@ Views are never sent to an AI provider. Without an account they stay in the
 browser; signed-in users can choose to save them, and can delete them any time.
 Google sign-in provides identity only: Google does not share political views.
 
+Several people may share a computer. Signing in never uploads the answers kept in
+the browser, and never shows them as the account's until its owner says they are
+(`frontend/src/lib/browserViews.ts`). Deleting the account needs a sign-in from the
+last ten minutes. Errors that could hold someone's views are logged without values.
+
 ## Repealed laws
 
 The feed doesn't say when a later law repeals an earlier one, so
@@ -111,6 +116,9 @@ Tests: `.venv/bin/python -m pytest -q` in `backend`; `npm run typecheck && npm t
 
 For Google sign-in, create a Web OAuth client with the redirect URI
 `http://localhost:8000/api/auth/google/callback` and fill in `GOLDEN_GOOGLE__*`.
+Without them `/login` says that sign-in isn't available yet. Requests that change
+something are accepted only from `GOLDEN_FRONTEND_URL` and `GOLDEN_PUBLIC_API_URL`,
+so both must be the addresses that visitors really use.
 
 The home page explains the site with one law. Set `GOLDEN_EXAMPLE_BILL` to the
 Knesset bill id of an analysed law to choose it; without one the page has no example.
