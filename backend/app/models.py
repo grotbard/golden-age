@@ -375,3 +375,19 @@ class KnessetSession(Base):
     start_date: Mapped[date] = mapped_column(Date)
     # Null while it is still running.
     end_date: Mapped[date | None] = mapped_column(Date)
+
+
+class BillCounts(Base):
+    """How many private bills one Knesset had. Only passed bills are stored as
+    laws, so these are counts, each with the feed query it came from."""
+
+    __tablename__ = "bill_counts"
+
+    term: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    submitted: Mapped[int] = mapped_column(Integer)
+    passed: Mapped[int] = mapped_column(Integer)
+    # Merged into any other bill, and into one that passed, directly or through others.
+    merged: Mapped[int] = mapped_column(Integer)
+    merged_into_passed: Mapped[int] = mapped_column(Integer)
+    source_url: Mapped[str] = mapped_column(Text)
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

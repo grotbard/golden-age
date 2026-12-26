@@ -1,5 +1,5 @@
 import { LoadError } from '../components/Notes'
-import { PaceChart } from '../components/PaceChart'
+import { ChartFrame } from '../components/ChartFrame'
 import { formatDate } from '../lib/format'
 import { useTrends } from '../lib/queries'
 import { useTitle } from '../lib/useTitle'
@@ -16,7 +16,7 @@ export function TrendsPage() {
         {isError ? <LoadError text="לא הצלחנו לטעון את הנתונים." onRetry={() => refetch()} />
           : !data ? <div data-loading aria-hidden className="h-96 rounded bg-wash" />
           : data.charts.length === 0 ? <p>הנתונים עוד לא נטענו לאתר.</p>
-          : data.charts.map((chart) => <PaceChart key={chart.key} chart={chart} />)}
+          : data.charts.map((chart) => <ChartFrame key={chart.key} chart={chart} />)}
       </div>
     </div>
   )

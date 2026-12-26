@@ -3,9 +3,10 @@ import { Link } from 'react-router-dom'
 import { formatDate } from '../lib/format'
 import { splitTitle } from '../lib/title'
 import type { Basis as Reader, LawRef, Repeal, Repealed, Summaries } from '../lib/types'
+import { HowItWorks } from './Notes'
 
 const READ_BY_AI = 'הביטול זוהה בבינה מלאכותית וטרם אושר בידי אדם.'
-const Basis = ({ basis }: { basis: Reader }) => (basis === 'ai' ? <p className="text-sm">{READ_BY_AI}</p> : null)
+const Basis = ({ basis }: { basis: Reader }) => (basis === 'ai' ? <p className="text-sm">{READ_BY_AI} <HowItWorks /></p> : null)
 
 /** "from 13 December", with the publication day too when the repeal applies from another day. */
 function when({ effective_on, repealing }: Repeal) {

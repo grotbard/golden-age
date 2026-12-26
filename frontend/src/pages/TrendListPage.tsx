@@ -16,7 +16,7 @@ export function TrendListPage() {
   const { laws, rows } = useRows()
 
   const chart = trends.data?.charts.find((c) => c.key === chartKey)
-  const measure = chart && measures(chart).find((m) => m.key === key)
+  const measure = chart && measures(chart).find((m) => m.key === key && m.laws)
   const title = measure?.list_title ?? (trends.data ? 'הרשימה הזאת כבר לא קיימת' : 'רשימת חוקים')
   useTitle(title)
 
@@ -41,7 +41,7 @@ export function TrendListPage() {
   }
 
   const byId = new Map(rows.map((row) => [row.law.id, row]))
-  const found = measure.laws.flatMap((id) => byId.get(id) ?? [])
+  const found = (measure.laws ?? []).flatMap((id) => byId.get(id) ?? [])
   const changed = promised !== null && promised !== String(measure.count)
   return (
     <div className="wrap py-10">
@@ -57,7 +57,7 @@ export function TrendListPage() {
       <h2 className="sr-only">החוקים</h2>
       <ul className="mt-8 divide-y divide-line border-t-2 border-ink">
         {found.map((row) => (
-          <LawRow key={row.law.id} {...row} votedOn={trends.data.voted_on[row.law.id]}
+          <LawRow key={row.law.id} {...row} votedOn={trends.data.voted_on[row.law.id]} fullCommittee={chartKey === 'committees'}
             summaries={summaries.data ?? (summaries.isError ? null : undefined)} />
         ))}
       </ul>

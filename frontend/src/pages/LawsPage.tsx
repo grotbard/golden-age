@@ -136,7 +136,7 @@ export function LawsPage() {
             {analysed === 0 ? 'עדיין לא ניתחנו את החוקים.'
               : analysed < rows.length && `ניתחנו ${countLaws(analysed)} מתוך ${rows.length.toLocaleString('he-IL')}. בשאר מוצג התקציר הרשמי.`}
           </p>
-          {analysed > 0 && <NotReviewed><Link to="/method" className="link">איך זה עובד</Link></NotReviewed>}
+          {analysed > 0 && <NotReviewed />}
           {summaries.isError && <LoadError text="התקצירים לא נטענו." onRetry={() => summaries.refetch()} />}
 
           {found.length === 0 ? (

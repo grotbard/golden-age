@@ -1,11 +1,15 @@
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
 
 export const NOT_REVIEWED = 'הניתוח נעשה בבינה מלאכותית ועוד לא נבדק בידי גורם בלתי תלוי.'
 
 /** Belongs next to every result that comes from the analysis. */
-export function NotReviewed({ children }: { children?: ReactNode }) {
-  return <p className="text-sm text-ink-soft">{NOT_REVIEWED} {children}</p>
+export function NotReviewed() {
+  return <p className="text-sm text-ink-soft">{NOT_REVIEWED} <HowItWorks /></p>
 }
+
+/** Part of every sentence about a result of AI: on small screens the menu doesn't have it. */
+export const HowItWorks = () => <Link to="/method" className="underline underline-offset-4">איך זה עובד</Link>
 
 export function LoadError({ text, onRetry }: { text: string; onRetry: () => Promise<unknown> }) {
   const [busy, setBusy] = useState(false)

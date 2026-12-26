@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import { EndDateBanner } from '../components/EndDateNotice'
-import { LoadError, NotReviewed } from '../components/Notes'
+import { HowItWorks, LoadError, NotReviewed } from '../components/Notes'
 import { RepealedBanner, Repeals } from '../components/RepealNotice'
 import { mainTag, TwoViews } from '../components/TwoViews'
 import { VoteSection } from '../components/VoteSection'
@@ -98,8 +98,7 @@ function WhatChanges({ law, notReviewed }: { law: LawDetail; notReviewed: boolea
         <div className="mt-3 space-y-1">
           {notReviewed && <NotReviewed />}
           <p className="text-sm text-ink-soft">
-            הטקסט נכתב בבינה מלאכותית ({law.analysis_model}) לפי התקציר הרשמי, ב־{formatDate(law.analyzed_at)}.{' '}
-            <Link to="/method" className="link">איך זה עובד</Link>
+            הטקסט נכתב בבינה מלאכותית ({law.analysis_model}) לפי התקציר הרשמי, ב־{formatDate(law.analyzed_at)}.{!notReviewed && <> <HowItWorks /></>}
           </p>
           {law.analysis_partial && (
             <p className="text-sm font-medium">הניתוח חלקי: חלק מהסימונים של המודל נפסלו בבדיקה האוטומטית.</p>

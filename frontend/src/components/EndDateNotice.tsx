@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { formatDate } from '../lib/format'
 import type { Validity } from '../lib/types'
 import { isBefore, lastDate } from '../lib/validity'
+import { HowItWorks } from './Notes'
 
 const READ_BY_AI = 'התאריך זוהה בבינה מלאכותית וטרם אושר בידי אדם.'
 
@@ -31,7 +32,7 @@ function Text({ validity }: { validity: Validity }) {
   return (
     <>
       <p>{parts.map((part, i) => <span key={i}>{extended_by && valid_until && i === 1 && ' '}{part}</span>)}</p>
-      {basis === 'ai' && <p className="text-sm">{READ_BY_AI}</p>}
+      {basis === 'ai' && <p className="text-sm">{READ_BY_AI} <HowItWorks /></p>}
     </>
   )
 }
