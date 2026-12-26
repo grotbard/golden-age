@@ -6,7 +6,7 @@ import httpx
 import pytest
 from sqlalchemy import func, select
 
-from app import knesset, repeals, sync, validity
+from app import knesset, open_questions, repeals, sync, validity
 from app.configuration import settings
 from app.known_validity import KnownValidity
 from app.main import app, lifespan
@@ -401,7 +401,7 @@ async def test_a_summary_that_changed_overnight_keeps_the_end_and_comes_first(fe
     assert (said["valid_until"], said["quote"], said["summary_changed"]) == ("2024-03-31", None, True)
 
 
-@pytest.mark.parametrize("part,looked_up", [("failing", "failing"), ("waiting", "what_to_check"), ("no_final_vote", "without_final_vote")])
+@pytest.mark.parametrize("part,looked_up", [("failing", "failing"), ("waiting", "what_to_check"), ("no_final_vote", "without_final_vote"), ("still_missing", "missing_laws")])
 async def test_a_report_that_fails_loses_nothing(feed, db, client, monkeypatch, part, looked_up):
     async def broken(*_):
         raise RuntimeError("no report")
@@ -423,3 +423,46 @@ async def test_a_report_that_cant_be_saved_loses_nothing(feed, db, monkeypatch):
     db.expire_all()
     stored = await db.get_one(SyncRun, run.id)
     assert stored.outcome is SyncOutcome.success and stored.laws_checked_at and stored.report["new"]
+
+
+async def test_a_missing_law_is_in_every_report_until_it_returns_or_is_looked_into(feed, db, monkeypatch):
+    gone = feed.bills.pop(1)
+    today = datetime.now(UTC).date().isoformat()
+    for _ in range(3):
+        run = await feed.sync()
+        assert run.report["still_missing"] == [{"bill": 1, "title": "חוק 1", "since": today}]
+        assert f"- 1 · חוק 1 · since {today}" in lines(run)
+    with monkeypatch.context() as patch:
+        patch.setitem(open_questions.REVIEWED_MISSING, 1, "merged into another bill")
+        assert (await feed.sync()).report["still_missing"] == []
+        assert (await law(db, 1)).missing_since
+    feed.bills[1] = gone
+    assert (await feed.sync()).report["still_missing"] == []
+
+
+@pytest.mark.parametrize("lists_fit", [True, False])
+async def test_a_repeal_that_is_gone_from_the_feed_says_nothing_until_it_returns(feed, db, client, lists, lists_fit):
+    repealing = feed.bills[500] = feed.bill(500, "חוק 5 (ביטול)", term=26)
+    await feed.sync()
+    if not lists_fit:
+        lists(known_validity=(KnownValidity(12345, Scope.none, ""),))
+    assert (await shown(client, 5, db))["maybe_repealed_by"]
+    del feed.bills[500]
+    run = await feed.sync()
+    assert bool(run.report["warnings"]) is not lists_fit
+    assert (await shown(client, 5, db))["maybe_repealed_by"] is None
+    assert run.report["waiting"][0]["look"] == ["is named as the repeal of 5, but is gone from the feed itself, so nothing is shown on it"]
+    feed.bills[500] = repealing
+    run = await feed.sync()
+    assert (await shown(client, 5, db))["maybe_repealed_by"] and run.report["waiting"][0]["look"] == ["is named as the repeal of 5"]
+
+
+async def test_the_report_says_when_the_laws_were_not_read_or_saved(feed, db):
+    assert "0 new, 0 changed, 0 gone missing" in "\n".join(lines(await feed.sync()))
+    feed.down["KNS_Bill"] = 500
+    said = "\n".join(lines(await feed.sync()))
+    assert "THE LAWS WERE NOT READ" in said and "None" not in said and "We have 120" in said
+    feed.down.clear()
+    del feed.bills[1], feed.bills[2]
+    said = "\n".join(lines(await feed.sync()))
+    assert "THE LAWS WERE READ (118) BUT NOT SAVED" in said and "None" not in said

@@ -22,7 +22,7 @@ from .configuration import settings
 from .db import DatabaseHandler, get_db_handler
 from .knesset import LawChange, LawChanges, apply_lists, as_utc, read_laws, write_laws
 from .models import Decision, DecisionSource, FinalVote, SyncOutcome, SyncRun
-from .open_questions import what_to_check
+from .open_questions import missing_laws, what_to_check
 from .repeals import InvalidRepeal
 from .sessions import read_sessions, write_sessions
 from .validity import DISPUTED, InvalidValidity, ValidityResult
@@ -162,7 +162,7 @@ class _Run:
             **{key: self.laws.get(key, []) for key in ("new", "changed", "missing", "returned")},
             "ends_to_read": [{"bill": bill, "why": why} for bill, why in sorted(self.to_read.items())],
             "votes_changed_without_a_date": self.changed_votes,
-            "failing": [], "waiting": [], "no_final_vote": [],
+            "failing": [], "waiting": [], "still_missing": [], "no_final_vote": [],
         }
 
     async def full_report(self, started: datetime) -> dict:
@@ -171,6 +171,7 @@ class _Run:
         for part, look_up in (
             ("failing", lambda db: failing(db, self.failed, started)),
             ("waiting", what_to_check),
+            ("still_missing", missing_laws),
             ("no_final_vote", without_final_vote),
         ):
             try:

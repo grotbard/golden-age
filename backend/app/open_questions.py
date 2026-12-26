@@ -13,6 +13,10 @@ from . import repeals, validity
 from .models import Decision, DecisionSource, Scope
 from .titles import plain_name, same_name_repeals
 
+# Laws gone from the feed that a person looked into, and what they found. The report stops
+# listing them; the site still says that they are gone.
+REVIEWED_MISSING: dict[int, str] = {}
+
 _GOES_ON = re.compile(r"הארכ|להאריך|יוארך|תוארך|מאריך|מאריכ|הוראת קבע|הוראות קבע|לקבוע|קבועה")
 _IN_BRACKETS = re.compile(r"\([^()]*\)")
 
@@ -41,17 +45,29 @@ async def mark_open_questions(db: AsyncSession, settle: bool = False) -> None:
     closes any: until then the site doesn't show the answer yet."""
     laws = await _laws(db)
     # With several laws of the same name nobody knows which one is meant, so none says anything.
-    maybe = {laws[named[0]].id: laws[bill].id for bill, named in named_repeals(laws).items() if len(named) == 1}
+    # A law that is itself gone from the feed is no news of a repeal.
+    maybe = {laws[named[0]].id: laws[bill].id for bill, named in named_repeals(laws).items()
+             if len(named) == 1 and laws[bill].missing_since is None}
+    gone = {law.id for law in laws.values() if law.missing_since}
     for bill, law in laws.items():
         if settle:
             law.awaiting_check = law.found_at is not None and not (repeal_checked(bill) and end_checked(bill))
-        if settle or law.id in maybe:
+        if settle or law.id in maybe or law.maybe_repealed_by_id in gone:
             law.maybe_repealed_by_id = maybe.get(law.id)
     await db.flush()
 
 
 def _core(title: str) -> str:
     return " ".join(_IN_BRACKETS.sub(" ", plain_name(title)).split())
+
+
+async def missing_laws(db: AsyncSession) -> list[dict]:
+    """For the report: every law that is gone from the feed, until it returns or someone looked into it."""
+    laws = await db.scalars(select(Decision).where(Decision.missing_since.is_not(None)).order_by(Decision.missing_since, Decision.id))
+    return [
+        {"bill": int(law.external_id), "title": law.title, "since": law.missing_since.date().isoformat()}
+        for law in laws if int(law.external_id) not in REVIEWED_MISSING
+    ]
 
 
 async def what_to_check(db: AsyncSession) -> list[dict]:
@@ -70,7 +86,9 @@ async def what_to_check(db: AsyncSession) -> list[dict]:
             look.append(
                 "may repeal another law" if fits is None
                 else "is named as a repeal, and no law has that name" if not fits
-                else f"is named as the repeal of {', '.join(map(str, sorted(fits)))}" + (", so nothing is shown on them" if len(fits) > 1 else "")
+                else f"is named as the repeal of {', '.join(map(str, sorted(fits)))}" + (
+                    ", so nothing is shown on them" if len(fits) > 1
+                    else ", but is gone from the feed itself, so nothing is shown on it" if law.missing_since else "")
             )
         if not end_checked(bill):
             if validity.may_be_temporary(law.title, law.official_summary):

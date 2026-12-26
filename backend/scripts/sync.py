@@ -31,8 +31,13 @@ def lines(run: SyncRun) -> list[str]:
     section("FAILING FOR DAYS", [f"{f['step']}: {f['days']} days, since {f['since']}" for f in r["failing"]])
     section("NEEDS FIXING. If an entry of ours doesn't fit, the repeals and end dates on the site are from before", r["warnings"])
     section("Failed in this run", [f"{step}: {why}" for step, why in r["failed"].items()])
-    out += ["", f"{run.new} new, {run.changed} changed, {run.missing} gone missing. "
-            f"The feed has {run.feed_count} laws and we have {run.our_count}. {run.retried} requests were tried again."]
+    retried = f"{run.retried} requests were tried again."
+    if run.laws_checked_at:
+        out += ["", f"{run.new} new, {run.changed} changed, {run.missing} gone missing. "
+                f"The feed has {run.feed_count} laws and we have {run.our_count}. {retried}"]
+    else:
+        what = "were not read" if run.feed_count is None else f"were read ({run.feed_count}) but not saved"
+        out += ["", f"THE LAWS {what.upper()}, so this run can't say which are new, changed or gone. We have {run.our_count}. {retried}"]
     section("New laws", [f"{n['bill']} · {n['title']}" + ("" if n["summary"] else " · no summary") for n in r["new"]])
     section("Waiting for a person to check", [
         f"{w['bill']} · {w['title']} · {'; '.join(w['look']) or 'no sign of a repeal or an end'}" for w in r["waiting"]])
@@ -40,8 +45,8 @@ def lines(run: SyncRun) -> list[str]:
         f"{c['bill']} · {c['title']} · {', '.join(c['fields'])}" + (" · its analysis was removed" if c["analysis_removed"] else "")
         for c in r["changed"]])
     section("End dates to read", [f"{e['bill']} · {e['why']}" for e in r["ends_to_read"]])
-    if r["missing"]:
-        section("Gone from the feed", ids(r["missing"]))
+    section("Gone from the feed, until they return or someone looks into it", [
+        f"{m['bill']} · {m['title']} · since {m['since']}" for m in r["still_missing"]])
     if r["returned"]:
         section("Back in the feed", ids(r["returned"]))
     if r["votes_changed_without_a_date"]:
