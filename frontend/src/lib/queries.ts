@@ -6,7 +6,7 @@ export const useAxes = () =>
   useQuery({ queryKey: ['axes'], queryFn: () => api.get<Axis[]>('/api/axes') })
 
 const EMPTY: Omit<Law, 'id' | 'title'> = {
-  term: null, committee: null, published_at: null, analyzed_at: null, tags: [], repeal: null, repeals: [], validity: null,
+  term: null, committee: null, published_at: null, analyzed_at: null, tags: [], domains: [], repeal: null, repeals: [], validity: null,
 }
 export const useLaws = () =>
   useQuery({ queryKey: ['laws'], queryFn: async () => (await api.get<SentLaw[]>('/api/laws')).map((law): Law => ({ ...EMPTY, ...law })) })

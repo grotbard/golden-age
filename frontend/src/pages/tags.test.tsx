@@ -1,0 +1,61 @@
+import { Route, Routes } from 'react-router'
+import { expect, it } from 'vitest'
+import type { Law } from '../lib/types'
+import { render } from '../test/render'
+import { LawPage } from './LawPage'
+import { LawsPage } from './LawsPage'
+import { LegislatorPage } from './LegislatorPage'
+
+const law = (id: number, title: string, more: Partial<Law> = {}): Law => ({
+  id, title, term: 25, committee: null, published_at: '2024-01-01T00:00:00Z', analyzed_at: null, tags: [], repeal: null, repeals: [], validity: null, domains: [], ...more,
+})
+const laws = [
+  law(1, 'חוק-יסוד: דוגמה', { domains: ['justice'], domains_by: 'knesset' }),
+  law(2, 'חוק שני', { domains: ['finance', 'health'], domains_by: 'knesset' }),
+  law(3, 'חוק שלישי'),
+]
+const list = (query = '') => render(<LawsPage />, `/laws${query}`, null, [[['laws'], laws], [['axes'], []], [['summaries'], {}]])
+const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
+const page = (more: Partial<Law>) => render(<Routes><Route path="/laws/:id" element={<LawPage />} /></Routes>, '/laws/1', null, [[['axes'], []], [['law', '1'], {
+  ...law(1, 'חוק שני', more), plain_summary: null, official_summary: 'קובע דבר.', initiative: null, source_url: 'https://x', documents: [], analysis_model: null, analysis_partial: false,
+}]])
+const BY = 'הנושאים לפי הסיווג של הכנסת לחוק המקורי.'
+
+it('shows the topics right under the name, beside the Basic Law label', () => {
+  const said = text(list())
+  expect(said).toContain('חוק-יסוד: דוגמה חוק יסוד משפט')
+  expect(said).toContain('חוק שני כספים בריאות')
+  // Nothing, and no empty line, for a law without a topic.
+  expect(list().match(/aria-label="נושאים"/g)).toHaveLength(2)
+})
+
+it('filters by the same tags, with their numbers', () => {
+  expect(text(list())).toContain('נושא כספים 1 בריאות 1 משפט 1 בלי נושא 1')
+  expect(text(list('?about=health'))).toMatch(/ חוק אחד .*חוק שני/)
+  expect(text(list('?about=none'))).toMatch(/ חוק אחד .*חוק שלישי/)
+  expect(text(list('?about=justice&basic=1'))).toContain('חוק אחד')
+  expect(text(list('?about=health&basic=1'))).toContain('אין חוקים שמתאימים לסינון')
+})
+
+it('folds the other filters on a phone, unless one is on', () => {
+  expect(list('?about=health')).toContain('aria-expanded="false"')
+  expect(text(list())).toContain('עוד סינון')
+  expect(list('?basic=1')).toContain('aria-expanded="true"')
+  expect(text(list('?basic=1&knesset=25'))).toContain('פחות סינון (2 פעילים)')
+})
+
+it('says on the page of the law whose topics they are', () => {
+  expect(text(page({ domains: ['finance'], domains_by: 'knesset' }))).toContain(`כספים ${BY}`)
+  expect(page({ domains: ['finance'], domains_by: 'person' })).not.toContain(BY)
+  expect(page({})).not.toContain(BY)
+})
+
+it('shows them on the page of a member', () => {
+  const member = {
+    id: 5, first_name: 'א', last_name: 'ב', committees: [], factions: [], service: [], roles: [], replaced: [], government_titles: [],
+    totals: { for: 1, against: 0, abstained: 0, present: 0, recorded: 1 }, held: 1, older_checked_on: null,
+    votes: [{ law_id: 2, title: 'חוק שני', date: '2024-01-01', result: 'for' }],
+  }
+  const html = render(<Routes><Route path="/legislators/:id" element={<LegislatorPage />} /></Routes>, '/legislators/5', null, [[['laws'], laws], [['axes'], []], [['legislator', '5'], member]])
+  expect(text(html)).toContain('חוק שני כספים בריאות')
+})

@@ -1,3 +1,4 @@
+import type { Topic } from './labels'
 export interface User {
   id: number
   email: string
@@ -110,6 +111,9 @@ export interface Law {
   published_at: string | null
   analyzed_at: string | null
   tags: Tag[]
+  /** What it is about, by the Knesset or by a person. Nothing to do with `tags`. */
+  domains: Topic[]
+  domains_by?: 'knesset' | 'person' | 'ai'
   /** Set when a later law repealed this one. */
   repeal: Repeal | null
   /** Earlier laws that this one repealed. */

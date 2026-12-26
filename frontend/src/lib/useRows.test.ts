@@ -28,7 +28,7 @@ it('accounts for every analysed law exactly once, whatever the chains', () => {
         id: i, title: 'חוק', term: 25, committee: null, published_at: null, analyzed_at: pick(4) ? '2026-01-01' : null,
         tags: pick(3) ? [{ axis: 'economy', direction: pick(2) ? 1 : -1 }] : [],
         repeal: pick(9) ? null : { effective_on: '2026-01-01', basis: 'ai', source_url: 'x', repealing: { id: 1, title: 'x', published_at: null } },
-        repeals: [],
+        repeals: [], domains: [],
         validity: {
           scope: pick(4) ? 'whole' : 'part', valid_until: pick(2) ? '2020-01-01' : null, at_latest: false, source: 'summary', law_url: null, summary_changed: false,
           basis: 'ai', extended_by: null, extended_until: null, followed_by: null, outcome: null, followed_until: null,

@@ -29,7 +29,7 @@ const bills: Chart = {
 const fact: Chart = { key: 'war', title: 'בלי תרשים', definition: ['בשם של ', { list: 'named', text: 'חוק אחד' }, '.'], period: '', by_ai: null, bars: [], recesses: [], notes: [], lists: [bar('named', [8])] }
 const data: Trends = { as_of: '2024-08-10', voted_on: { 1: '2023-07-03', 2: '2023-07-04', 3: '2023-07-05', 4: '2023-09-01', 5: '2024-08-01' }, charts: [pace, bills, fact] }
 const laws: Law[] = [1, 2, 3, 4, 5, 6, 7, 8].map((id) => ({
-  id, title: `חוק ${id}`, term: 25, committee: null, published_at: '2024-01-01T00:00:00Z', analyzed_at: null, tags: [], repeal: null, repeals: [], validity: null,
+  id, title: `חוק ${id}`, term: 25, committee: null, published_at: '2024-01-01T00:00:00Z', analyzed_at: null, tags: [], repeal: null, repeals: [], domains: [], validity: null,
 }))
 const show = (address: string, trends = data) =>
   render(

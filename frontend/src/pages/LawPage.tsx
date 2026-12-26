@@ -6,6 +6,7 @@ import { OpenQuestionsBanner } from '../components/OpenQuestions'
 import { Repeals } from '../components/RepealNotice'
 import { EndedBanner } from '../components/RulingNotice'
 import { mainTag, TwoViews } from '../components/TwoViews'
+import { TopicTags } from '../components/Tags'
 import { VoteSection } from '../components/VoteSection'
 import { VerdictBadge } from '../components/VerdictBadge'
 import { ApiError } from '../lib/api'
@@ -56,6 +57,8 @@ export function LawPage() {
         <div className="wrap pb-6 pt-2">
           <Link to={list} className="link inline-block min-h-11 content-center decoration-ink/60">לכל החוקים</Link>
           <h1 className="max-w-4xl text-title">{subject}</h1>
+          {law.domains.length > 0 && <div className="mt-3"><TopicTags topics={law.domains} /></div>}
+          {law.domains.length > 0 && law.domains_by === 'knesset' && <p className="mt-1.5 text-sm">הנושאים לפי הסיווג של הכנסת לחוק המקורי.</p>}
           <p className="mt-2 max-w-4xl">השם הרשמי: {law.title}</p>
           <p className="mt-1">
             {[law.published_at && `פורסם ב־${formatDate(law.published_at)}`, law.committee, law.initiative && `יוזמה ${law.initiative}`]

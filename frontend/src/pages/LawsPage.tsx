@@ -4,10 +4,12 @@ import { Choices } from '../components/Choices'
 import { KnessetSelect } from '../components/KnessetSelect'
 import { MonthList } from '../components/MonthList'
 import { ListSkeleton, LoadError, NotReviewed } from '../components/Notes'
+import { LabelFilter, NO_TOPIC, TopicFilter } from '../components/Tags'
 import { VERDICTS } from '../components/VerdictBadge'
 import { basicLaw } from '../lib/basicLaw'
 import { isOlder, OLDER_IN_LIST } from '../lib/covered'
 import { analysedOf, countLaws } from '../lib/format'
+import { BASIC_LAW, ENDINGS, TOPIC_KEYS } from '../lib/labels'
 import { readOutcome, readPlace, writeOutcome, writePlace } from '../lib/listState'
 import { useSummaries } from '../lib/queries'
 import { useSession } from '../lib/session'
@@ -31,6 +33,7 @@ export function LawsPage() {
   const [params, setParams] = useSearchParams()
   const search = params.get('q') ?? ''
   const topic = params.get('topic') ?? ''
+  const about = params.get('about') ?? ''
   const waiting = params.has('waiting')
   const repealed = params.has('repealed')
   const voided = params.has('void')
@@ -41,9 +44,10 @@ export function LawsPage() {
   // The verdict filter does, so it never gets there.
   const [savedOutcome, setOutcome] = useState<Outcome | ''>(readOutcome)
   const outcome = positions && savedOutcome && counts[savedOutcome] > 0 ? savedOutcome : ''
+  const [unfolded, setUnfolded] = useState(Boolean(knesset || basic || repealed || voided || past))
   const [shown, setShown] = useState(() => (returning && readPlace(entry)?.shown) || PAGE)
 
-  function filter(key: 'q' | 'topic' | 'knesset' | 'basic' | 'repealed' | 'void' | 'past' | 'continued', value: string) {
+  function filter(key: 'q' | 'about' | 'topic' | 'knesset' | 'basic' | 'repealed' | 'void' | 'past' | 'continued', value: string) {
     setShown(PAGE)
     setParams((p) => {
       if (value) p.set(key, value)
@@ -69,6 +73,7 @@ export function LawsPage() {
       const searched = `${law.title} ${text?.plain ?? text?.official ?? ''} ${law.committee ?? ''}`
       return (
         words.every((w) => searched.includes(w)) &&
+        (!about || (about === NO_TOPIC ? law.domains.length === 0 : law.domains.some((d) => d === about))) &&
         (!topic || law.tags.some((t) => t.axis === topic)) &&
         // Counted apart, so an outcome never includes them.
         (!outcome || (verdict.kind === outcome && groups.get(law.id) === 'standing')) &&
@@ -81,20 +86,32 @@ export function LawsPage() {
         (!waiting || (!isOlder(law) && (!summaries.data || !hasText(law, summaries.data))))
       )
     })
-  }, [rows, summaries.data, query, topic, outcome, waiting, repealed, voided, past, continued, knesset, basic, groups])
+  }, [rows, summaries.data, query, about, topic, outcome, waiting, repealed, voided, past, continued, knesset, basic, groups])
 
   const terms = useMemo(() => {
     const counts = new Map<number, number>()
     for (const { law } of rows) if (law.term !== null) counts.set(law.term, (counts.get(law.term) ?? 0) + 1)
     return counts
   }, [rows])
+  const topicCounts = useMemo(() => {
+    const counts: Record<string, number> = { [NO_TOPIC]: 0, ...Object.fromEntries(TOPIC_KEYS.map((key) => [key, 0])) }
+    for (const { law } of rows) for (const key of law.domains.length ? law.domains : [NO_TOPIC]) counts[key]++
+    return counts
+  }, [rows])
   const basicCount = useMemo(() => rows.filter((r) => basicLaw(r.law.title)).length, [rows])
   const repealedCount = covered.filter((r) => r.law.repeal).length
   const voidCount = covered.filter((r) => voidedBy(r.law)).length
   const pastCount = covered.filter((r) => groupOf(r.law) === 'past_date').length
+  const labels = [
+    { key: 'basic', name: 'חוקי יסוד', colour: BASIC_LAW, count: basicCount, chosen: basic },
+    { key: 'repealed', name: 'חוקים שבוטלו', colour: ENDINGS.repealed.colour, count: repealedCount, chosen: repealed },
+    { key: 'void', name: 'חוקים שנפסלו בבג״ץ', colour: ENDINGS.void.colour, count: voidCount, chosen: voided },
+    { key: 'past', name: ENDINGS.past_date.name, colour: ENDINGS.past_date.colour, count: pastCount, chosen: past },
+  ].filter((c) => c.count > 0)
+  const folded = [knesset, basic, repealed, voided, past].filter(Boolean).length
   const first = Math.min(...terms.keys())
   const older = useMemo(() => found.some((r) => isOlder(r.law)), [found])
-  const filtered = Boolean(search || topic || outcome || waiting || repealed || voided || past || continued || knesset || basic)
+  const filtered = Boolean(search || about || topic || outcome || waiting || repealed || voided || past || continued || knesset || basic)
   const more = () => {
     writePlace(entry, { shown: shown + PAGE })
     setShown(shown + PAGE)
@@ -106,36 +123,30 @@ export function LawsPage() {
       <p className="mt-2 text-lg">החוקים שהתקבלו {terms.size > 0 && `מאז ${first === 1 ? 'הכנסת הראשונה' : `תחילת הכנסת ה־${first}`}, `}מהמאגר הרשמי של הכנסת.</p>
       <p className="mt-1 max-w-[42rem] text-ink-soft">כולל תיקונים לחוקים קיימים והארכות תוקף. זה לא מספר החוקים שבתוקף היום.</p>
 
-      <div role="search" className="mt-6">
+      <div role="search" className="mt-5">
         <label htmlFor="search" className="font-medium">חיפוש חוק</label>
-        <input id="search" type="search" className="mt-1.5 block w-full max-w-xl rounded border border-ink/60 px-4 py-2.5"
+        <input id="search" type="search" className="mt-1.5 block min-h-11 w-full max-w-xl rounded border border-ink/60 px-4 py-2"
           value={search} onChange={(e) => filter('q', e.target.value)} />
       </div>
+      {topicCounts[NO_TOPIC] < rows.length && <TopicFilter value={about} counts={topicCounts} onChange={(v) => filter('about', v)} />}
 
-      {terms.size > 1 && <KnessetSelect terms={terms} value={knesset} onChange={(v) => filter('knesset', v)} />}
-      {basicCount > 0 && (
-        <Choices label="סוג החוק" value={basic ? '1' : ''} onChange={(v) => filter('basic', v)}
-          options={[{ value: '1', label: 'חוקי יסוד', count: basicCount }]} />
+      {/* On a phone these are behind a button, so the laws come sooner. It says when any is on. */}
+      {(terms.size > 1 || labels.length > 0) && (
+        <button type="button" className="btn-quiet mt-4 w-full sm:hidden" aria-expanded={unfolded} aria-controls="more-filters" onClick={() => setUnfolded(!unfolded)}>
+          {unfolded ? 'פחות סינון' : 'עוד סינון'}{folded > 0 && ` (${folded === 1 ? 'אחד פעיל' : `${folded} פעילים`})`}
+        </button>
       )}
-      {repealedCount > 0 && (
-        <Choices label="ביטול" value={repealed ? '1' : ''} onChange={(v) => filter('repealed', v)}
-          options={[{ value: '1', label: 'חוקים שבוטלו', count: repealedCount }]} />
-      )}
-      {voidCount > 0 && (
-        <Choices label="בג״ץ" value={voided ? '1' : ''} onChange={(v) => filter('void', v)}
-          options={[{ value: '1', label: 'חוקים שנפסלו', count: voidCount }]} />
-      )}
-      {pastCount > 0 && (
-        <Choices label="תאריך סיום" value={past ? '1' : ''} onChange={(v) => filter('past', v)}
-          options={[{ value: '1', label: 'עבר התאריך שנקבע', count: pastCount }]} />
-      )}
+      <div id="more-filters" className={`${unfolded ? 'block' : 'hidden'} gap-x-8 sm:flex sm:flex-wrap`}>
+        {terms.size > 1 && <KnessetSelect terms={terms} value={knesset} onChange={(v) => filter('knesset', v)} />}
+        <LabelFilter choices={labels} onChange={(key, on) => filter(key as 'basic' | 'repealed' | 'void' | 'past', on ? '1' : '')} />
+      </div>
       {/* Only the visitor's results count this way, so it isn't offered without them. */}
       {((positions && analysedContinued > 0) || continued) && (
         <Choices label="נספרים פעם אחת" value={continued ? '1' : ''} onChange={(v) => filter('continued', v)}
           options={[{ value: '1', label: 'חוקים מהסדרים שכבר נספרו', count: analysedContinued }]} />
       )}
       {topics.length > 0 && (
-        <Choices label="נושא" value={topic} onChange={(v) => filter('topic', v)}
+        <Choices label="נושאי השאלון" value={topic} onChange={(v) => filter('topic', v)}
           options={topics.map(({ axis, count }) => ({ value: axis.key, label: axis.name, count }))} />
       )}
       {positions && analysed > 0 ? (
@@ -172,7 +183,7 @@ export function LawsPage() {
             <div className="mt-8 border-t-2 border-ink py-8">
               <h2 className="text-heading">אין חוקים שמתאימים לסינון</h2>
               <p className="mt-2">
-                {search ? `לא מצאנו את „${search}” בשם החוק, בתקציר או בשם הוועדה${topic || outcome || waiting || repealed || voided || past || continued || knesset || basic ? ', יחד עם שאר הסינון' : ''}.` : 'אין חוק שמתאים לכל הבחירות יחד.'}
+                {search ? `לא מצאנו את „${search}” בשם החוק, בתקציר או בשם הוועדה${about || topic || outcome || waiting || repealed || voided || past || continued || knesset || basic ? ', יחד עם שאר הסינון' : ''}.` : 'אין חוק שמתאים לכל הבחירות יחד.'}
               </p>
               <button className="btn-primary mt-5" onClick={clearFilters}>ניקוי הסינון</button>
             </div>
