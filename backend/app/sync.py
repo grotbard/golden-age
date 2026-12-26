@@ -26,6 +26,7 @@ from .models import ALSO_UNCONFIRMED, Decision, FinalVote, SyncOutcome, SyncRun
 from .older import DAILY_LIMIT_SECONDS, OlderResult, due_in_a_row, due_today, not_read, read_older
 from .open_questions import missing_laws, what_to_check
 from .repeals import InvalidRepeal
+from .roles import RolesRead, read_roles, write_roles
 from .rulings import apply_rulings
 from .sessions import read_sessions, write_sessions
 from .validity import DISPUTED, InvalidValidity, ValidityResult
@@ -34,7 +35,7 @@ from .votes import Subject, feed_client, israeli_day, read_votes, stored_subject
 log = logging.getLogger("golden-age.sync")
 
 # The steps that read the Knesset. A run succeeds when they all do.
-STEPS = ("laws", "votes", "sessions", "counts")
+STEPS = ("laws", "votes", "sessions", "counts", "roles")
 LOCK = 4_702_518  # any number, but always the same one
 
 DUE_AFTER = timedelta(hours=20)
@@ -85,6 +86,8 @@ class _Run:
         self.other_ends: list[dict] = []
         self.changed_votes: list[int] = []
         self.older = OlderResult()
+        self.roles: RolesRead | None = None
+        self.roles_checked_at: datetime | None = None
 
     async def attempt[T](self, step: str, work: Awaitable[T]) -> T | None:
         try:
@@ -122,6 +125,7 @@ class _Run:
         votes = await self.attempt("votes", read_votes(self.client, subject, stored))
         sessions = await self.attempt("sessions", read_sessions(self.client, set(subject.terms)))
         counts = await self.attempt("counts", read_bill_counts(self.client, subject.terms))
+        roles = await self.attempt("roles", read_roles(self.client))
 
         if await self.attempt("laws", self.write(lambda db: self._laws(db, bills + moved))) is None:
             # The feed gave something we don't believe, so nothing else from it is written.
@@ -134,6 +138,10 @@ class _Run:
             await self.attempt("sessions", self.write(lambda db: write_sessions(db, sessions)))
         if counts is not None:
             await self.attempt("counts", self.write(lambda db: write_bill_counts(db, counts)))
+        if roles is not None:
+            self.roles = roles
+            if await self.attempt("roles", self.write(lambda db: write_roles(db, roles))) is not None:
+                self.roles_checked_at = datetime.now(timezone.utc)
 
     async def _laws(self, db: AsyncSession, bills: list[dict]) -> LawChanges:
         result = await write_laws(db, bills)
@@ -184,6 +192,8 @@ class _Run:
             **{key: self.laws.get(key, []) for key in ("new", "changed", "missing", "returned")},
             "ends_to_read": [{"bill": bill, "why": why} for bill, why in sorted(self.to_read.items())],
             "votes_changed_without_a_date": self.changed_votes,
+            "roles_left_out": self.roles.left_out if self.roles else [],
+            "odd_titles": self.roles.odd_titles if self.roles else [],
             "older": self.older.report(), "older_not_read": {"late": [], "failing": [], "never": []},
             "failing": [], "waiting": [], "still_missing": [], "added_by_hand": [], "no_final_vote": [],
         }
@@ -276,6 +286,7 @@ async def run_sync(client: httpx.AsyncClient | None = None) -> SyncRun | None:
                 record = await db.get_one(SyncRun, id_)
                 record.failed = run.failed
                 record.laws_checked_at = run.laws_checked_at
+                record.roles_checked_at = run.roles_checked_at
                 record.new, record.changed, record.missing = (run.counts.get(k) for k in ("new", "changed", "missing"))
                 record.feed_count = run.feed_count
                 record.our_count = await db.scalar(select(func.count()).select_from(Decision).where(
@@ -326,6 +337,10 @@ async def next_run_at(db: AsyncSession) -> datetime | None:
 
 async def laws_checked_at(db: AsyncSession) -> datetime | None:
     return as_utc(await db.scalar(select(func.max(SyncRun.laws_checked_at))))
+
+
+async def roles_checked_at(db: AsyncSession) -> datetime | None:
+    return as_utc(await db.scalar(select(func.max(SyncRun.roles_checked_at))))
 
 
 async def last_report(db: AsyncSession) -> SyncRun | None:

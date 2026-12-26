@@ -71,6 +71,9 @@ def lines(run: SyncRun) -> list[str]:
         section("Back in the feed", ids(r["returned"]))
     if r["votes_changed_without_a_date"]:
         section("Votes that changed though the feed gave no new date, by bill", ids(r["votes_changed_without_a_date"]))
+    # Reports from before roles were read don't have them.
+    section("Roles that were left out. Everything else was saved", r.get("roles_left_out", []))
+    section("Titles in the feed that don't fit their position", r.get("odd_titles", []))
     out += ["", "The feed has no court rulings. A law that the High Court voided is added by hand, in app/rulings.py."]
     if r["no_final_vote"]:
         out += ["", f"No final vote yet ({len(r['no_final_vote'])}): {', '.join(map(str, r['no_final_vote']))}"]
