@@ -49,6 +49,7 @@ export function TrendListPage() {
       <h1 className="max-w-4xl text-title">{title}</h1>
       <p role="status" className="mt-3 text-lg font-semibold">{measure.count > 0 ? countLaws(found.length) : 'אין חוקים'}</p>
       {trends.data.as_of && <p className="text-ink-soft">הנתונים נכונים ל־{formatDate(trends.data.as_of)}.</p>}
+      {measure.list_about && <p className="mt-3 max-w-2xl">{measure.list_about}</p>}
       {changed && (
         <p className="mt-4 max-w-2xl border-s-4 border-gold ps-4">
           הנתונים השתנו מאז שהקישור הזה נוצר, ולכן מספר החוקים כאן שונה מהמספר שהיה בו.

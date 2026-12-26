@@ -4,6 +4,7 @@ import { countLaws } from '../lib/format'
 import { listAddress, measures } from '../lib/trends'
 import type { Bar, Chart, Sentence } from '../lib/types'
 import { WHY_NOT_RECORDED } from '../lib/votes'
+import { HowItWorks } from './Notes'
 import { PaceChart, remarks } from './PaceChart'
 import { RowChart } from './RowChart'
 
@@ -23,6 +24,7 @@ export function ChartFrame({ chart }: { chart: Chart }) {
       )}
 
       <div className="mt-6 max-w-2xl space-y-1.5 text-ink-soft">
+        {chart.by_ai && <p>{chart.by_ai} <HowItWorks /></p>}
         {chart.key === 'decided' && <p>{WHY_NOT_RECORDED}</p>}
         {chart.notes.map((note, i) => <p key={i}><Said sentence={note} chart={chart} /></p>)}
         <p>

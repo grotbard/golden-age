@@ -233,6 +233,8 @@ class Measure(BaseModel):
     label: str
     # The heading of the list behind the number.
     list_title: str = ""
+    # Said at the top of the list, when its title isn't enough.
+    list_about: str | None = None
     # Law ids, newest first. Null only for bills that never became laws.
     laws: list[int] | None
     # Theirs comes from the feed, so it is stored with the query behind it.
@@ -263,7 +265,7 @@ class Month(BaseModel):
 
 
 class Bar(Measure):
-    # The one bar the headline talks about.
+    # The bars the headline talks about.
     highlight: bool = False
     remark: str | None = None
     month: Month | None = None
@@ -285,6 +287,8 @@ class Chart(BaseModel):
     # Above the chart.
     definition: Sentence
     period: str
+    # Said first below the chart, when AI made the groups and people haven't confirmed them all.
+    by_ai: str | None = None
     bars: list[Bar]
     # The long recesses, only for months.
     recesses: list[Period] = []

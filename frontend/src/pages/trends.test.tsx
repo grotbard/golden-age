@@ -7,12 +7,12 @@ import { TrendListPage } from './TrendListPage'
 import { TrendsPage } from './TrendsPage'
 
 const bar = (key: string, laws: number[] | null, more: Partial<Bar> = {}): Bar => ({
-  key, label: `חודש ${key}`, list_title: `החוקים של ${key}`, laws, count: laws?.length ?? 0, source_url: null, highlight: false, remark: null, month: null, ...more,
+  key, label: `חודש ${key}`, list_title: `החוקים של ${key}`, list_about: null, laws, count: laws?.length ?? 0, source_url: null, highlight: false, remark: null, month: null, ...more,
 })
 const month = (key: string, laws: number[], more: Partial<NonNullable<Bar['month']>> = {}, highlight = false) =>
   bar(key, laws, { highlight, month: { term: 25, partial: false, recess: null, ...more } })
 const pace: Chart = {
-  key: 'pace', title: 'כותרת', definition: ['הגדרה.'], period: 'התקופה.',
+  key: 'pace', title: 'כותרת', definition: ['הגדרה.'], period: 'התקופה.', by_ai: 'זוהו בבינה מלאכותית.',
   bars: [
     month('2023-07', [1, 2, 3], { recess: 'part' }, true), month('2023-08', [], { recess: 'whole' }), month('2023-09', [4]),
     ...['2023-10', '2023-11', '2023-12', '2024-01', '2024-02', '2024-03', '2024-04', '2024-05', '2024-06', '2024-07'].map((k) => month(k, [])),
@@ -23,10 +23,10 @@ const pace: Chart = {
   lists: [bar('no-vote', [6, 7])],
 }
 const bills: Chart = {
-  key: 'private', title: 'הצעות פרטיות', definition: ['הצעות.'], period: '', recesses: [], notes: [['מיזוג.']], lists: [],
+  key: 'private', title: 'הצעות פרטיות', definition: ['הצעות.'], period: '', by_ai: null, recesses: [], notes: [['מיזוג.']], lists: [],
   bars: [bar('submitted', null, { count: 6839, source_url: 'https://feed/query' }), bar('passed', [1, 2], { remark: '2.9%' })],
 }
-const fact: Chart = { key: 'war', title: 'בלי תרשים', definition: ['בשם של ', { list: 'named', text: 'חוק אחד' }, '.'], period: '', bars: [], recesses: [], notes: [], lists: [bar('named', [8])] }
+const fact: Chart = { key: 'war', title: 'בלי תרשים', definition: ['בשם של ', { list: 'named', text: 'חוק אחד' }, '.'], period: '', by_ai: null, bars: [], recesses: [], notes: [], lists: [bar('named', [8])] }
 const data: Trends = { as_of: '2024-08-10', voted_on: { 1: '2023-07-03', 2: '2023-07-04', 3: '2023-07-05', 4: '2023-09-01', 5: '2024-08-01' }, charts: [pace, bills, fact] }
 const laws: Law[] = [1, 2, 3, 4, 5, 6, 7, 8].map((id) => ({
   id, title: `חוק ${id}`, term: 25, committee: null, published_at: '2024-01-01T00:00:00Z', analyzed_at: null, tags: [], repeal: null, repeals: [], validity: null,
@@ -52,6 +52,21 @@ it('opens, for every number, a list with exactly those laws', () => {
       expect(list).not.toContain('הנתונים השתנו')
     }
   }
+})
+
+it('says first below a chart that AI made its groups, with a link to how', () => {
+  const page = show('/trends')
+  const said = page.indexOf('זוהו בבינה מלאכותית. <a class="underline underline-offset-4" href="/method">')
+  expect(said).toBeGreaterThan(0)
+  expect(said).toBeLessThan(page.indexOf('לא נספרו '))
+  expect(page.match(/href="\/method"/g)).toHaveLength(1)
+})
+
+it('explains a list at its top when its title is not enough', () => {
+  const lists = [bar('no-vote', [6, 7], { list_about: 'הסבר על הרשימה.' })]
+  const page = show('/trends/pace/no-vote', { ...data, charts: [{ ...pace, lists }] })
+  expect(page.indexOf('הסבר על הרשימה.')).toBeGreaterThan(page.indexOf('<h1'))
+  expect(page.indexOf('הסבר על הרשימה.')).toBeLessThan(page.indexOf('href="/laws/6"'))
 })
 
 it('gives every number in the chart and in its table', () => {

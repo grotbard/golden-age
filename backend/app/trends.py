@@ -14,8 +14,9 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .bills import PRIVATE_NAME
+from .known_validity import KNOWN_VALIDITY, KnownValidity
 from .models import (
-    BillCounts, Decision, DecisionSource, FinalVote, KnessetSession, VoteMethod, VoteRecord,
+    BillCounts, Decision, DecisionSource, FinalVote, KnessetSession, Scope, Validity, VoteMethod, VoteRecord,
 )
 from .schemas import Bar, Chart, ListLink, Measure, Month, Period, Sentence, TrendsOut
 from .validity import MONTHS, fingerprint
@@ -42,6 +43,11 @@ class Law:
     day: date | None
     # Members recorded in it; null when it was not recorded by name.
     recorded: int | None
+    summarised: bool
+    # What of it was set for a limited time. Null: nobody read it for that.
+    scope: Scope | None
+    # What was read about its end.
+    entry: KnownValidity | None
 
 
 @dataclass
@@ -276,7 +282,79 @@ def rush(data: Data) -> Chart | None:
     )
 
 
-# --- 4. Who makes the laws ---------------------------------------------------
+# --- 4. Laws for a limited time ----------------------------------------------
+
+def _settled(differ: list[Law]) -> str:
+    """How the answer was chosen for the laws on which the two readings differed."""
+    by_law = sum(law.entry.law_url is not None for law in differ)
+    how = "לפי כללים קבועים"
+    if by_law == len(differ):
+        how = "לפי הנוסח שפורסם"
+    elif by_law:
+        how += f", וב{'חוק אחד' if by_law == 1 else f'־{by_law} חוקים'} לפי הנוסח שפורסם"
+    return ("שתי קריאות נפרדות של בינה מלאכותית הגיעו לתשובות שונות. "
+            f"התשובה שמוצגת נקבעה {how}. אדם עוד לא אישר אותה.")
+
+
+def temporary(data: Data) -> Chart | None:
+    """Each law as it was passed: what happened to it later doesn't move it."""
+    laws = data.of(TERM)
+    whole = [law for law in laws if law.scope is Scope.whole]
+    if not whole:
+        return None
+    groups = [
+        ("extends", "כל החוק זמני, ומאריך הסדר קודם", "חוקים זמניים שמאריכים הסדר קודם",
+         [law for law in whole if law.entry and law.entry.extends]),
+        ("other", "כל החוק זמני, ולא מצאנו שהוא מאריך הסדר קודם", "חוקים זמניים שלא מצאנו שהם מאריכים הסדר קודם",
+         [law for law in whole if not (law.entry and law.entry.extends)]),
+        ("part", "רק חלק מהחוק זמני", "חוקים שרק חלק מהם זמני", [law for law in laws if law.scope is Scope.part]),
+        ("not-found", "לא מצאנו הגבלת זמן", "חוקים שלא מצאנו בהם הגבלת זמן",
+         [law for law in laws if law.scope in (Scope.none, None)]),
+    ]
+    bars = [
+        Bar(key=key, label=label, list_title=title, laws=_ids(group),
+            remark=_percent(len(group), len(laws)), highlight=key in ("extends", "other"))
+        for key, label, title, group in groups
+    ]
+    total = Measure(key="whole", label="כל החוק זמני", list_title="חוקים שנקבעו מראש לזמן מוגבל", laws=_ids(whole))
+    unread = [law for law in laws if law.scope is None]
+    read = Measure(key="read", label="נקראו", list_title="חוקים שנקראו, ולא מצאנו בהם הגבלת זמן",
+                   laws=_ids(law for law in laws if law.scope is Scope.none))
+    searched = Measure(key="searched", label="לא נקראו", laws=_ids(unread),
+                       list_title="חוקים שלא נקראו, כי לא מצאנו בהם מילים שקשורות לזמן")
+    untold = Measure(key="no-summary", label="בלי תקציר", laws=_ids(law for law in unread if not law.summarised),
+                     list_title="חוקים בלי תקציר רשמי, שרק בשמם חיפשנו הגבלת זמן")
+    # A law leaves this list when a person confirms it.
+    differ = [law for law in laws if law.entry and law.entry.disputed and not law.entry.confirmed_by]
+    disputed = Measure(key="disputed", label="הקריאות נבדלו", list_title="חוקים ששתי הקריאות שלהם לא הסכימו",
+                       list_about=_settled(differ), laws=_ids(differ))
+
+    notes: list[Sentence] = [["חוק שהאריך הסדר קודם נספר כחוק נוסף."]]
+    found: Sentence = ["„לא מצאנו” כולל ", _link(read), " שנקראו"]
+    if searched.count:
+        found += [", ו־", _link(searched), " שלא נקראו, כי חיפוש של מילים שקשורות לזמן לא מצא בהם דבר"]
+    if untold.count:
+        found += [". ל־", _link(untold, f"{untold.count:,}"), " מהם אין תקציר רשמי, ולכן חיפשנו רק בשם"]
+    notes.append([*found, "."])
+    if disputed.count:
+        notes.append(["כל תקציר שנקרא, נקרא פעמיים בנפרד. ב־", _link(disputed), " הקריאות נבדלו, ולכן המספרים עוד יכולים להשתנות מעט."])
+
+    entries = [law.entry for law in laws if law.entry]
+    confirmed = sum(entry.confirmed_by is not None for entry in entries)
+    by_ai = None
+    if confirmed < len(entries):
+        by_ai = "הגבלות הזמן זוהו בבינה מלאכותית, " + ("ורק חלקן אושרו בידי אדם." if confirmed else "ואף אדם עוד לא אישר אותן.")
+    return Chart(
+        key="temporary",
+        title=f"{total.count} מתוך {len(laws)} חוקים נקבעו מראש לזמן מוגבל",
+        definition=[_link(bars[0], f"{bars[0].count:,}"), " מתוך ", _link(total, f"{total.count:,}"),
+                    " מאריכים הסדר קודם. כל חוק נספר לפי מה שנקבע בו כשהתקבל, גם אם הוארך, הפך לקבוע או בוטל אחר כך."],
+        period=_period(data), by_ai=by_ai, bars=bars, notes=notes,
+        lists=[m for m in (total, read, searched, untold, disputed) if m.count],
+    )
+
+
+# --- 5. Who makes the laws ---------------------------------------------------
 
 # The feed's word, the key in the list's address, and ours.
 INITIATIVES = {
@@ -313,7 +391,7 @@ def makers(data: Data) -> Chart | None:
     )
 
 
-# --- 5. Private bills --------------------------------------------------------
+# --- 6. Private bills --------------------------------------------------------
 
 def private_bills(data: Data) -> Chart | None:
     counts = data.counts
@@ -341,7 +419,7 @@ def private_bills(data: Data) -> Chart | None:
     )
 
 
-# --- 6. Where laws are made --------------------------------------------------
+# --- 7. Where laws are made --------------------------------------------------
 
 SPECIAL = re.compile(r"הוועדה המיוחדת .*חוק|הוועדה לדיון בהצעת חוק")
 JOINT = "הוועדה המשותפת"
@@ -404,7 +482,7 @@ def war(data: Data) -> Chart | None:
     )
 
 
-CHARTS = (decided, pace, rush, makers, private_bills, committees, war)
+CHARTS = (decided, pace, rush, temporary, makers, private_bills, committees, war)
 
 
 async def trends(db: AsyncSession) -> TrendsOut:
@@ -415,18 +493,25 @@ async def trends(db: AsyncSession) -> TrendsOut:
         select(
             Decision.id, Decision.term, Decision.title, Decision.initiative, Decision.committee,
             Decision.vote_checked_at, FinalVote.voted_at, FinalVote.method, recorded.label("recorded"),
+            Decision.external_id, Validity.scope,
+            (func.coalesce(Decision.official_summary, "") != "").label("summarised"),
         )
         .outerjoin(FinalVote)
+        .outerjoin(Validity, Validity.decision_id == Decision.id)
         # A law that was never looked up says nothing about its vote.
         .where(Decision.source == DecisionSource.knesset_law, Decision.vote_checked_at.is_not(None))
     )).all()
     sessions = list(await db.scalars(select(KnessetSession).order_by(KnessetSession.start_date)))
     if not any(row.term == TERM for row in rows) or not any(s.term == TERM for s in sessions):
         return TrendsOut(as_of=None, voted_on={}, charts=[])
+    entries = {str(entry.bill): entry for entry in KNOWN_VALIDITY}
     laws = [
         Law(row.id, row.term, row.title, row.initiative, row.committee,
             day=israeli_day(row.voted_at) if row.voted_at else None,
-            recorded=row.recorded if row.voted_at and row.method is not VoteMethod.show_of_hands else None)
+            recorded=row.recorded if row.voted_at and row.method is not VoteMethod.show_of_hands else None,
+            summarised=row.summarised, scope=row.scope,
+            # An entry whose summary changed isn't in the database until it is read again.
+            entry=entries.get(row.external_id) if row.scope else None)
         for row in rows
     ]
     data = Data(

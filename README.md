@@ -59,10 +59,12 @@ ranking of a person.
 
 ## The trends page
 
-`/trends` shows six charts about the 25th Knesset. `backend/app/trends.py` defines
+`/trends` shows seven charts about the 25th Knesset. `backend/app/trends.py` defines
 every number once, as a set of laws: a bar shows the size of the set, and its link
 opens the set itself. The exception is private bills that never became laws. The site
 doesn't store those, only their counts; the submitted ones link to the feed query.
+The chart of temporary laws counts each law as it was passed, and says that AI found
+the time limits until a person has confirmed every entry behind it.
 
 The page loads all the lists at once, so opening one from it doesn't tell the
 server which. Reloading a list, or opening a shared link to it, does send its address.

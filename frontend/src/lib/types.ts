@@ -189,13 +189,15 @@ export interface Measure {
   label: string
   /** The heading of the list behind the number. */
   list_title: string
+  /** Said at the top of the list, when its title isn't enough. */
+  list_about: string | null
   /** null only for bills that never became laws: those are counted in the feed, at `source_url`. */
   laws: number[] | null
   source_url: string | null
   count: number
 }
 export interface Bar extends Measure {
-  /** The one bar the headline talks about. */
+  /** The bars the headline talks about. */
   highlight: boolean
   remark: string | null
   month: {
@@ -214,6 +216,8 @@ export interface Chart {
   title: string
   definition: Sentence
   period: string
+  /** Said first below the chart, when AI made the groups and people haven't confirmed them all. */
+  by_ai: string | null
   /** None for a fact without a chart. */
   bars: Bar[]
   recesses: { start: string; end: string }[]
