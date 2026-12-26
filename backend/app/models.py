@@ -566,6 +566,19 @@ class Committee(Base):
     parent: Mapped[Committee | None] = relationship(remote_side=id, lazy="joined", join_depth=2)
 
 
+class EarlierService(Base):
+    """When a member served before the covered Knessets, for their page. Apart from
+    `service_periods`, which every import of the votes writes anew and which says who could vote."""
+
+    __tablename__ = "earlier_service"
+
+    # The feed's id of the row.
+    id: Mapped[int] = mapped_column(BigIntPK, primary_key=True, autoincrement=False)
+    person_id: Mapped[int] = mapped_column(ForeignKey("people.id", ondelete="CASCADE"), index=True)
+    start_date: Mapped[date] = mapped_column(Date)
+    end_date: Mapped[date] = mapped_column(Date)
+
+
 class RoleRead(Base):
     """When the roles were read, saved together with them. Not in `sync_runs`, since they can be
     read without the rest, and that isn't a daily check."""

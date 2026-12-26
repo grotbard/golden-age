@@ -8,9 +8,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..covered import FIRST_COVERED_TERM, is_covered
 from ..db import get_db
 from ..models import MEMBERS, Committee, Ministry, MinistryId, Person, Role
-from ..role_history import NOT_A_MINISTRY, Held, government_titles, history, in_government, order
+from ..role_history import NOT_A_MINISTRY, Held, government_titles, history, in_government, order, without_a_minister
 from ..roles import FIELD_MOVED_TO
-from ..schemas import CommitteeOut, Holder, MinisterOutside, MinistryOut, Named, PathId
+from ..schemas import CommitteeOut, Gap, Holder, MinisterOutside, MinistryOut, Named, PathId
 from ..sync import roles_checked_at
 from ..votes import israeli_day
 
@@ -28,16 +28,18 @@ async def ministries_with_a_page(db: AsyncSession) -> set[int]:
         Role, Role.ministry_id == MinistryId.id).where(Role.term >= FIRST_COVERED_TERM)))
 
 
-async def _holders(db: AsyncSession, roles: list[Role]) -> list[Holder]:
-    """Everyone with these roles since the covered Knessets: who holds one now first, then the
-    latest. Older rows only tell when such a role really began."""
-    members = set(await db.scalars(select(Person.id).where(MEMBERS)))
+def _by_person(roles: list[Role]) -> list[tuple[Held, Person]]:
+    """Every role since the covered Knessets. Older rows only tell when such a role really began."""
     by_person: dict[int, list[Role]] = defaultdict(list)
     for role in roles:
         by_person[role.person_id].append(role)
-    found: list[tuple[Held, Person]] = [
-        (held, own[0].person) for own in by_person.values() for held in history(own) if not held.older]
-    found.sort(key=lambda f: (
+    return [(held, own[0].person) for own in by_person.values() for held in history(own) if not held.older]
+
+
+async def _holders(db: AsyncSession, found: list[tuple[Held, Person]]) -> list[Holder]:
+    """Who holds a role now first, then the latest."""
+    members = set(await db.scalars(select(Person.id).where(MEMBERS)))
+    found = sorted(found, key=lambda f: (
         not f[0].runs, *(order(f[0])[:2] if f[0].runs else (-f[0].end.toordinal(), *order(f[0])[:2])),
         f[1].last_name, f[1].first_name))
     return [Holder(
@@ -66,7 +68,7 @@ async def get_committee(committee_id: PathId, db: AsyncSession = Depends(get_db)
         id=committee.id, name=committee.name, term=committee.term,
         parent=committee.parent and Named(id=committee.parent.id, name=committee.parent.name),
         subcommittees=[Named(id=c.id, name=c.name) for c in parts],
-        holders=await _holders(db, roles), checked_on=await checked_on(db),
+        holders=await _holders(db, _by_person(roles)), checked_on=await checked_on(db),
     )
 
 
@@ -77,11 +79,13 @@ async def get_ministry(ministry_id: PathId, db: AsyncSession = Depends(get_db)):
             or ministry_id not in await ministries_with_a_page(db)):
         raise HTTPException(404, "המשרד לא נמצא")
     roles = (await db.scalars(select(Role).join(MinistryId).where(MinistryId.ministry_id == ministry_id))).all()
+    found = _by_person(roles)
     other = FIELD_MOVED_TO.get(ministry.name)
     moved_to = other and await db.scalar(select(Ministry).where(Ministry.name == other).limit(1))
     return MinistryOut(
         id=ministry.id, name=ministry.name, field_moved_to=moved_to and Named(id=moved_to.id, name=moved_to.name),
-        holders=await _holders(db, roles), checked_on=await checked_on(db),
+        holders=await _holders(db, found), checked_on=await checked_on(db),
+        gaps=[Gap(start=start, end=end) for start, end in without_a_minister(held for held, _ in found)],
     )
 
 

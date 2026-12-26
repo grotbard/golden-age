@@ -61,24 +61,27 @@ export function LegislatorPage() {
             {[...new Set(member.factions.map((f) => f.term))].map((term) => (
               <History key={term} title={`סיעות בכנסת ה־${term}`} rows={member.factions.filter((f) => f.term === term).map((f) => [f.name, dates(f)])} />
             ))}
-            <div>
-              <History title={`כהונה בכנסת מאז הכנסת ה־${FIRST_COVERED_TERM}`} rows={member.service.map((p) => [served(p)])} />
-              <p className="mt-1 text-sm">כהונה בכנסות קודמות עוד לא מוצגת כאן.</p>
-            </div>
+            {/* What was before is known only once it was read. */}
+            {member.older_checked_on ? <History title="כהונה בכנסת" rows={member.service.map((p) => [dates(p)])} /> : (
+              <div>
+                <History title={`כהונה בכנסת מאז הכנסת ה־${FIRST_COVERED_TERM}`} rows={member.service.map((p) => [served(p)])} />
+                <p className="mt-1 text-sm">כהונה בכנסות קודמות עוד לא מוצגת כאן.</p>
+              </div>
+            )}
           </div>
         </div>
       </header>
       <div className="wrap pt-10"><RoleHistory member={member} /></div>
       <div className="wrap pt-12">
         <h2 className="text-heading">ההצבעות הסופיות על חוקים</h2>
-        {held === 0 ? <p className="mt-3 text-lg">לא נערכה הצבעה סופית שנרשמה לפי שמות בתקופת הכהונה הזאת.</p> : (
+        {held === 0 ? <p className="mt-3 text-lg">מאז הכנסת ה־{FIRST_COVERED_TERM} לא נערכה הצבעה סופית שנרשמה לפי שמות בזמן הכהונה.</p> : (
           <>
             <div className="mt-4"><Totals totals={member.totals} /></div>
             <p className="mt-4 text-lg font-semibold">
-              רישום ב־{member.totals.recorded} מתוך {held} הצבעות סופיות שנערכו בזמן הכהונה.
+              רישום ב־{member.totals.recorded} מתוך {held} הצבעות סופיות שנערכו בזמן הכהונה, מאז הכנסת ה־{FIRST_COVERED_TERM}.
             </p>
             <p className="mt-1 max-w-[42rem] text-ink-soft">
-              נספרות רק הצבעות בקריאה שלישית שנרשמו לפי שמות. {WHY_NOT_RECORDED}
+              נספרות רק הצבעות בקריאה שלישית מהכנסת ה־{FIRST_COVERED_TERM} ואילך שנרשמו לפי שמות. {WHY_NOT_RECORDED}
             </p>
             <Votes member={member} />
           </>

@@ -380,3 +380,55 @@ async def test_the_chair_of_a_faction_we_know_only_by_its_name(client, db):
     await db.commit()
     roles = (await client.get("/api/legislators/1")).json()["roles"]
     assert [r["faction"] for r in roles if r["kind"] == "faction_chair"] == ["סיעה ישנה"]
+
+
+async def test_earlier_service_is_joined_for_the_page_and_never_counts_for_votes(client, db):
+    await in_the_list(client, db, row(1, 42, CommitteeID=1))
+    levin = [(18, "2009-02-24", "2013-02-05"), (19, "2013-02-05", "2015-03-31"), (24, "2015-03-31", "2022-11-15")]
+    service = [row(100 + term, 43, start, end, KnessetNum=term) for term, start, end in levin]
+    before = (await client.get("/api/legislators/1")).json()
+    assert before["service"] == [{"start": "2022-11-15", "end": None}] and before["older_checked_on"] is None
+    await write_roles(db, older(*service))
+    await db.commit()
+    after = (await client.get("/api/legislators/1")).json()
+    assert after["service"] == [{"start": "2009-02-24", "end": None}] and after["older_checked_on"]
+    assert (await db.scalars(select(ServicePeriod.start_date))).all() == [date(2022, 11, 15)]
+    # Someone who was away: two periods.
+    await write_roles(db, older(*[r for n in range(60) for r in [row(200 + n, 43, "2009-02-24", "2013-02-05")]], *service))
+    await db.commit()
+    with pytest.raises(TooManyGone, match="periods of service"):
+        await write_roles(db, older(service[0]))
+
+
+async def test_a_member_who_was_away_has_two_periods(client, db):
+    await in_the_list(client, db, row(1, 42, CommitteeID=1))
+    await write_roles(db, older(row(101, 61, "2015-03-31", "2019-04-30")))
+    await db.commit()
+    assert (await client.get("/api/legislators/1")).json()["service"] == [
+        {"start": "2015-03-31", "end": "2019-04-30"}, {"start": "2022-11-15", "end": None}]
+
+
+async def test_a_temporary_role_says_so_and_stays_apart(db):
+    names = [*POSITION_NAMES, {"Id": 70, "Description": "סגן יושב-ראש הכנסת"}]
+    rows = [row(1, 70, "2022-03-01", "2022-11-15", DutyDesc='סגן יו"ר זמני ', KNS_Person=MAN), row(2, 70, "2022-11-15", "2023-01-01", KNS_Person=MAN)]
+    result = place(rows, names, [])
+    assert [r["title"] for r in result.roles.values()] == ["סגן יושב-ראש הכנסת (זמני)", "סגן יושב-ראש הכנסת"]
+    assert len(result.odd_titles) == 1 and "(זמני)" in result.odd_titles[0]
+    await write_roles(db, result)
+    await db.commit()
+    assert periods(history(await db.scalars(select(Role)))) == [
+        ("סגן יושב-ראש הכנסת", "2022-11-15", "2023-01-01"), ("סגן יושב-ראש הכנסת (זמני)", "2022-03-01", "2022-11-15")]
+
+
+async def test_gaps_between_ministers(client, db):
+    def one(id_, title, start, end, **more):
+        return minister(id_, title, start, end, PersonID=id_, KNS_Person=MAN, **more)
+    await write_roles(db, read(
+        one(1, "שר האוצר", "2023-01-01", "2023-06-01"), one(2, "שר האוצר", "2023-06-08", "2024-01-01"),  # a week isn't a gap
+        one(3, "ממלא מקום שר האוצר", "2024-01-01", "2024-03-01"),  # acting ones cover it
+        one(4, "סגן שר במשרד האוצר", "2024-01-01", "2025-06-01", position=40),  # deputies don't
+        one(5, "שר האוצר", "2024-03-09", "2024-12-01"), one(6, "שר נוסף במשרד האוצר", "2024-04-01", "2025-01-01"),
+        one(7, "שר האוצר", "2025-02-01", None)))
+    await db.commit()
+    page = (await client.get(f"/api/ministries/{(await db.scalars(select(Ministry))).one().id}")).json()
+    assert page["gaps"] == [{"start": "2024-03-01", "end": "2024-03-09"}, {"start": "2025-01-01", "end": "2025-02-01"}]

@@ -119,18 +119,18 @@ def role_lines(read: RolesRead, counts: dict[str, int]) -> list[str]:
 
 
 async def import_roles() -> int:
-    try:
-        result = await run_roles()
-    except Exception as exc:  # noqa: BLE001 - the command says what went wrong
-        print(f"FAILED, and nothing was saved. {type(exc).__name__}: {exc}")
-        return 1
-    finally:
-        await get_db_handler().dispose()
+    result = await run_roles()
+    await get_db_handler().dispose()
     if result is None:
         print("Nothing was done: another sync is running.")
         return 1
-    print("\n".join(role_lines(*result)))
-    return 0
+    for part, title in (("covered", "From the 25th Knesset on"), ("older", "Before the 25th Knesset, of our members")):
+        print(f"\n{title}")
+        if isinstance(done := result[part], Exception):
+            print(f"FAILED, and nothing of this part was saved. {type(done).__name__}: {done}")
+        else:
+            print("\n".join(role_lines(*done)))
+    return 1 if any(isinstance(done, Exception) for done in result.values()) else 0
 
 
 async def main(report_only: bool) -> int:

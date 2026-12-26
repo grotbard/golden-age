@@ -8,8 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from ..db import get_db
-from ..models import MEMBERS, Decision, FinalVote, Person, Role, VoteMethod, VoteRecord, VoteResult
-from ..role_history import Held, government_titles, history, in_government, main_role
+from ..models import MEMBERS, Decision, EarlierService, FinalVote, Person, Role, VoteMethod, VoteRecord, VoteResult
+from ..role_history import Held, government_titles, history, in_government, main_role, together
 from ..schemas import (
     CommitteeRef, MainRole, MaybePage, RoleOut,
     FactionPeriod, FactionVotes, FinalVoteOut, LawVoteItem, LawVoteOut, LegislatorListItem,
@@ -150,6 +150,10 @@ async def get_legislator(legislator_id: PathId, db: AsyncSession = Depends(get_d
         .order_by(FinalVote.voted_at.desc(), Decision.id.desc())
     )
     held = history(await db.scalars(select(Role).where(Role.person_id == legislator_id)))
+    # For their page only: who could vote on a day is asked of the member's own periods.
+    service = [(p.start_date, p.end_date) for p in member.service]
+    service += [(p.start_date, p.end_date) for p in await db.scalars(
+        select(EarlierService).where(EarlierService.person_id == legislator_id))]
     with_page = await ministries_with_a_page(db)
     votes, replaced = [], []
     for voted_at, law_id, title, result in rows:
@@ -162,7 +166,7 @@ async def get_legislator(legislator_id: PathId, db: AsyncSession = Depends(get_d
     return LegislatorOut(
         id=member.id, first_name=member.first_name, last_name=member.last_name,
         factions=_factions(member),
-        service=[Period(start=p.start_date, end=_end(p.end_date)) for p in member.service],
+        service=[Period(start=start, end=_end(end)) for start, end in together(service)],
         totals=_totals(v.result for v in votes),
         votes=votes, replaced=replaced,
         **_now(held), roles=[_role(h, member, with_page) for h in held],

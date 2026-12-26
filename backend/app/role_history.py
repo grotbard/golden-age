@@ -6,6 +6,7 @@ The feed starts new rows whenever the Knesset changes, also for a minister who s
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
+from itertools import pairwise
 
 from .covered import FIRST_COVERED_DAY, FIRST_COVERED_TERM
 from .models import Committee, Ministry, Role, RoleKind
@@ -115,6 +116,24 @@ def history(roles: Iterable[Role]) -> list[Held]:
         else:
             result.append(one)
     return sorted(result, key=order)
+
+
+def together(periods: Iterable[tuple[date, date]], apart: timedelta = timedelta(days=1)) -> list[tuple[date, date]]:
+    """Periods with no more than that between them become one."""
+    result: list[tuple[date, date]] = []
+    for start, end in sorted(periods):
+        if result and (result[-1][1] == date.max or start <= result[-1][1] + apart):
+            result[-1] = (result[-1][0], max(result[-1][1], end))
+        else:
+            result.append((start, end))
+    return result
+
+
+def without_a_minister(held: Iterable[Held]) -> list[tuple[date, date]]:
+    """The gaps of over a week between those who were ministers in one ministry, also acting ones."""
+    ministers = [(h.start, h.end) for h in held if h.kind in HEADS | {RoleKind.minister}]
+    known = together(ministers, timedelta(days=7))
+    return [(before[1], after[0]) for before, after in pairwise(known)]
 
 
 def main_role(held: Iterable[Held]) -> Held | None:

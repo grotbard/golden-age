@@ -77,7 +77,7 @@ const holder = (name: string, more: Partial<Holder> = {}): Holder => ({
   person_id: 1, name, is_member: true, kind: 'minister', title: 'שר האוצר', acting: false, government: 38, start: '2026-12-10', end: null, maybe_earlier: false, ...more,
 })
 it('links a holder only to a page that exists', () => {
-  const data: Ministry = { id: 4, field_moved_to: null, name: 'משרד האוצר', checked_on: null, holders: [
+  const data: Ministry = { id: 4, field_moved_to: null, gaps: [], name: 'משרד האוצר', checked_on: null, holders: [
     holder('דנה לוי'), holder('תמר בר', { person_id: 2, is_member: false, end: '2026-12-20' })] }
   const html = render(<Routes><Route path="/ministries/:id" element={<MinistryPage />} /></Routes>, '/ministries/4', null, [[['ministry', '4'], data]])
   expect(html).toContain('href="/legislators/1"')
@@ -120,7 +120,7 @@ it('does not give the first day we have as the start of a role that may be older
   const says = 'מתחילת הכנסת ה־25 או לפני כן, עד 29 בדצמ׳ 2022'
   const profile = text(page({ service: [], roles: [role('ראש הממשלה', early)] }))
   const ministry = text(render(<Routes><Route path="/ministries/:id" element={<MinistryPage />} /></Routes>, '/ministries/4', null, [
-    [['ministry', '4'], { id: 4, field_moved_to: null, name: 'משרד', checked_on: null, holders: [holder('דנה לוי', early)] }]]))
+    [['ministry', '4'], { id: 4, field_moved_to: null, gaps: [], name: 'משרד', checked_on: null, holders: [holder('דנה לוי', early)] }]]))
   for (const html of [profile, ministry]) {
     expect(html).toContain(says)
     expect(html).not.toContain('15 בנוב׳ 2022 עד')
@@ -143,7 +143,7 @@ it('never gives the first day of the 25th Knesset as the start of service', () =
 it('says when a ministry has no minister, and where its field went', () => {
   const show = (holders: Holder[], moved: Ministry['field_moved_to'] = null) =>
     render(<Routes><Route path="/ministries/:id" element={<MinistryPage />} /></Routes>, '/ministries/4', null, [
-      [['ministry', '4'], { id: 4, name: 'משרד העבודה', field_moved_to: moved, checked_on: null, holders }]])
+      [['ministry', '4'], { id: 4, name: 'משרד העבודה', field_moved_to: moved, gaps: [], checked_on: null, holders }]])
   const none = 'לא רשום כעת שר במשרד הזה. ייתכן שהמשרד נסגר, או שתחומיו עברו למשרד אחר.'
   const past = holder('דנה לוי', { end: '2026-12-10' })
   expect(show([past])).toContain(none)
@@ -176,4 +176,22 @@ it('closes the roles from before the 25th Knesset, and links only to pages that 
   expect(text(html)).toContain('נבדק ב־20 בדצמ׳ 2026.')
   expect(text(page({ roles: roles.slice(1) }))).toContain('נוספים על החברות בכנסת מאז תחילת הכנסת ה־25')
   expect(page({ roles: roles.slice(0, 1) })).not.toContain('לפני הכנסת ה־25 (')
+})
+
+it('shows all the service once the earlier Knessets were read, and says since when votes count', () => {
+  const service = [{ start: '2009-02-24', end: null }]
+  const read = text(page({ first_name: 'יריב', last_name: 'לוין', service, older_checked_on: '2026-12-26',
+    votes: [{ law_id: 7, title: 'חוק', date: '2024-03-13', result: null }] }))
+  expect(read).toContain('כהונה בכנסת מ־24 בפבר׳ 2009')
+  expect(read).not.toContain('עוד לא מוצגת כאן')
+  expect(read).toContain('שנערכו בזמן הכהונה, מאז הכנסת ה־25.')
+  expect(read).toContain('נספרות רק הצבעות בקריאה שלישית מהכנסת ה־25 ואילך')
+  // Someone who really began that day.
+  expect(text(page({ service: [{ start: '2022-11-15', end: null }], older_checked_on: '2026-12-26' }))).toContain('כהונה בכנסת מ־15 בנוב׳ 2022')
+})
+
+it('names the gaps between ministers', () => {
+  const data: Ministry = { id: 4, name: 'משרד הפנים', field_moved_to: null, checked_on: null, holders: [holder('דנה לוי')], gaps: [{ start: '2025-12-24', end: '2026-11-11' }] }
+  const html = render(<Routes><Route path="/ministries/:id" element={<MinistryPage />} /></Routes>, '/ministries/4', null, [[['ministry', '4'], data]])
+  expect(text(html)).toContain('בין 24 בדצמ׳ 2025 ל־11 בנוב׳ 2026 לא רשום במאגר שר במשרד.')
 })

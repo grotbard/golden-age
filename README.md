@@ -98,6 +98,8 @@ reads nothing else. Until one of them ran, a profile says that the roles weren't
   page of a committee or a ministry: most people would be missing. A run reads them after
   everything else, if a week has passed. If that fails, the run still succeeds and the next
   one tries again. The two reads have the same table and never change each other's rows.
+- `earlier_service` has when our members served before the 25th Knesset. It is only for their
+  pages: who could vote on a day comes from `service_periods`, which starts with the 25th.
 
 ## The trends page
 
@@ -145,7 +147,7 @@ waits to be read again. The report says what waits for a person:
 cd backend
 .venv/bin/python -m scripts.sync --db golden_age   # run now, about 4 minutes
 .venv/bin/python -m scripts.sync --report          # print the last report again
-.venv/bin/python -m scripts.sync --db golden_age --roles   # only the roles people held; not a daily check
+.venv/bin/python -m scripts.sync --db golden_age --roles   # only the roles people held, the earlier ones too; not a daily check
 ```
 
 ### Older Knessets

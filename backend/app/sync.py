@@ -149,13 +149,11 @@ class _Run:
         """Once a week, since they hardly change. A failure doesn't fail the run, and the next one tries again."""
         async with self.handler.session() as db:
             last = await roles_checked_at(db, older=True)
-            members = list(await db.scalars(select(Person.id).where(MEMBERS)))
-        if not members or (last and datetime.now(timezone.utc) - last < OLDER_ROLES_AFTER):
+        if last and datetime.now(timezone.utc) - last < OLDER_ROLES_AFTER:
             return
         try:
             async with asyncio.timeout(STEP_LIMIT_SECONDS):
-                read = await read_older_roles(self.client, members)
-                counts = await self.write(lambda db: write_roles(db, read))
+                read, counts = await older_roles(self.handler, self.client)
             self.older_roles = counts | {"left_out": read.left_out, "odd_titles": read.odd_titles}
         except Exception as exc:  # noqa: BLE001
             log.warning("Sync: the older roles failed: %s", _said(exc))
@@ -412,16 +410,40 @@ async def run_older(client: httpx.AsyncClient | None = None) -> OlderResult | No
             return await read_older(handler, feed, terms, None)
 
 
-async def run_roles(client: httpx.AsyncClient | None = None) -> tuple[RolesRead, dict[str, int]] | None:
-    """The roles alone. Not a daily check, so `sync_runs` has no row of it and the next check is
-    due as before. None if a sync is running now; if it fails, nothing is saved."""
+async def run_roles(client: httpx.AsyncClient | None = None) -> dict[str, tuple[RolesRead, dict[str, int]] | Exception] | None:
+    """The roles alone, of the covered Knessets and from before them, each saved or failed on its
+    own. Not a daily check, so `sync_runs` has no row of it and the next check is due as before.
+    None if a sync is running now."""
     handler = get_db_handler()
     async with only_one(handler) as alone:
         if not alone:
             return None
-        async with asyncio.timeout(STEP_LIMIT_SECONDS), client or feed_client() as feed:
-            read = await read_roles(feed)
-            async with handler.session() as db:
-                counts = await write_roles(db, read)
-                await db.commit()
-            return read, counts
+        result: dict[str, tuple[RolesRead, dict[str, int]] | Exception] = {}
+        async with client or feed_client() as feed:
+            for part, work in (("covered", covered_roles), ("older", older_roles)):
+                try:
+                    async with asyncio.timeout(STEP_LIMIT_SECONDS):
+                        result[part] = await work(handler, feed)
+                except Exception as exc:  # noqa: BLE001 - said by the command, and the other part goes on
+                    result[part] = exc
+        return result
+
+
+async def covered_roles(handler: DatabaseHandler, client: httpx.AsyncClient) -> tuple[RolesRead, dict[str, int]]:
+    return await _save_roles(handler, await read_roles(client))
+
+
+async def older_roles(handler: DatabaseHandler, client: httpx.AsyncClient) -> tuple[RolesRead, dict[str, int]]:
+    async with handler.session() as db:
+        members = list(await db.scalars(select(Person.id).where(MEMBERS)))
+    if not members:
+        # Else the pages would say that there is nothing earlier.
+        raise ValueError("no members are stored yet: read the votes first")
+    return await _save_roles(handler, await read_older_roles(client, members))
+
+
+async def _save_roles(handler: DatabaseHandler, read: RolesRead) -> tuple[RolesRead, dict[str, int]]:
+    async with handler.session() as db:
+        counts = await write_roles(db, read)
+        await db.commit()
+    return read, counts

@@ -18,9 +18,18 @@ def upgrade() -> None:
     op.add_column('role_reads', sa.Column('older', sa.Boolean(), nullable=False, server_default=sa.false()))
     op.alter_column('role_reads', 'older', server_default=None)
     op.add_column('roles', sa.Column('faction_name', sa.Text()))
+    op.create_table(
+        'earlier_service',
+        sa.Column('id', sa.BigInteger(), primary_key=True, autoincrement=False),
+        sa.Column('person_id', sa.BigInteger(), sa.ForeignKey('people.id', ondelete='CASCADE'), nullable=False),
+        sa.Column('start_date', sa.Date(), nullable=False),
+        sa.Column('end_date', sa.Date(), nullable=False),
+    )
+    op.create_index('ix_earlier_service_person_id', 'earlier_service', ['person_id'])
 
 
 def downgrade() -> None:
+    op.drop_table('earlier_service')
     # The code of 0016 would take them for roles that are gone from the feed, and stop.
     op.execute("DELETE FROM roles WHERE term < 25")
     op.execute("DELETE FROM ministry_ids WHERE id NOT IN (SELECT ministry_id FROM roles WHERE ministry_id IS NOT NULL)")

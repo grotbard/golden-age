@@ -579,11 +579,14 @@ async def test_the_roles_alone_are_not_a_daily_check(feed, db, client, monkeypat
                   feed.role(12, 50, DutyDesc="סדן ראש הממשלה", GovMinistryID=6, GovMinistryName="משרד ראש הממשלה", GovernmentNum=37)]
     feed.bills[500] = feed.bill(500, "חדש")
     feed.asked.clear()
-    read, counts = await only_roles()
+    result = await only_roles()
+    read, counts = result["covered"]
+    assert result["older"][1]["roles"] == 0
     assert counts == {"roles": 2, "new": 1, "changed": 1, "gone": 0}
     text = "\n".join(role_lines(read, counts))
     assert "2 roles: 1 new, 1 changed, 0 gone." in text and "position 999" in text and "סדן ראש הממשלה" in text
     assert {asked.split()[0] for asked in feed.asked} == {"KNS_Position", "KNS_Committee", "KNS_PersonToPosition"}
+    assert older_reads(feed) == 1, "whatever the week says"
     assert await role_reads(db) == 2
     assert await everything_else(db) == before and await next_run_at(db) == due
     assert (await client.get("/api/checked")).json() == checked
@@ -595,7 +598,8 @@ async def test_the_roles_alone_are_not_a_daily_check(feed, db, client, monkeypat
         pass
     monkeypatch.setattr("app.db.DatabaseHandler.dispose", stay_open)
     assert await import_roles() == 1
-    assert "FAILED, and nothing was saved" in capsys.readouterr().out
+    said = capsys.readouterr().out
+    assert said.count("FAILED, and nothing of this part was saved") == 2
     assert await role_reads(db) == 2 and await count(db, Role) == 2
 
 
@@ -652,5 +656,37 @@ async def test_older_roles_are_read_once_a_week_and_never_fail_the_run(feed, db,
     # Neither the daily step nor the command touches them.
     feed.older_roles = []
     assert not (await feed.sync()).failed
-    assert await run_roles(httpx.AsyncClient(transport=httpx.MockTransport(feed.answer)))
     assert (await client.get("/api/legislators/1")).json()["roles"] == page["roles"]
+
+
+async def test_one_part_of_the_roles_can_fail_alone(feed, db, client):
+    def only_roles():
+        return run_roles(httpx.AsyncClient(transport=httpx.MockTransport(feed.answer)))
+    feed.older_roles = [feed.role(70, 43, KnessetNum=24, StartDate="2021-04-06T00:00:00+03:00", FinishDate="2022-11-15T00:00:00+02:00"),
+                        feed.role(71, 45, KnessetNum=24, DutyDesc="ראש הממשלה", GovMinistryID=6, GovMinistryName="משרד ראש הממשלה", GovernmentNum=36,
+                                  StartDate="2022-07-01T00:00:00+03:00", FinishDate="2022-11-15T00:00:00+02:00")]
+    real = feed.rows
+
+    def without_present_roles(name, filter_):
+        if name == "KNS_PersonToPosition" and "KnessetNum lt 25" not in filter_:
+            raise httpx.ConnectError("down")
+        return real(name, filter_)
+    feed.rows = without_present_roles
+    result = await only_roles()
+    assert isinstance(result["covered"], Exception) and result["older"][1]["new"] == 1
+    page = (await client.get("/api/legislators/1")).json()
+    assert page["service"] == [{"start": "2021-04-06", "end": None}]
+
+    # A daily run writes the votes and the periods of service anew, and leaves the earlier service.
+    feed.rows = real
+    vote = f"/api/laws/{(await law(db, 7)).id}/vote"
+    before = (await client.get(vote)).json()["vote"]
+    assert not (await feed.sync()).failed
+    after = (await client.get("/api/legislators/1")).json()
+    assert after["service"] == page["service"] and (after["votes"], after["totals"]) == (page["votes"], page["totals"])
+    assert (await client.get(vote)).json()["vote"] == before
+
+
+async def test_earlier_roles_need_members(client):
+    result = await run_roles(httpx.AsyncClient(transport=httpx.MockTransport(Feed().answer)))
+    assert result["covered"][1]["new"] == 1 and "no members are stored yet" in str(result["older"])

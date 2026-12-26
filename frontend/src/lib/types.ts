@@ -248,10 +248,12 @@ export interface Holder extends RolePeriod {
 export interface Ministry extends Named {
   /** The ministry that has its field today, for one without a minister. */
   field_moved_to: Named | null
+  /** Over a week in which nobody was its minister, by the feed. */
+  gaps: { start: string; end: string }[]
   holders: Holder[]
   checked_on: string | null
 }
-export interface Committee extends Omit<Ministry, 'field_moved_to'> {
+export interface Committee extends Omit<Ministry, 'field_moved_to' | 'gaps'> {
   term: number
   parent: Named | null
   subcommittees: Named[]

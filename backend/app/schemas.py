@@ -305,12 +305,19 @@ class CommitteeOut(BaseModel):
     checked_on: date | None
 
 
+class Gap(BaseModel):
+    start: date
+    end: date
+
+
 class MinistryOut(BaseModel):
     id: int
     name: str
     # The ministry that has its field today, for one without a minister.
     field_moved_to: Named | None
     holders: list[Holder]
+    # Over a week in which nobody was its minister, by the feed.
+    gaps: list[Gap]
     checked_on: date | None
 
 
@@ -349,6 +356,7 @@ class LegislatorOut(LegislatorListItem):
     checked_on: date | None = None
     # The same for those from before the covered Knessets, which are read less often.
     older_checked_on: date | None = None
+    # With what was before the covered Knessets, once that was read.
     service: list[Period]
     totals: VoteTotals
     # Every final vote recorded by name while they served, newest first.
