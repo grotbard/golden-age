@@ -263,7 +263,7 @@ class Month(BaseModel):
 
 
 class Bar(Measure):
-    # The one bar the headline talks about.
+    # The bars the headline talks about.
     highlight: bool = False
     remark: str | None = None
     month: Month | None = None
@@ -285,6 +285,8 @@ class Chart(BaseModel):
     # Above the chart.
     definition: Sentence
     period: str
+    # Said first below the chart, when AI made the groups and people haven't confirmed them all.
+    by_ai: str | None = None
     bars: list[Bar]
     # The long recesses, only for months.
     recesses: list[Period] = []

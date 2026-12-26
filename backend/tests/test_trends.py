@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import date, datetime, timezone
 
 import httpx
@@ -5,8 +6,10 @@ import pytest
 from sqlalchemy import select
 
 from app.bills import UnexpectedBills, import_bill_counts
+from app.known_validity import Extends, KnownValidity
 from app.models import (
-    BillCounts, Decision, DecisionSource, FinalVote, KnessetSession, Legislator, VoteMethod, VoteRecord, VoteResult,
+    Basis, BillCounts, Decision, DecisionSource, FinalVote, KnessetSession, Legislator, Repeal, Scope, Validity, VoteMethod,
+    VoteRecord, VoteResult,
 )
 from app.sessions import UnexpectedSessions, import_sessions
 
@@ -41,12 +44,30 @@ def make_law(number, vote, term=25, initiative=None, committee=None, recorded=No
     return law
 
 
+# What was read about the laws, by number. The last two weren't read.
+READ = [
+    KnownValidity(0, Scope.whole, "", quote="x", extends=(Extends("x", unlinked="not stored"),)),
+    KnownValidity(1, Scope.whole, "", quote="x", disputed=True),
+    KnownValidity(2, Scope.part, "", quote="x", extends=(Extends("x", 0),)),
+    KnownValidity(3, Scope.none, ""),
+]
+
+
+@pytest.fixture(autouse=True)
+def read(monkeypatch):
+    monkeypatch.setattr("app.trends.KNOWN_VALIDITY", READ)
+
+
 @pytest.fixture
 async def data(db):
     db.add_all(Legislator(id=i + 1, first_name="א", last_name=str(i)) for i in range(120))
     await db.flush()
     for number, (vote, about) in enumerate(zip([*VOTES, None], ABOUT)):
-        db.add(make_law(number, vote, 25, *about, title="חוק חרבות ברזל" if number == 0 else None))
+        law = make_law(number, vote, 25, *about, title="חוק חרבות ברזל" if number == 0 else None)
+        law.official_summary = None if number == 5 else "תקציר"
+        if number < len(READ):
+            law.validity = Validity(scope=READ[number].scope, quote=READ[number].quote, basis=Basis.ai)
+        db.add(law)
     db.add(Decision(source=DecisionSource.knesset_law, external_id="new", title="עוד לא נבדק", term=25,
                     source_url="x", documents=[], tags=[]))
     db.add_all([
@@ -72,7 +93,7 @@ def text(sentence):
 async def test_every_number_equals_its_list(client, data):
     known = {law["id"] for law in (await client.get("/api/laws")).json()}
     shown = await charts(client)
-    assert list(shown) == ["decided", "pace", "rush", "makers", "private", "committees", "war"]
+    assert list(shown) == ["decided", "pace", "rush", "temporary", "makers", "private", "committees", "war"]
     stored = set()
     for chart in shown.values():
         measures = {m["key"]: m for m in [*chart["bars"], *chart["lists"]]}
@@ -91,7 +112,8 @@ async def test_every_number_equals_its_list(client, data):
             for link in (part for part in sentence if not isinstance(part, str)):
                 count = measures[link["list"]]["count"]
                 assert link["text"] in {str(count), f"{count} חוקים", "חוק אחד" if count == 1 else ""}
-        assert sum(b["highlight"] for b in chart["bars"]) <= 1
+        # Only what the headline is about: one bar, or the two it adds up.
+        assert sum(b["highlight"] for b in chart["bars"]) <= (2 if chart["key"] == "temporary" else 1)
     # Only bills that never became laws have no list.
     assert stored == {("private", "submitted"), ("private", "merged")}
 
@@ -108,6 +130,42 @@ async def test_counts_of_every_chart(client, data):
     assert shown["committees"]["title"] == "2 מתוך 6 חוקים הוכנו בוועדת הכספים"
     assert shown["committees"]["lists"][0]["count"] == 1
     assert shown["war"]["lists"][0]["count"] == 1
+
+
+async def test_temporary_laws_are_counted_once_and_as_they_were_passed(client, data, db):
+    chart = (await charts(client))["temporary"]
+    assert counts(chart) == {"extends": 1, "other": 1, "part": 1, "not-found": 3}
+    assert chart["title"] == "2 מתוך 6 חוקים נקבעו מראש לזמן מוגבל"
+    assert text(chart["definition"]).startswith("1 מתוך 2 מאריכים הסדר קודם.")
+    assert [b["key"] for b in chart["bars"] if b["highlight"]] == ["extends", "other"]
+    lists = {m["key"]: m["laws"] for m in chart["lists"]}
+    bars = {b["key"]: b["laws"] for b in chart["bars"]}
+    assert sorted(lists["whole"]) == sorted(bars["extends"] + bars["other"])
+    assert sorted(lists["read"] + lists["searched"]) == sorted(bars["not-found"])
+    assert {k: len(v) for k, v in lists.items()} == {"whole": 2, "read": 1, "searched": 2, "no-summary": 1, "disputed": 1}
+
+    # What happens to a law later doesn't move it.
+    laws = {law.external_id: law for law in await db.scalars(select(Decision))}
+    row = await db.scalar(select(Validity).where(Validity.decision_id == laws["0"].id))
+    row.extended_by_id = laws["1"].id
+    db.add(Repeal(decision_id=laws["1"].id, repealing_id=laws["3"].id, effective_on=date(2024, 1, 1), source_url="x", basis="ai"))
+    await db.commit()
+    assert counts((await charts(client))["temporary"]) == counts(chart)
+
+
+async def test_the_ai_note_stays_until_every_entry_is_confirmed(client, data, monkeypatch):
+    person = {"confirmed_by": "site owner", "confirmed_on": date(2026, 12, 26)}
+    for confirmed, said in ((0, "ואף אדם עוד לא אישר אותן"), (3, "ורק חלקן אושרו בידי אדם"), (4, None)):
+        monkeypatch.setattr("app.trends.KNOWN_VALIDITY", [replace(e, **person) if i < confirmed else e for i, e in enumerate(READ)])
+        by_ai = (await charts(client))["temporary"]["by_ai"]
+        assert said in by_ai if said else by_ai is None
+
+
+async def test_no_temporary_chart_before_the_list_is_imported(client, data, db):
+    for row in await db.scalars(select(Validity)):
+        await db.delete(row)
+    await db.commit()
+    assert "temporary" not in await charts(client)
 
 
 async def test_pace_goes_by_the_israeli_month_of_the_vote(client, data):

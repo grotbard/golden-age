@@ -214,6 +214,8 @@ export interface Chart {
   title: string
   definition: Sentence
   period: string
+  /** Said first below the chart, when AI made the groups and people haven't confirmed them all. */
+  by_ai: string | null
   /** None for a fact without a chart. */
   bars: Bar[]
   recesses: { start: string; end: string }[]
