@@ -14,28 +14,51 @@ from .models import Decision, DecisionSource
 log = logging.getLogger(__name__)
 
 STATUS_PASSED = 118  # "התקבלה בקריאה שלישית"
+DOCUMENTS = "KNS_DocumentBill"
 BILL_PAGE = (
     "https://main.knesset.gov.il/Activity/Legislation/Laws/Pages/LawBill.aspx"
     "?t=lawsuggestionssearch&lawitemid={id}"
 )
 
 
-async def fetch_passed_bills(client: httpx.AsyncClient, term: int) -> AsyncIterator[dict]:
-    """Yield raw bills, following the feed's 100-row pages."""
-    url: str | None = f"{settings.knesset.base_url}/KNS_Bill"
-    params: dict | None = {
-        "$filter": f"KnessetNum eq {term} and StatusID eq {STATUS_PASSED}",
-        "$expand": "KNS_DocumentBill,KNS_Committee",
-        "$orderby": "Id",
-    }
+class IncompleteFeed(Exception):
+    """The feed returned a different number of rows than it said it has."""
+
+
+async def read_list(client: httpx.AsyncClient, name: str, **query: str) -> list[dict]:
+    """Every row of a feed list, which comes in pages of 100."""
+    url: str | None = f"{settings.knesset.base_url}/{name}"
+    params: dict | None = {f"${key}": value for key, value in query.items()}
+    params |= {"$orderby": "Id", "$count": "true"}
+    count, rows = None, {}
     while url:
         response = await client.get(url, params=params)
         response.raise_for_status()
         page = response.json()
-        for bill in page["value"]:
-            yield bill
+        if count is None:
+            count = int(page["@odata.count"])
+        rows |= {row["Id"]: row for row in page["value"]}
         # nextLink already carries the query string.
         url, params = page.get("@odata.nextLink"), None
+    if len(rows) != count:
+        raise IncompleteFeed(f"{name} {query.get('filter')}: read {len(rows)} rows of {count}")
+    return list(rows.values())
+
+
+async def fetch_passed_bills(client: httpx.AsyncClient, term: int) -> AsyncIterator[dict]:
+    """Yield raw bills, each with all of its documents."""
+    bills = await read_list(
+        client,
+        "KNS_Bill",
+        filter=f"KnessetNum eq {term} and StatusID eq {STATUS_PASSED}",
+        expand=f"{DOCUMENTS}($count=true),KNS_Committee",
+    )
+    for bill in bills:
+        # A nested list also stops at 100 rows, and the link the feed gives for
+        # the rest of it is broken (404), so a longer one is read on its own.
+        if len(bill[DOCUMENTS]) != int(bill[f"{DOCUMENTS}@odata.count"]):
+            bill[DOCUMENTS] = await read_list(client, DOCUMENTS, filter=f"BillID eq {bill['Id']}")
+        yield bill
 
 
 def to_fields(bill: dict) -> dict:
@@ -55,7 +78,7 @@ def to_fields(bill: dict) -> dict:
                 # The feed mixes Windows separators into its URLs.
                 "url": doc["FilePath"].replace("\\", "/"),
             }
-            for doc in bill.get("KNS_DocumentBill") or []
+            for doc in bill.get(DOCUMENTS) or []
             if doc.get("FilePath")
         ],
     }
