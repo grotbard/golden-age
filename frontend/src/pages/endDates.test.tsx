@@ -1,0 +1,135 @@
+import { Route, Routes } from 'react-router-dom'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { LawRow } from '../components/LawRow'
+import { VoteSection } from '../components/VoteSection'
+import { formatDate, shortCommittee } from '../lib/format'
+import type { FinalVote, Law, LawDetail, Summaries, Validity } from '../lib/types'
+import { countRows } from '../lib/useRows'
+import { groupOf, israeliToday } from '../lib/validity'
+import { render } from '../test/render'
+import { LawPage } from './LawPage'
+import { LawsPage } from './LawsPage'
+
+// 00:30 on 1 January in Israel, still 31 December in UTC.
+beforeEach(() => void vi.useFakeTimers({ now: new Date('2025-12-31T22:30:00Z') }))
+afterEach(() => void vi.useRealTimers())
+
+const until = (valid_until: string | null, more: Partial<Validity> = {}): Validity =>
+  ({ scope: 'whole', valid_until, basis: 'ai', extended_by: null, extended_until: null, ...more })
+const later = { id: 9, title: 'חוק מאריך', published_at: null }
+const REPEAL: Law['repeal'] = { effective_on: '2025-01-01', basis: 'ai', source_url: 'https://x', repealing: later }
+const law = (validity: Validity | null, more: Partial<Law> = {}): Law => ({
+  id: 7, title: 'חוק לדוגמה', term: 25, committee: null, published_at: null, analyzed_at: '2025-01-01',
+  tags: [{ axis: 'economy', direction: 1 }], repeal: null, repeals: [], validity, ...more,
+})
+const VIEWS = { economy: { position: 2, importance: 1 } }
+const row = (l: Law, summaries: Summaries = {}) =>
+  render(<LawRow law={l} verdict={{ kind: 'positive', score: 1, contributions: [] }} summaries={summaries} />, '/laws', null, [])
+const page = (validity: Validity | null, more: Partial<LawDetail> = {}) =>
+  render(<Routes><Route path="/laws/:id" element={<LawPage />} /></Routes>, '/laws/7', VIEWS, [[['axes'], []], [['law', '7'], {
+    ...law(validity), official_summary: 'תקציר', plain_summary: null, initiative: null, source_url: 'https://x', documents: [],
+    analysis_model: 'm', analysis_partial: false, tags: [], ...more,
+  }]])
+const text = (html: string) => html.replace(/<[^>]+>/g, '')
+const BY_AI = 'התאריך זוהה בבינה מלאכותית וטרם אושר בידי אדם.'
+const day = formatDate
+
+it('goes by the Israeli day, and the last day is still included', () => {
+  expect(israeliToday()).toBe('2026-01-01')
+  expect(groupOf(law(until('2025-12-31')))).toBe('past_date')
+  expect(groupOf(law(until('2026-01-01')))).toBe('standing')
+})
+
+it('says a passed date before the verdict and the title, in lists and on the page', () => {
+  const said = `לפי התקציר, תוקף החוק היה עד ${day('2024-03-31')}. ייתכן שהוארך.`
+  const html = row(law(until('2024-03-31')))
+  expect(text(html)).toContain(said)
+  expect(html).toContain(BY_AI)
+  const order = ['לפי התקציר', 'מתקרב לעמדות שלך', 'חוק לדוגמה'].map((t) => html.indexOf(t))
+  expect(order).toEqual([...order].sort((a, b) => a - b))
+  const full = page(until('2024-03-31'))
+  expect(text(full)).toContain(said)
+  expect(full.indexOf('לפי התקציר, תוקף')).toBeLessThan(full.indexOf('<h1'))
+})
+
+it('never says a law is in force or has expired', () => {
+  const ahead = text(row(law(until('2027-01-01'))))
+  expect(ahead).toContain(`לפי התקציר, החוק נקבע עד ${day('2027-01-01')}.`)
+  expect(ahead).not.toMatch(/בתוקף|פקע|ייתכן שהוארך/)
+  expect(text(row(law(until('2024-03-31'))))).not.toMatch(/בתוקף|פקע/)
+})
+
+it('shows the date of the last known extension, with a link', () => {
+  const html = row(law(until('2024-03-31', { extended_by: later, extended_until: '2026-06-30' })))
+  expect(text(html)).toContain(`תוקף החוק היה עד ${day('2024-03-31')}. הוארך עד ${day('2026-06-30')}.`)
+  expect(html).toContain('href="/laws/9"')
+  expect(html).not.toContain('ייתכן שהוארך')
+  expect(text(row(law(until('2024-03-31', { extended_by: later, extended_until: '2025-06-30' }))))).toContain('ייתכן שהוארך שוב.')
+  expect(text(row(law(until(null, { extended_by: later, extended_until: '2026-06-30' }))))).toContain(`החוק נקבע לזמן מוגבל והוארך עד ${day('2026-06-30')}.`)
+})
+
+it('does not count a law as past its date when it was extended to an unknown one', () => {
+  const extended = law(until('2024-03-31', { extended_by: later }))
+  expect(groupOf(extended)).toBe('standing')
+  expect(text(row(extended))).toContain('הוארך בחוק מאוחר יותר, בלי תאריך סיום בתקציר.')
+})
+
+it('speaks of a temporary part only on the law page', () => {
+  const part = until('2024-03-31', { scope: 'part' })
+  expect(row(law(part))).not.toContain('לזמן מוגבל')
+  expect(text(page(part))).toContain(`חלק מהחוק נקבע לזמן מוגבל, עד ${day('2024-03-31')}.`)
+  expect(groupOf(law(part))).toBe('standing')
+})
+
+it('drops the AI sentence only when a person confirmed the date', () => {
+  expect(page(until('2024-03-31', { basis: 'person' }))).not.toContain(BY_AI)
+})
+
+it('says only that a law was repealed when it also passed its date', () => {
+  for (const html of [row(law(until('2024-03-31'), { repeal: REPEAL })), page(until('2024-03-31'), { repeal: REPEAL })]) {
+    expect(html).toContain('החוק בוטל')
+    expect(html).not.toContain('לפי התקציר, ')
+  }
+})
+
+const MIXED = [
+  law(null), law(until('2027-01-01'), { id: 1 }), law(until('2024-03-31'), { id: 2 }), law(null, { id: 3, repeal: REPEAL }),
+  law(until('2024-03-31'), { id: 4, repeal: REPEAL }), law(until('2024-03-31'), { id: 5, analyzed_at: null }),
+]
+
+it('puts every analysed law in exactly one group', () => {
+  const { analysed, standing, pastDate, repealed, counts } = countRows(MIXED.map((l) => ({
+    law: l, verdict: { kind: l.analyzed_at ? 'positive' as const : 'not_analyzed' as const, score: 1, contributions: [] },
+  })))
+  expect({ analysed, standing, pastDate, repealed }).toEqual({ analysed: 5, standing: 2, pastDate: 1, repealed: 2 })
+  expect(counts.positive).toBe(standing)
+})
+
+it('filters the list by laws past their date', () => {
+  const list = (query: string) => render(<LawsPage />, `/laws${query}`, null, [[['laws'], MIXED], [['axes'], []], [['summaries'], {}]])
+  expect(list('?past=1')).toMatch(/role="status"[^>]*>2 חוקים/) // analysed or not, but not the repealed one
+  expect(list('')).toContain('עבר התאריך שנקבע')
+})
+
+it('says what the repealed law did, and falls back to its name', () => {
+  const repealing = law(null, { repeals: [{ effective_on: '2025-01-01', basis: 'ai', decision: { id: 3, title: 'חוק ישן', published_at: null } }] })
+  const html = text(row(repealing, { 3: { plain: 'בקיצור', official: 'החוק מקים רשות.' } }))
+  expect(html).toContain('החוק שבוטל קבע: החוק מקים רשות.')
+  expect(html).not.toContain('מבטל את')
+  expect(text(row(repealing))).toContain('מבטל את חוק ישן')
+})
+
+it('shortens only the names of special committees', () => {
+  expect(shortCommittee('הוועדה המיוחדת לדיון בהצעת חוק פלונית')).toBe('ועדה מיוחדת')
+  expect(shortCommittee('הוועדה לדיון בהצעת חוק פלונית')).toBe('ועדה מיוחדת')
+  expect(shortCommittee('הוועדה המיוחדת לזכויות הילד')).toBe('הוועדה המיוחדת לזכויות הילד')
+  expect(shortCommittee('ועדת הכספים')).toBe('ועדת הכספים')
+})
+
+it('quotes the remark on agreements only on its own day', () => {
+  const vote = (date: string): FinalVote =>
+    ({ date, method: 'electronic', totals: { for: 5, against: 0, abstained: 0, present: 0, recorded: 5 }, factions: [], replaced: [] })
+  const section = (date: string) => render(<VoteSection lawId={7} />, '/laws/7', null, [[['law-vote', 7], { checked_at: 'x', vote: vote(date) }]])
+  expect(section('2023-11-15')).toContain('25_ptm_3540911.doc')
+  for (const other of ['2023-11-14', '2023-11-16']) expect(section(other)).not.toContain('הסכמות בין')
+})

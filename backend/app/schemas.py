@@ -3,7 +3,7 @@ from datetime import date, datetime
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .axes import AXES_BY_KEY
-from .models import RepealBasis, VoteMethod, VoteResult
+from .models import Basis, Scope, Validity, VoteMethod, VoteResult
 
 
 class _Orm(BaseModel):
@@ -66,7 +66,7 @@ class RepealOut(_Orm):
     """How a law was repealed."""
 
     effective_on: date
-    basis: RepealBasis
+    basis: Basis
     source_url: str
     # The law that repealed it.
     repealing: LawRef
@@ -76,8 +76,20 @@ class RepealedOut(_Orm):
     """What a law repealed."""
 
     effective_on: date
-    basis: RepealBasis
+    basis: Basis
     decision: LawRef
+
+
+class ValidityOut(_Orm):
+    """Until when a law, or part of it, was set."""
+
+    scope: Scope
+    # Null: only the law that extended it states a date.
+    valid_until: date | None
+    basis: Basis
+    # The last known extension. Its date is null when its summary states none.
+    extended_by: LawRef | None
+    extended_until: date | None
 
 
 class DecisionListItem(_Orm):
@@ -90,6 +102,13 @@ class DecisionListItem(_Orm):
     tags: list[TagSummary]
     repeal: RepealOut | None
     repeals: list[RepealedOut]
+    # Null unless some date is known.
+    validity: ValidityOut | None
+
+    @field_validator("validity", mode="before")
+    @classmethod
+    def _dated(cls, value: Validity | None) -> Validity | None:
+        return value if value and (value.valid_until or value.extended_until) else None
 
 
 class DecisionDetail(DecisionListItem):

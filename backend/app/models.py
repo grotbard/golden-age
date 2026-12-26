@@ -98,6 +98,11 @@ class Decision(Base):
         back_populates="repealing", foreign_keys="Repeal.repealing_id",
         cascade="all, delete-orphan", passive_deletes=True,
     )
+    # Whether the law was passed for a limited time.
+    validity: Mapped[Validity | None] = relationship(
+        foreign_keys="Validity.decision_id", lazy="selectin",
+        cascade="all, delete-orphan", passive_deletes=True,
+    )
     # Write-only: append without loading the history.
     analyses: WriteOnlyMapped[DecisionAnalysis] = relationship(
         cascade="all, delete-orphan", passive_deletes=True
@@ -146,8 +151,10 @@ class DecisionAnalysis(Base):
     rejected_tags: Mapped[list] = mapped_column(Json, default=list, server_default="[]")
 
 
-class RepealBasis(str, enum.Enum):
-    ai = "ai"  # read by AI, not yet confirmed
+class Basis(str, enum.Enum):
+    """Who read the text that a repeal or an end date rests on."""
+
+    ai = "ai"  # not yet confirmed
     person = "person"
 
 
@@ -173,7 +180,7 @@ class Repeal(Base):
     effective_on: Mapped[date] = mapped_column(Date)
     source_url: Mapped[str] = mapped_column(Text)
     note: Mapped[str] = mapped_column(Text, default="", server_default="")
-    basis: Mapped[RepealBasis] = mapped_column(Enum(RepealBasis, native_enum=False, length=16))
+    basis: Mapped[Basis] = mapped_column(Enum(Basis, native_enum=False, length=16))
     # A role, never a name.
     confirmed_by: Mapped[str | None] = mapped_column(String(64))
     confirmed_on: Mapped[date | None] = mapped_column(Date)
@@ -198,6 +205,53 @@ class RepealReview(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     outcome: Mapped[str | None] = mapped_column(Text)
+
+
+class Scope(str, enum.Enum):
+    whole = "whole"
+    part = "part"
+    none = "none"
+
+
+class Validity(Base):
+    """What of a law is temporary, and until when. Copied from app/validity.py by the import."""
+
+    __tablename__ = "validity"
+    __table_args__ = (
+        CheckConstraint(
+            "(basis = 'person') = (confirmed_by IS NOT NULL AND confirmed_on IS NOT NULL)",
+            name="person_confirmed",
+        ),
+        CheckConstraint(
+            "scope <> 'none' OR (valid_until IS NULL AND extended_by_id IS NULL)",
+            name="only_temporary_ends",
+        ),
+        CheckConstraint("valid_until IS NULL OR quote IS NOT NULL", name="date_is_quoted"),
+        CheckConstraint(
+            "extended_until IS NULL OR extended_by_id IS NOT NULL", name="extension_has_a_law"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigIntPK, primary_key=True)
+    decision_id: Mapped[int] = mapped_column(
+        ForeignKey("decisions.id", ondelete="CASCADE"), unique=True
+    )
+    # "none": read, and nothing in it ends.
+    scope: Mapped[Scope] = mapped_column(Enum(Scope, native_enum=False, length=16))
+    # The last day, as the summary states it. Null: temporary with no stated date.
+    valid_until: Mapped[date | None] = mapped_column(Date)
+    quote: Mapped[str | None] = mapped_column(Text)
+    # The last known law that extended it, and that law's own date, if it states one.
+    extended_by_id: Mapped[int | None] = mapped_column(
+        ForeignKey("decisions.id", ondelete="CASCADE"), index=True
+    )
+    extended_until: Mapped[date | None] = mapped_column(Date)
+    basis: Mapped[Basis] = mapped_column(Enum(Basis, native_enum=False, length=16))
+    # A role, never a name.
+    confirmed_by: Mapped[str | None] = mapped_column(String(64))
+    confirmed_on: Mapped[date | None] = mapped_column(Date)
+
+    extended_by: Mapped[Decision | None] = relationship(foreign_keys=extended_by_id, lazy="joined")
 
 
 class Legislator(Base):

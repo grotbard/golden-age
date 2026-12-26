@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
+import { EndDateBanner } from '../components/EndDateNotice'
 import { LoadError, NotReviewed } from '../components/Notes'
 import { RepealedBanner, Repeals } from '../components/RepealNotice'
 import { mainTag, TwoViews } from '../components/TwoViews'
@@ -45,7 +46,7 @@ export function LawPage() {
 
   return (
     <article>
-      {law.repeal && <RepealedBanner repeal={law.repeal} />}
+      {law.repeal ? <RepealedBanner repeal={law.repeal} /> : law.validity && <EndDateBanner validity={law.validity} />}
       <header className="bg-gold">
         <div className="wrap pb-6 pt-2">
           <Link to={list} className="link inline-block min-h-11 content-center decoration-ink/60">לכל החוקים</Link>

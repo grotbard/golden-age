@@ -3,7 +3,7 @@
 import asyncio
 import logging
 from collections.abc import AsyncIterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 
 import httpx
@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .configuration import settings
 from .models import Decision, DecisionSource
 from .repeals import apply_repeals, queue_reviews
+from .validity import ValidityResult, apply_validity
 
 log = logging.getLogger(__name__)
 
@@ -143,6 +144,7 @@ class ImportResult:
     refreshed: int = 0
     # Laws waiting for someone to check whether they repeal another.
     to_review: int = 0
+    validity: ValidityResult = field(default_factory=ValidityResult)
 
 
 async def import_laws(db: AsyncSession, client: httpx.AsyncClient) -> ImportResult:
@@ -156,5 +158,6 @@ async def import_laws(db: AsyncSession, client: httpx.AsyncClient) -> ImportResu
     await db.flush()
     await apply_repeals(db)
     result.to_review = await queue_reviews(db, FIRST_TERM)
+    result.validity = await apply_validity(db)
     await db.commit()
     return result

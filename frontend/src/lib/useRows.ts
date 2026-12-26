@@ -3,6 +3,7 @@ import type { Row } from '../components/LawRow'
 import { useAxes, useLaws } from './queries'
 import type { Law, Summaries } from './types'
 import { useSession } from './session'
+import { groupOf, israeliToday, type Group } from './validity'
 import { computeVerdict, countOutcomes, type Verdict } from './verdict'
 
 /** Every law with this visitor's verdict, worked out in the browser. */
@@ -29,13 +30,16 @@ export function useRows() {
 export const hasText = (law: Law, summaries: Summaries) => Boolean(summaries[law.id]) || law.repeals.length > 0
 
 /**
- * Repealed laws are counted apart: the outcomes and `repealed` together
- * account for every analysed law.
+ * Repealed laws, and laws past their stated date, are counted apart: the three
+ * groups together account for every analysed law, and outcomes cover the first.
  */
 export function countRows(rows: Row[]) {
-  const { analysed: standing, counts } = countOutcomes(rows.filter((r) => !r.law.repeal).map((r) => r.verdict))
-  const repealed = rows.filter((r) => r.law.repeal && r.law.analyzed_at).length
-  return { analysed: standing + repealed, standing, repealed, counts }
+  const today = israeliToday()
+  const groups: Record<Group, Row[]> = { standing: [], past_date: [], repealed: [] }
+  for (const row of rows) if (row.law.analyzed_at) groups[groupOf(row.law, today)].push(row)
+  const { analysed: standing, counts } = countOutcomes(groups.standing.map((r) => r.verdict))
+  const [pastDate, repealed] = [groups.past_date.length, groups.repealed.length]
+  return { analysed: standing + pastDate + repealed, standing, pastDate, repealed, counts }
 }
 
 /** The clearest laws, taking turns between the two directions so neither hides the other. */

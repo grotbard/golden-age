@@ -8,7 +8,7 @@ import { LawPage } from './LawPage'
 
 const AXIS = { key: 'economy', name: 'כלכלה', negative_pole: 'א', positive_pole: 'ב', statement: '', statement_sign: 1 }
 const LAW: LawDetail = {
-  id: 7, title: 'חוק לדוגמה', term: 25, repeal: null, repeals: [], committee: null, initiative: null, published_at: null, source_url: 'https://x', documents: [],
+  id: 7, title: 'חוק לדוגמה', term: 25, repeal: null, repeals: [], validity: null, committee: null, initiative: null, published_at: null, source_url: 'https://x', documents: [],
   official_summary: 'תקציר', plain_summary: 'בקיצור', analyzed_at: '2026-01-01T10:00:00Z', analysis_model: 'm', analysis_partial: false,
   tags: [{ axis: 'economy', direction: 2, explanation: 'הסבר', quote: 'תקציר' }],
 }

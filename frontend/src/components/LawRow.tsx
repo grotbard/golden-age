@@ -1,8 +1,9 @@
 import { Link, useLocation } from 'react-router-dom'
-import { formatDate } from '../lib/format'
+import { formatDate, shortCommittee } from '../lib/format'
 import { splitTitle } from '../lib/title'
 import type { Law, Summaries } from '../lib/types'
 import type { Verdict, VerdictKind } from '../lib/verdict'
+import { EndDateLabel } from './EndDateNotice'
 import { RepealedLabel, RepealsLine } from './RepealNotice'
 import { VerdictBadge } from './VerdictBadge'
 
@@ -26,14 +27,15 @@ export function LawRow({ law, verdict, summaries, showOutcome = false }: Row & {
   return (
     <li className="py-6">
       <article>
-        {law.repeal && <RepealedLabel repeal={law.repeal} />}
+        {law.repeal ? <RepealedLabel repeal={law.repeal} /> : <EndDateLabel validity={law.validity} />}
         {(showOutcome || LABELLED.includes(verdict.kind)) && <div className="mb-2"><VerdictBadge kind={verdict.kind} /></div>}
         <h3 className="text-xl font-semibold leading-snug">
           {/* The law page links back to the list as it was. */}
           <Link to={`/laws/${law.id}`} state={pathname === '/laws' ? { search } : undefined}
             className="decoration-gold decoration-[3px] underline-offset-4 hover:underline">{subject}</Link>
         </h3>
-        {law.repeals.length > 0 && <RepealsLine repeals={law.repeals} />}
+        {/* Once the texts have loaded, or failed to. */}
+        {law.repeals.length > 0 && summaries !== undefined && <RepealsLine repeals={law.repeals} summaries={summaries ?? {}} />}
         {summaries === null ? null : !summaries ? (
           <div data-loading className="mt-3 h-4 w-4/5 rounded bg-wash" />
         ) : text?.plain ? (
@@ -47,7 +49,7 @@ export function LawRow({ law, verdict, summaries, showOutcome = false }: Row & {
           <p className="mt-1.5 text-ink-soft">הכנסת עוד לא פרסמה תקציר לחוק הזה.</p>
         )}
         <p className="mt-2 text-sm text-ink-soft">
-          {[formatDate(law.published_at), law.committee, details].filter(Boolean).join(' · ')}
+          {[formatDate(law.published_at), shortCommittee(law.committee), details].filter(Boolean).join(' · ')}
         </p>
       </article>
     </li>

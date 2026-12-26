@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, useLocation, useNavigationType, useParams, useSearchParams } from 'react-router-dom'
 import { Choices } from '../components/Choices'
+import { EndDateLabel } from '../components/EndDateNotice'
 import { ListSkeleton, LoadError } from '../components/Notes'
 import { RepealedLabel } from '../components/RepealNotice'
 import { Totals } from '../components/VoteSection'
@@ -134,16 +135,16 @@ function Votes({ member }: { member: Legislator }) {
 
 function List({ votes }: { votes: LawVoteItem[] }) {
   const laws = useLaws()
-  const repeals = new Map(laws.data?.map((l) => [l.id, l.repeal]))
+  const byId = new Map(laws.data?.map((l) => [l.id, l]))
   return (
     <ul className="mt-3 divide-y divide-line border-t-2 border-ink">
       {votes.map((v) => {
         const { subject, details } = splitTitle(v.title)
-        const repeal = repeals.get(v.law_id)
+        const law = byId.get(v.law_id)
         return (
           <li key={v.law_id} className="grid gap-x-8 gap-y-1 py-4 sm:grid-cols-[minmax(0,1fr)_11rem]">
             <div>
-              {repeal && <RepealedLabel repeal={repeal} />}
+              {law && (law.repeal ? <RepealedLabel repeal={law.repeal} /> : <EndDateLabel validity={law.validity} />)}
               <h3 className="font-semibold">
                 <Link to={`/laws/${v.law_id}`} className="inline-block py-0.5 decoration-gold decoration-[3px] underline-offset-4 hover:underline">{subject}</Link>
               </h3>

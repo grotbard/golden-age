@@ -9,3 +9,6 @@ export const formatDate = (iso: string | null) =>
 /** For "only …": the counted laws, as the object of a sentence. */
 export const theLaws = (n: number) => (n === 1 ? 'את החוק היחיד' : `את ${n.toLocaleString('he-IL')} החוקים`)
 export const countLaws = (n: number) => (n === 1 ? 'חוק אחד' : `${n.toLocaleString('he-IL')} חוקים`)
+/** A committee set up for one bill is named after it, which a list row already says. One with its own subject keeps its name. */
+export const shortCommittee = (name: string | null) =>
+  name && /^(הוועדה המיוחדת .*חוק|הוועדה לדיון בהצעת חוק)/.test(name) ? 'ועדה מיוחדת' : name
