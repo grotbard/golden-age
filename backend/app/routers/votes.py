@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from ..db import get_db
-from ..models import Decision, FinalVote, Legislator, VoteMethod, VoteRecord, VoteResult
+from ..models import MEMBERS, Decision, FinalVote, Person, VoteMethod, VoteRecord, VoteResult
 from ..schemas import (
     FactionPeriod, FactionVotes, FinalVoteOut, LawVoteItem, LawVoteOut, LegislatorListItem,
     LegislatorOut, MemberVote, Period, PersonName, VoteTotals,
@@ -22,11 +22,11 @@ def _end(day: date) -> date | None:
     return None if day == date.max else day
 
 
-def _full_name(member: Legislator) -> str:
+def _full_name(member: Person) -> str:
     return f"{member.first_name} {member.last_name}"
 
 
-def _by_name(member: Legislator) -> tuple[str, str]:
+def _by_name(member: Person) -> tuple[str, str]:
     return member.last_name, member.first_name
 
 
@@ -41,7 +41,7 @@ def _totals(results: Iterable[VoteResult | None]) -> VoteTotals:
     )
 
 
-def _factions(member: Legislator) -> list[FactionPeriod]:
+def _factions(member: Person) -> list[FactionPeriod]:
     return [
         FactionPeriod(
             id=m.faction_id, term=m.term, name=m.faction_name,
@@ -69,7 +69,7 @@ async def get_law_vote(decision_id: int, db: AsyncSession = Depends(get_db)):
     if vote.method is not VoteMethod.show_of_hands:
         results = {record.legislator_id: record.result for record in vote.records}
         groups: dict[tuple, list[MemberVote]] = defaultdict(list)
-        for member in sorted(await db.scalars(select(Legislator)), key=_by_name):
+        for member in sorted(await db.scalars(select(Person).where(MEMBERS)), key=_by_name):
             served, result = service_on(day, member.service), results.get(member.id)
             if served is None:
                 continue
@@ -100,14 +100,14 @@ async def list_legislators(db: AsyncSession = Depends(get_db)):
         LegislatorListItem(
             id=m.id, first_name=m.first_name, last_name=m.last_name, factions=_factions(m)
         )
-        for m in sorted(await db.scalars(select(Legislator)), key=_by_name)
+        for m in sorted(await db.scalars(select(Person).where(MEMBERS)), key=_by_name)
     ]
 
 
 @router.get("/legislators/{legislator_id}", response_model=LegislatorOut)
 async def get_legislator(legislator_id: int, db: AsyncSession = Depends(get_db)):
-    member = await db.get(Legislator, legislator_id)
-    if member is None:
+    member = await db.get(Person, legislator_id)
+    if member is None or not member.service:
         raise HTTPException(404, "חבר או חברת הכנסת לא נמצאו")
     rows = await db.execute(
         select(FinalVote.voted_at, Decision.id, Decision.title, VoteRecord.result)

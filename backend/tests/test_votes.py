@@ -12,7 +12,7 @@ import httpx
 import pytest
 from sqlalchemy import event, func, select
 
-from app.models import Decision, DecisionSource, FinalVote, Legislator, VoteRecord
+from app.models import Decision, DecisionSource, FinalVote, Person, VoteRecord
 from app.votes import Period, UnexpectedVotes, check_factions, import_votes, merge
 
 FEED = json.loads((Path(__file__).parent / "data/votes_feed.json").read_text())
@@ -144,7 +144,7 @@ async def test_no_names_no_vote_and_never_checked_are_three_things(client, db, l
 
 async def test_rerunning_changes_nothing(db, laws, feed):
     async def rows():
-        return [await db.scalar(select(func.count()).select_from(t)) for t in (Legislator, FinalVote, VoteRecord)]
+        return [await db.scalar(select(func.count()).select_from(t)) for t in (Person, FinalVote, VoteRecord)]
     await run(db, feed)
     first = await rows()
     await run(db, feed)
@@ -158,7 +158,7 @@ async def test_members_are_updated_in_place_and_only_those_gone_are_removed(db, 
 
     @event.listens_for(db.bind.sync_engine, "before_cursor_execute")
     def _(conn, cursor, statement, parameters, *rest):
-        if statement.startswith(("DELETE FROM legislators", "INSERT INTO legislators")):
+        if statement.startswith(("DELETE FROM people", "INSERT INTO people")):
             deleted.append((statement.split()[0], len(parameters)))
 
     feed["people"] = [p for p in feed["people"] if p["PersonID"] != gone]
@@ -169,9 +169,9 @@ async def test_members_are_updated_in_place_and_only_those_gone_are_removed(db, 
     await run(db, feed)
     assert [kind for kind, _ in deleted] == ["DELETE"]  # nobody is written again
     db.expire_all()
-    assert (await db.get(Legislator, stays)).last_name == "שם חדש"
-    assert await db.get(Legislator, gone) is None
-    assert await db.scalar(select(func.count()).select_from(Legislator)) == 151
+    assert (await db.get(Person, stays)).last_name == "שם חדש"
+    assert await db.get(Person, gone) is None
+    assert await db.scalar(select(func.count()).select_from(Person)) == 151
 
 
 def _second_final_vote(feed):

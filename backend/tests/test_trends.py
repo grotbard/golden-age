@@ -8,7 +8,7 @@ from sqlalchemy import select
 from app.bills import UnexpectedBills, import_bill_counts
 from app.known_validity import Extends, KnownValidity
 from app.models import (
-    Basis, BillCounts, Decision, DecisionSource, FinalVote, KnessetSession, Legislator, Repeal, Scope, Validity, VoteMethod,
+    Basis, BillCounts, Decision, DecisionSource, FinalVote, KnessetSession, Person, Repeal, Scope, Validity, VoteMethod,
     VoteRecord, VoteResult,
 )
 from app.sessions import UnexpectedSessions, import_sessions
@@ -60,7 +60,7 @@ def read(monkeypatch):
 
 @pytest.fixture
 async def data(db):
-    db.add_all(Legislator(id=i + 1, first_name="א", last_name=str(i)) for i in range(120))
+    db.add_all(Person(id=i + 1, first_name="א", last_name=str(i)) for i in range(120))
     await db.flush()
     for number, (vote, about) in enumerate(zip([*VOTES, None], ABOUT)):
         law = make_law(number, vote, 25, *about, title="חוק חרבות ברזל" if number == 0 else None)
