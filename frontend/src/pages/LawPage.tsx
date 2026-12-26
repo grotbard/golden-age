@@ -6,7 +6,7 @@ import { OpenQuestionsBanner } from '../components/OpenQuestions'
 import { Repeals } from '../components/RepealNotice'
 import { EndedBanner } from '../components/RulingNotice'
 import { mainTag, TwoViews } from '../components/TwoViews'
-import { TopicTags } from '../components/Tags'
+import { DirectionTags, TopicTags } from '../components/Tags'
 import { VoteSection } from '../components/VoteSection'
 import { VerdictBadge } from '../components/VerdictBadge'
 import { ApiError } from '../lib/api'
@@ -57,7 +57,10 @@ export function LawPage() {
         <div className="wrap pb-6 pt-2">
           <Link to={list} className="link inline-block min-h-11 content-center decoration-ink/60">לכל החוקים</Link>
           <h1 className="max-w-4xl text-title">{subject}</h1>
-          {law.domains.length > 0 && <div className="mt-3"><TopicTags topics={law.domains} /></div>}
+          {law.domains.length + law.tags.length > 0 && (
+            <div className="mt-3 flex flex-wrap items-center gap-1.5"><DirectionTags tags={law.tags} all /><TopicTags topics={law.domains} /></div>
+          )}
+          {law.tags.length > 0 && <p className="mt-1.5 text-sm">תגיות הכיוון סומנו בבינה מלאכותית, ואדם עוד לא בדק אותן.</p>}
           {law.domains.length > 0 && law.domains_by === 'knesset' && <p className="mt-1.5 text-sm">הנושאים לפי הסיווג של הכנסת לחוק המקורי.</p>}
           <p className="mt-2 max-w-4xl">השם הרשמי: {law.title}</p>
           <p className="mt-1">
@@ -190,7 +193,7 @@ function ForYou({ law, axes, positions }: { law: LawDetail; axes: Axis[]; positi
           return (
             <li key={tag.axis} className="py-5">
               <div className="flex flex-wrap justify-between gap-x-6">
-                <h3 className="font-semibold">{axis?.name}</h3>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1"><h3 className="font-semibold">{axis?.name}</h3><DirectionTags tags={[tag]} /></div>
                 <p className={`font-semibold ${points ? (points > 0 ? 'text-match' : 'text-clash') : 'text-ink-soft'}`}>
                   {points === undefined ? 'לא נספר: דילגת על הנושא'
                     : points > 0 ? '▲ מתקרב לעמדות שלך'
