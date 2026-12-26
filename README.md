@@ -25,8 +25,20 @@ The feed doesn't say when a later law repeals an earlier one, so
 The import copies the list, and prints how many laws wait for a check
 (`repeal_reviews`): those with "ביטול" in the title, and every law of a newer
 Knesset. A title alone never marks a law as repealed. A repeal read by AI says so
-on the site until a person has confirmed it. Later amendments and expiry are not
-tracked, so the site never says that a law is in force.
+on the site until a person has confirmed it. Later amendments are not tracked, and
+end dates only partly, so the site never says that a law is in force.
+
+## Laws with an end date
+
+`backend/app/validity.py` lists what each official summary says about the law's
+end, found by reading it. The import checks every entry: the quote must be in the
+summary word for word, and the date must be in the quote. A wrong entry stops the
+import; a summary that changed puts its law back on the list to read. An end given
+as a duration is recorded as temporary, and no date is ever worked out from it.
+
+`.venv/bin/python -m scripts.end_dates` prints what a person has to check: every
+analysed law past its date, 20 random others, and the laws not read yet. It only
+reads.
 
 ## How each member voted
 

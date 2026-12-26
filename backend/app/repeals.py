@@ -12,7 +12,7 @@ from datetime import date, datetime, timezone
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .models import Decision, DecisionSource, Repeal, RepealBasis, RepealReview
+from .models import Basis, Decision, DecisionSource, Repeal, RepealReview
 
 
 @dataclass(frozen=True)
@@ -91,7 +91,7 @@ async def apply_repeals(db: AsyncSession, known: Sequence[KnownRepeal] | None = 
         row.effective_on = repeal.effective_on
         row.source_url = repeal.source_url
         row.note = repeal.note
-        row.basis = RepealBasis.person if repeal.confirmed_by else RepealBasis.ai
+        row.basis = Basis.person if repeal.confirmed_by else Basis.ai
         row.confirmed_by = repeal.confirmed_by
         row.confirmed_on = repeal.confirmed_on
     for row in stored.values():
@@ -109,7 +109,7 @@ async def queue_reviews(db: AsyncSession, first_term: int) -> int:
         )
     )
     confirmed = set(await db.scalars(
-        select(Repeal.repealing_id).where(Repeal.basis == RepealBasis.person)
+        select(Repeal.repealing_id).where(Repeal.basis == Basis.person)
     ))
     for id_, bill, title in suspects:
         review = queued.get(id_)

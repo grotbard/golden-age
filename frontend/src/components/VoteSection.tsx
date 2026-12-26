@@ -5,6 +5,10 @@ import type { FactionVotes, FinalVote, VoteTotals } from '../lib/types'
 import { NOT_RECORDED, RESULT_NAME, RESULTS, SEATS, WHY_NOT_RECORDED } from '../lib/votes'
 import { LoadError } from './Notes'
 
+/** The one day whose transcript we know explains the few votes. It says nothing about other days. */
+const AGREEMENTS_DAY = '2023-11-15'
+const AGREEMENTS_TRANSCRIPT = 'https://fs.knesset.gov.il/25/Plenum/25_ptm_3540911.doc'
+
 /** Counts in plain ink: green, blue or orange would suggest a judgement. */
 export function Totals({ totals }: { totals: VoteTotals }) {
   return (
@@ -47,6 +51,12 @@ function Vote({ vote }: { vote: FinalVote }) {
       <Totals totals={totals} />
       <p className="mt-4 text-lg font-semibold">בהצבעה נרשמו {totals.recorded} מתוך {SEATS} חברי הכנסת.</p>
       {totals.recorded < SEATS && <p className="mt-1 max-w-[42rem] text-ink-soft">{WHY_NOT_RECORDED}</p>}
+      {vote.date === AGREEMENTS_DAY && (
+        <p className="mt-2 max-w-[42rem] text-ink-soft">
+          באותו יום, לפני ההצבעות על חוק הארכת תקופות ודחיית מועדים, אמר יושב ראש הישיבה: „בגלל שיש הסכמות בין הקואליציה לקואליציה [כך בפרוטוקול], הנוכחות די דלה.”{' '}
+          <a href={AGREEMENTS_TRANSCRIPT} target="_blank" rel="noreferrer" className="link">לפרוטוקול הישיבה (Word)</a>
+        </p>
+      )}
       {vote.replaced.length > 0 && (
         <p className="mt-2 max-w-[42rem] text-ink-soft">
           חילופים באותו יום: {vote.replaced.map((m, i) => (
@@ -79,7 +89,7 @@ function Faction({ faction }: { faction: FactionVotes }) {
                 <span key={m.id}>
                   {i > 0 && ', '}
                   <Link to={`/legislators/${m.id}`} className="link">{m.name}</Link>
-                  {m.left_faction && ` (מעבר סיעה באותו יום, מ„${m.left_faction}”)`}
+                  {m.left_faction && ` (הסיעה הרשומה השתנתה באותו יום; קודם: ${m.left_faction})`}
                 </span>
               ))}
             </dd>

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import type { Axis, LawDetail, TagDetail } from '../lib/types'
+import { isDescribedAsPassed } from '../lib/validity'
 import { computeVerdict, type VerdictKind } from '../lib/verdict'
 
 /** The tag that moves policy most; the first one when several are equal. */
@@ -43,7 +44,7 @@ export function TwoViews({ law, axis, evidence = true, children }: {
   return (
     <figure className="overflow-hidden rounded border border-ink bg-white text-ink">
       <figcaption className="px-5 pt-5 font-semibold">
-        {axis.name}: {law.repeal ? 'לאן החוק הזיז את המצב כשהתקבל' : 'לאן החוק מזיז את המצב'}
+        {axis.name}: {isDescribedAsPassed(law) ? 'לאן החוק הזיז את המצב כשהתקבל' : 'לאן החוק מזיז את המצב'}
       </figcaption>
 
       <div className="relative mx-5 mt-6 h-8" aria-hidden>

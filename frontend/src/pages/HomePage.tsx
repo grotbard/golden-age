@@ -11,6 +11,7 @@ import { useSession } from '../lib/session'
 import { splitTitle } from '../lib/title'
 import { clearestBothWays, hasText, useRows } from '../lib/useRows'
 import { useTitle } from '../lib/useTitle'
+import { groupOf } from '../lib/validity'
 import { OUTCOMES, type Outcome } from '../lib/verdict'
 
 const LATEST = 8
@@ -19,7 +20,7 @@ const ENOUGH_FOR_TOTALS = 100
 
 export function HomePage() {
   useTitle()
-  const { laws, rows, topics, analysed, standing, repealed, counts } = useRows()
+  const { laws, rows, topics, analysed, standing, pastDate, repealed, counts } = useRows()
   const summaries = useSummaries()
   const { positions } = useSession()
   const failed = laws.isError || summaries.isError
@@ -27,7 +28,7 @@ export function HomePage() {
   return (
     <>
       {!positions ? <Intro />
-        : analysed > 0 ? <Result rows={rows.filter((r) => !r.law.repeal)} {...{ analysed, standing, repealed, counts }} />
+        : analysed > 0 ? <Result rows={rows.filter((r) => groupOf(r.law) === 'standing')} {...{ analysed, standing, pastDate, repealed, counts }} />
         : <Saved nothingAnalysed={laws.isSuccess} />}
 
       {topics.length > 0 && (
@@ -142,11 +143,12 @@ function Saved({ nothingAnalysed }: { nothingAnalysed: boolean }) {
 }
 
 /** Shown only on this visitor's screen; nothing here goes into a link or the page title. */
-function Result({ rows, analysed, standing, repealed, counts }: {
-  /** Without the repealed laws, which are only counted. */
+function Result({ rows, analysed, standing, pastDate, repealed, counts }: {
+  /** Without repealed laws and laws past their date, which are only counted. */
   rows: Row[]
   analysed: number
   standing: number
+  pastDate: number
   repealed: number
   counts: Record<Outcome, number>
 }) {
@@ -173,7 +175,7 @@ function Result({ rows, analysed, standing, repealed, counts }: {
         </div>
       </div>
       <div className="wrap pt-8">
-        <h2 className="text-heading">חוקים שלא מצאנו שבוטלו ({standing.toLocaleString('he-IL')})</h2>
+        <h2 className="text-heading">חוקים שלא מצאנו שבוטלו או הסתיימו ({standing.toLocaleString('he-IL')})</h2>
         <dl className={totals ? 'mt-3 grid grid-cols-2 gap-6 sm:grid-cols-3 lg:grid-cols-6' : 'mt-3 flex flex-wrap gap-x-6 gap-y-1'}>
           {OUTCOMES.filter((o) => counts[o] > 0).map((o) => (
             <div key={o} className={`flex ${totals ? 'flex-col-reverse justify-end' : 'flex-row-reverse items-baseline gap-1.5'} ${o === 'positive' ? 'text-match' : o === 'negative' ? 'text-clash' : ''}`}>
@@ -186,6 +188,14 @@ function Result({ rows, analysed, standing, repealed, counts }: {
           ייתכן שחלקם שונו, בוטלו או פקעו מאז. <Link to="/method" className="link">איך זה עובד</Link>
         </p>
         <div className="mt-1"><NotReviewed /></div>
+        {pastDate > 0 && (
+          <>
+            <h2 className="mt-8 text-heading">חוקים שעבר התאריך שנקבע להם ({pastDate.toLocaleString('he-IL')})</h2>
+            <p className="mt-1">
+              ניתחנו אותם, אבל הם לא נספרים למעלה. ייתכן שחלקם הוארכו. <Link to="/laws?past=1" className="link">לכל החוקים שעבר התאריך שנקבע להם</Link>
+            </p>
+          </>
+        )}
         {repealed > 0 && (
           <>
             <h2 className="mt-8 text-heading">חוקים שבוטלו ({repealed.toLocaleString('he-IL')})</h2>

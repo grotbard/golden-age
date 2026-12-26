@@ -7,7 +7,7 @@ from ..axes import axes_payload
 from ..configuration import settings
 from ..db import get_db
 from ..excerpt import official_excerpt
-from ..models import Decision, DecisionSource
+from ..models import Decision, DecisionSource, Scope, Validity
 from ..schemas import DecisionDetail, DecisionListItem
 
 router = APIRouter(prefix="/api", tags=["laws"])
@@ -39,25 +39,29 @@ async def list_summaries(db: AsyncSession = Depends(get_db)) -> dict[int, dict[s
 
     Apart from the list, to keep that small. Always all of them: asking only
     for the laws on screen would tell us what the visitor filtered by.
+
+    A repealed law has both: its repealing law's row quotes the official one.
     """
     rows = await db.execute(
         select(
-            Decision.id, Decision.title, Decision.plain_summary, Decision.official_summary
+            Decision.id, Decision.title, Decision.plain_summary, Decision.official_summary,
+            Decision.repeal.has(),
         )
     )
     texts: dict[int, dict[str, str]] = {}
-    for id_, title, plain, official in rows:
-        if plain:
-            texts[id_] = {"plain": plain}
-        elif excerpt := official_excerpt(title, official):
-            texts[id_] = {"official": excerpt}
+    for id_, title, plain, official, repealed in rows:
+        text = {"plain": plain} if plain else {}
+        if (not plain or repealed) and (excerpt := official_excerpt(title, official)):
+            text["official"] = excerpt
+        if text:
+            texts[id_] = text
     return texts
 
 
 @router.get("/laws/example", response_model=DecisionDetail | None)
 async def get_example(db: AsyncSession = Depends(get_db)):
     """The law the home page explains the site with, once chosen and analysed.
-    Never a repealed one."""
+    Never a repealed or temporary one."""
     if not settings.example_bill:
         return None
     return await db.scalar(
@@ -66,6 +70,7 @@ async def get_example(db: AsyncSession = Depends(get_db)):
             Decision.external_id == settings.example_bill,
             Decision.analyzed_at.is_not(None),
             ~Decision.repeal.has(),
+            ~Decision.validity.has(Validity.scope != Scope.none),
         )
         .options(selectinload(Decision.repeals))
     )

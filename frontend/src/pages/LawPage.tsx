@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
+import { EndDateBanner } from '../components/EndDateNotice'
 import { LoadError, NotReviewed } from '../components/Notes'
 import { RepealedBanner, Repeals } from '../components/RepealNotice'
 import { mainTag, TwoViews } from '../components/TwoViews'
@@ -13,6 +14,7 @@ import { useSession } from '../lib/session'
 import { splitTitle } from '../lib/title'
 import type { Axis, LawDetail, Positions } from '../lib/types'
 import { useTitle } from '../lib/useTitle'
+import { isDescribedAsPassed } from '../lib/validity'
 import { computeVerdict } from '../lib/verdict'
 
 export function LawPage() {
@@ -45,7 +47,7 @@ export function LawPage() {
 
   return (
     <article>
-      {law.repeal && <RepealedBanner repeal={law.repeal} />}
+      {law.repeal ? <RepealedBanner repeal={law.repeal} /> : law.validity && <EndDateBanner validity={law.validity} />}
       <header className="bg-gold">
         <div className="wrap pb-6 pt-2">
           <Link to={list} className="link inline-block min-h-11 content-center decoration-ink/60">לכל החוקים</Link>
@@ -87,8 +89,7 @@ export function LawPage() {
 }
 
 function WhatChanges({ law, notReviewed }: { law: LawDetail; notReviewed: boolean }) {
-  // A repealed law is described as it was.
-  const heading = law.repeal ? 'מה החוק שינה כשהתקבל' : 'מה משתנה'
+  const heading = isDescribedAsPassed(law) ? 'מה החוק שינה כשהתקבל' : 'מה משתנה'
   if (law.plain_summary) {
     return (
       <section>
@@ -130,8 +131,10 @@ function WhatChanges({ law, notReviewed }: { law: LawDetail; notReviewed: boolea
 }
 
 function ForYou({ law, axes, positions }: { law: LawDetail; axes: Axis[]; positions: Positions | null }) {
-  const heading = law.repeal ? 'החוק כפי שהתקבל, מול העמדות שלך' : 'מה זה אומר לגביך'
-  const asPassed = law.repeal && <p className="mt-1 text-ink-soft">הניתוח מתאר את החוק לפני שבוטל.</p>
+  const heading = isDescribedAsPassed(law) ? 'החוק כפי שהתקבל, מול העמדות שלך' : 'מה זה אומר לגביך'
+  const asPassed = isDescribedAsPassed(law) && (
+    <p className="mt-1 text-ink-soft">{law.repeal ? 'הניתוח מתאר את החוק לפני שבוטל.' : 'הניתוח מתאר את החוק כפי שהתקבל.'}</p>
+  )
   if (law.tags.length === 0) {
     return (
       <section>

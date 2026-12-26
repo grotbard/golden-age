@@ -2,10 +2,10 @@ import { Fragment } from 'react'
 import { Link } from 'react-router-dom'
 import { formatDate } from '../lib/format'
 import { splitTitle } from '../lib/title'
-import type { LawRef, Repeal, RepealBasis, Repealed } from '../lib/types'
+import type { Basis as Reader, LawRef, Repeal, Repealed, Summaries } from '../lib/types'
 
 const READ_BY_AI = 'הביטול זוהה בבינה מלאכותית וטרם אושר בידי אדם.'
-const Basis = ({ basis }: { basis: RepealBasis }) => (basis === 'ai' ? <p className="text-sm">{READ_BY_AI}</p> : null)
+const Basis = ({ basis }: { basis: Reader }) => (basis === 'ai' ? <p className="text-sm">{READ_BY_AI}</p> : null)
 
 /** "from 13 December", with the publication day too when the repeal applies from another day. */
 function when({ effective_on, repealing }: Repeal) {
@@ -54,11 +54,21 @@ const LawLink = ({ law, className = 'link' }: { law: LawRef; className?: string 
 /** Said once for the row, if any of its repeals is not confirmed. */
 const weakest = (repeals: Repealed[]) => (repeals.some((r) => r.basis === 'ai') ? 'ai' : 'person')
 
-/** What a repealing law does, for its list row. */
-export function RepealsLine({ repeals }: { repeals: Repealed[] }) {
+/** What a repealing law does, for its list row: the title names the repealed law, so this says what it did. */
+export function RepealsLine({ repeals, summaries }: { repeals: Repealed[]; summaries: Summaries }) {
+  const told = repeals.filter((r) => summaries[r.decision.id]?.official)
+  const untold = repeals.filter((r) => !told.includes(r))
   return (
     <div className="mt-1.5">
-      <p>מבטל את {repeals.map(({ decision }, i) => <Fragment key={decision.id}>{i > 0 && ' ואת '}<LawLink law={decision} /></Fragment>)}</p>
+      {told.map(({ decision }) => (
+        <p key={decision.id} className="line-clamp-3 sm:line-clamp-2">
+          <Link to={`/laws/${decision.id}`} className="link">החוק שבוטל</Link> קבע:{' '}
+          <span className="font-law text-[1.05rem]">{summaries[decision.id].official}</span>
+        </p>
+      ))}
+      {untold.length > 0 && (
+        <p>מבטל את {untold.map(({ decision }, i) => <Fragment key={decision.id}>{i > 0 && ' ואת '}<LawLink law={decision} /></Fragment>)}</p>
+      )}
       <Basis basis={weakest(repeals)} />
     </div>
   )

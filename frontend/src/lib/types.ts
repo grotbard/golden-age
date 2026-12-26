@@ -38,12 +38,12 @@ export interface LawRef {
   published_at: string | null
 }
 
-/** "ai" until a person has confirmed the repeal. */
-export type RepealBasis = 'ai' | 'person'
+/** "ai" until a person has confirmed it. */
+export type Basis = 'ai' | 'person'
 interface RepealBase {
   /** An Israeli calendar day, YYYY-MM-DD. It can be before the repeal was published. */
   effective_on: string
-  basis: RepealBasis
+  basis: Basis
 }
 export interface Repeal extends RepealBase {
   source_url: string
@@ -51,6 +51,17 @@ export interface Repeal extends RepealBase {
 }
 export interface Repealed extends RepealBase {
   decision: LawRef
+}
+
+/** Until when a law was set. Days are Israeli, YYYY-MM-DD, and the last one is included. */
+export interface Validity {
+  scope: 'whole' | 'part'
+  /** null: only the law that extended it states a date. */
+  valid_until: string | null
+  basis: Basis
+  /** The last known extension. Its date is null when its summary states none. */
+  extended_by: LawRef | null
+  extended_until: string | null
 }
 
 export interface Law {
@@ -65,9 +76,11 @@ export interface Law {
   repeal: Repeal | null
   /** Earlier laws that this one repealed. */
   repeals: Repealed[]
+  /** null unless some end date is known. */
+  validity: Validity | null
 }
 
-/** Ours, or the start of the Knesset's; a law with neither has no entry. */
+/** Ours, or the start of the Knesset's; a law with neither has no entry. A repealed law has both. */
 export type Summaries = Record<string, { plain?: string; official?: string }>
 
 export interface LawDetail extends Law {
@@ -102,7 +115,7 @@ export interface MemberVote {
   name: string
   /** null: a member that day, but not recorded in this vote. */
   result: VoteResult | null
-  /** The faction they left for this one on the day of the vote. */
+  /** The faction recorded before this one, if the record changed on the day of the vote. */
   left_faction: string | null
 }
 export interface FactionVotes {

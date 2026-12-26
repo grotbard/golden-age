@@ -62,7 +62,7 @@ export function LegislatorsPage() {
               {found.map((m) => (
                 <li key={m.id} className="border-b border-line py-3">
                   <Link to={`/legislators/${m.id}`} className="inline-block py-1 text-lg font-semibold decoration-gold decoration-[3px] underline-offset-4 hover:underline">
-                    {m.last_name} {m.first_name}
+                    {m.first_name} {m.last_name}
                   </Link>
                   <p className="text-sm text-ink-soft">{latestFaction(m.factions)?.name}</p>
                 </li>

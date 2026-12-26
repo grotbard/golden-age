@@ -24,6 +24,11 @@ async def main() -> None:
     await handler.dispose()
     print(f"{result.new} new laws, {result.refreshed} refreshed")
     print(f"{result.to_review} laws wait for a check of whether they repeal another")
+    print(f"{result.validity.undated} laws are temporary with no date in their summary")
+    print(
+        f"{len(result.validity.to_read)} laws wait to be read for an end date"
+        " (listed by scripts.end_dates)"
+    )
 
 
 if __name__ == "__main__":

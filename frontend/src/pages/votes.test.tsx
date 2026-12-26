@@ -23,7 +23,7 @@ it('shows the counts out of 120, and why a member may not be recorded', () => {
   expect(html).toContain('בהצבעה נרשמו 2 מתוך 120 חברי הכנסת.')
   expect(html).toContain(WHY_NOT_RECORDED)
   expect(html).toContain('ללא רישום בהצבעה: 1')
-  expect(html).toContain('מעבר סיעה באותו יום, מ„סיעה א”')
+  expect(html).toContain('הסיעה הרשומה השתנתה באותו יום; קודם: סיעה א')
   expect(html).toMatch(/חילופים באותו יום:.*גיל שמש/)
 })
 
@@ -49,7 +49,7 @@ const VIEWS = { economy: { position: 2, importance: 1 } }
 const page = (query = '', positions: typeof VIEWS | null = null) =>
   render(<Routes><Route path="/legislators/:id" element={<LegislatorPage />} /></Routes>, `/legislators/1${query}`, positions, [
     [['legislator', '1'], MEMBER],
-    [['laws'], [{ id: 7, title: 'חוק שבע', term: 25, committee: null, published_at: null, analyzed_at: 'x', tags: [{ axis: 'economy', direction: 1 }], repeal: null, repeals: [] }]],
+    [['laws'], [{ id: 7, title: 'חוק שבע', term: 25, committee: null, published_at: null, analyzed_at: 'x', tags: [{ axis: 'economy', direction: 1 }], repeal: null, repeals: [], validity: null }]],
     [['axes'], [{ key: 'economy', name: 'כלכלה', negative_pole: '', positive_pole: '', statement: '', statement_sign: 1 }]],
   ])
 
@@ -74,6 +74,6 @@ it('finds members by name and by any faction they had', () => {
   const list = (query: string) => render(<LegislatorsPage />, `/legislators${query}`, null, [[['legislators'], others]])
   expect(list('')).toContain('2 תוצאות')
   expect(list('').split('<option').length - 1).toBe(3) // all, and each name once
-  expect(list(`?faction=${encodeURIComponent('סיעה ב')}`)).not.toContain('לוי דנה')
+  expect(list(`?faction=${encodeURIComponent('סיעה ב')}`)).not.toContain('דנה לוי')
   expect(list(`?q=${encodeURIComponent('לוי')}`)).toContain('תוצאה אחת')
 })
