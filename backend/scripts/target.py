@@ -1,7 +1,7 @@
 """Makes every script that writes name its database.
 
-The default address is a real database, and a variable set in one terminal is
-missing in the next. So the name is asked for, and must match the settings.
+The address in .env may be a real database, and a variable set in one terminal
+is missing in the next. So the name is asked for, and must match the settings.
 """
 
 import argparse
