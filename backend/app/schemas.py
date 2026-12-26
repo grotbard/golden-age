@@ -85,12 +85,19 @@ class ValidityOut(_Orm):
     """Until when a law, or part of it, was set."""
 
     scope: Scope
-    # Null: only the law that extended it states a date.
+    # Null: no date is stated, only that it is temporary.
     valid_until: date | None
+    # Which text says so, and where the published law is if that is the one.
+    source: Literal["summary", "title", "law"]
+    law_url: str | None
     basis: Basis
     # The last known extension. Its date is null when its summary states none.
     extended_by: LawRef | None
     extended_until: date | None
+
+
+class ValidityDetail(ValidityOut):
+    quote: str | None
 
 
 class DecisionListItem(_Orm):
@@ -103,16 +110,17 @@ class DecisionListItem(_Orm):
     tags: list[TagSummary]
     repeal: RepealOut | None
     repeals: list[RepealedOut]
-    # Null unless some date is known.
+    # Null unless the law, or part of it, is known to be temporary.
     validity: ValidityOut | None
 
     @field_validator("validity", mode="before")
     @classmethod
-    def _dated(cls, value: Validity | None) -> Validity | None:
-        return value if value and (value.valid_until or value.extended_until) else None
+    def _temporary(cls, value: Validity | None) -> Validity | None:
+        return value if value and value.scope is not Scope.none else None
 
 
 class DecisionDetail(DecisionListItem):
+    validity: ValidityDetail | None
     tags: list[TagOut]
     plain_summary: str | None
     initiative: str | None

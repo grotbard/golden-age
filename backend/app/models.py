@@ -238,9 +238,12 @@ class Validity(Base):
     )
     # "none": read, and nothing in it ends.
     scope: Mapped[Scope] = mapped_column(Enum(Scope, native_enum=False, length=16))
-    # The last day, as the summary states it. Null: temporary with no stated date.
+    # The last day, as the text states it. Null: temporary with no stated date.
     valid_until: Mapped[date | None] = mapped_column(Date)
+    # Null: only the title says it is temporary.
     quote: Mapped[str | None] = mapped_column(Text)
+    # Where the published law is, when the quote is from it and not from the summary.
+    law_url: Mapped[str | None] = mapped_column(Text)
     # The last known law that extended it, and that law's own date, if it states one.
     extended_by_id: Mapped[int | None] = mapped_column(
         ForeignKey("decisions.id", ondelete="CASCADE"), index=True
@@ -252,6 +255,11 @@ class Validity(Base):
     confirmed_on: Mapped[date | None] = mapped_column(Date)
 
     extended_by: Mapped[Decision | None] = relationship(foreign_keys=extended_by_id, lazy="joined")
+
+    @property
+    def source(self) -> str:
+        """Which text says so."""
+        return "law" if self.law_url else "summary" if self.quote else "title"
 
 
 class Legislator(Base):

@@ -5,10 +5,11 @@ import pytest
 from sqlalchemy import select
 
 from app.configuration import settings
+from app.known_validity import KNOWN_VALIDITY, Extends, KnownValidity
 from app.models import Decision, DecisionSource, DecisionTag, Repeal, Scope, Validity
 from app.repeals import KnownRepeal, apply_repeals
 from app.validity import (
-    InvalidValidity, KnownValidity, apply_validity, check_validity, dates_in, fingerprint,
+    InvalidValidity, apply_validity, check_validity, dates_in, fingerprint,
     may_be_temporary,
 )
 
@@ -24,11 +25,12 @@ FIRST = KnownValidity(1, Scope.whole, fingerprint(SUMMARIES[1]), date(2024, 3, 3
 PART = KnownValidity(2, Scope.part, fingerprint(SUMMARIES[2]), date(2025, 12, 31), "יחול עד 31.12.2025")
 EXTENDS = KnownValidity(
     3, Scope.whole, fingerprint(SUMMARIES[3]), date(2025, 12, 31), "עד סוף שנת 2025",
-    extends=1, extends_quote="חוק הניסוי",
+    extends=(Extends("חוק הניסוי", 1),),
 )
 UNDATED = KnownValidity(
-    4, Scope.whole, fingerprint(SUMMARIES[4]), None, "בשנתיים נוספות", extends=3, extends_quote="חוק הניסוי"
+    4, Scope.whole, fingerprint(SUMMARIES[4]), None, "בשנתיים נוספות", extends=(Extends("חוק הניסוי", 3),)
 )
+LAW_URL = "https://fs.knesset.gov.il/25/law/x.pdf"
 NOTHING = KnownValidity(5, Scope.none, fingerprint(SUMMARIES[5]))
 BY_PERSON = {"confirmed_by": "site owner", "confirmed_on": date(2026, 12, 26)}
 
@@ -71,13 +73,15 @@ def test_never_makes_up_a_date(text):
     assert dates_in(text) == set()
 
 
-async def test_shows_only_known_dates(client, db, laws):
-    result = await apply_validity(db, [FIRST, PART, replace(UNDATED, extends=None, extends_quote=None), NOTHING])
+async def test_shows_every_temporary_law_and_nothing_else(client, db, laws):
+    result = await apply_validity(db, [FIRST, PART, replace(UNDATED, extends=()), NOTHING])
     await db.commit()
     law = await shown(client)
-    assert law["1"] == {"scope": "whole", "valid_until": "2024-03-31", "basis": "ai", "extended_by": None, "extended_until": None}
+    assert law["1"] == {"scope": "whole", "valid_until": "2024-03-31", "source": "summary", "law_url": None, "basis": "ai",
+                        "extended_by": None, "extended_until": None}
     assert law["2"]["scope"] == "part"
-    assert law["3"] is law["4"] is law["5"] is None
+    assert (law["4"]["scope"], law["4"]["valid_until"]) == ("whole", None)
+    assert law["3"] is law["5"] is None
     assert result.undated == 1
     assert result.to_read == {3: "not read yet"}
 
@@ -130,11 +134,13 @@ async def test_a_notice_is_confirmed_only_when_all_of_it_is(client, db, laws):
     (replace(FIRST, quote=None), "a date needs a quote"),
     (replace(FIRST, quote=None, valid_until=None), "the title doesn't say"),
     (replace(FIRST, scope=Scope.none), "nothing ends"),
-    (replace(FIRST, unclear="two dates"), "can't have a date"),
+    (replace(FIRST, law_url="https://example.com/x.pdf"), "its address at the Knesset"),
+    (replace(FIRST, law_url=LAW_URL, valid_until=date(2025, 1, 1)), "is not in the quote"),
     (replace(FIRST, confirmed_by="site owner"), "both a role and a day"),
     (replace(FIRST, bill=99), "bill 99 is not stored"),
-    (replace(EXTENDS, extends_quote="חוק אחר"), "not in the summary"),
-    (replace(EXTENDS, extends_quote=None), "the words that name it"),
+    (replace(EXTENDS, extends=(Extends("חוק אחר", 1),)), "not in the summary"),
+    (replace(EXTENDS, extends=(Extends("חוק הניסוי"),)), "why it isn't linked"),
+    (replace(EXTENDS, extends=(Extends("חוק הניסוי", 1, until=date(2026, 1, 1)),)), "is not in the quote"),
     (EXTENDS, "not listed as temporary"),
 ])
 async def test_any_wrong_entry_stops_the_import(db, laws, entry, problem):
@@ -144,9 +150,9 @@ async def test_any_wrong_entry_stops_the_import(db, laws, entry, problem):
 
 
 async def test_impossible_extensions_stop_the_import(db, laws):
-    back = replace(FIRST, extends=3, extends_quote="החוק")
+    back = replace(FIRST, extends=(Extends("החוק", 3),))
     with pytest.raises(InvalidValidity, match="not an earlier law"):
-        await apply_validity(db, [back, replace(EXTENDS, extends=None, extends_quote=None)])
+        await apply_validity(db, [back, replace(EXTENDS, extends=())])
     late = replace(FIRST, valid_until=None)
     with pytest.raises(InvalidValidity, match="listed twice"):
         await apply_validity(db, [late, late])
@@ -171,13 +177,66 @@ async def test_a_changed_summary_goes_back_to_the_list(client, db, laws):
     assert (await shown(client))["1"] is None
 
 
-async def test_a_contradiction_is_temporary_without_a_date_and_waits_for_a_person(client, db, laws):
-    entry = replace(FIRST, valid_until=None, unclear="the two dates differ")
+async def test_a_disputed_entry_is_shown_and_waits_for_a_person(client, db, laws):
+    entry = replace(FIRST, disputed=True)
     result = await apply_validity(db, [entry])
     await db.commit()
-    assert result.to_read[1] == "the two dates differ"
-    assert result.undated == 1
-    assert (await shown(client))["1"] is None
+    assert result.to_read[1] == "the two readings differed"
+    assert (await shown(client))["1"]["basis"] == "ai"
+    assert 1 not in (await check_validity(db, [replace(entry, **BY_PERSON)])).to_read
+
+
+async def test_an_entry_can_come_from_the_published_law(client, db, laws):
+    # Its words are not in the summary; the extension's still have to be.
+    entry = replace(EXTENDS, quote="ועד יום 31 ביולי 2026", valid_until=date(2026, 7, 31), law_url=LAW_URL)
+    await apply_validity(db, [FIRST, entry])
+    await db.commit()
+    law = await shown(client)
+    assert (law["3"]["source"], law["3"]["law_url"]) == ("law", LAW_URL)
+    assert (law["1"]["source"], law["1"]["extended_until"]) == ("summary", "2026-07-31")
+
+
+async def test_the_quote_comes_with_the_law_page_only(client, db, laws):
+    law = await db.scalar(select(Decision).where(Decision.external_id == "5"))
+    law.title = "חוק (הוראת שעה) 5"
+    await apply_validity(db, [FIRST, KnownValidity(5, Scope.whole, fingerprint(SUMMARIES[5]))])
+    await db.commit()
+    assert "quote" not in (await shown(client))["1"]
+    ids = {i["title"][-1]: i["id"] for i in (await client.get("/api/laws")).json()}
+    first, titled = [(await client.get(f"/api/laws/{ids[n]}")).json()["validity"] for n in "15"]
+    assert (first["source"], first["quote"]) == ("summary", FIRST.quote)
+    assert (titled["source"], titled["quote"], titled["valid_until"]) == ("title", None, None)
+
+
+async def test_one_law_can_extend_two_to_different_days(client, db, laws):
+    law = await db.scalar(select(Decision).where(Decision.external_id == "4"))
+    law.official_summary = "האחד הוארך עד 31.1.2027. השני הוארך עד 31.7.2027."
+    both = KnownValidity(4, Scope.part, fingerprint(law.official_summary), date(2027, 7, 31), "השני הוארך עד 31.7.2027", extends=(
+        Extends("האחד הוארך עד 31.1.2027", 1, until=date(2027, 1, 31)), Extends("השני הוארך", 2)))
+    await apply_validity(db, [FIRST, PART, both])
+    await db.commit()
+    law = await shown(client)
+    assert (law["1"]["extended_until"], law["2"]["extended_until"]) == ("2027-01-31", "2027-07-31")
+
+
+async def test_an_unlinked_extension_shows_only_the_laws_own_end(client, db, laws):
+    await apply_validity(db, [FIRST, replace(EXTENDS, extends=(Extends("חוק הניסוי", unlinked="not known"),))])
+    await db.commit()
+    law = await shown(client)
+    assert law["1"]["extended_by"] is None
+    assert law["3"]["valid_until"] == "2025-12-31"
+
+
+def test_the_real_list_holds_together():
+    bills = [e.bill for e in KNOWN_VALIDITY]
+    assert len(bills) == len(set(bills))
+    for entry in KNOWN_VALIDITY:
+        if entry.valid_until:
+            assert entry.valid_until in dates_in(entry.quote), entry.bill
+        for step in entry.extends:
+            assert step.bill in bills or step.unlinked, entry.bill
+    # Nothing counts as confirmed until a person has confirmed it.
+    assert not [e.bill for e in KNOWN_VALIDITY if e.confirmed_by]
 
 
 async def test_checking_writes_nothing_and_a_removed_entry_removes_its_row(db, laws):

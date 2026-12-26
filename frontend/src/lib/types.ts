@@ -56,8 +56,11 @@ export interface Repealed extends RepealBase {
 /** Until when a law was set. Days are Israeli, YYYY-MM-DD, and the last one is included. */
 export interface Validity {
   scope: 'whole' | 'part'
-  /** null: only the law that extended it states a date. */
+  /** null: no date is stated, only that it is temporary. */
   valid_until: string | null
+  /** Which text says so, and where the published law is if that is the one. */
+  source: 'summary' | 'title' | 'law'
+  law_url: string | null
   basis: Basis
   /** The last known extension. Its date is null when its summary states none. */
   extended_by: LawRef | null
@@ -76,7 +79,7 @@ export interface Law {
   repeal: Repeal | null
   /** Earlier laws that this one repealed. */
   repeals: Repealed[]
-  /** null unless some end date is known. */
+  /** null unless the law, or part of it, is known to be temporary. */
   validity: Validity | null
 }
 
@@ -84,6 +87,8 @@ export interface Law {
 export type Summaries = Record<string, { plain?: string; official?: string }>
 
 export interface LawDetail extends Law {
+  /** `quote`: the words that say so, or null when only the title does. */
+  validity: (Validity & { quote: string | null }) | null
   tags: TagDetail[]
   plain_summary: string | null
   initiative: string | null
