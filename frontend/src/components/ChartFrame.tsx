@@ -1,5 +1,5 @@
 import { Fragment } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { countLaws } from '../lib/format'
 import { listAddress, measures } from '../lib/trends'
 import type { Bar, Chart, Sentence } from '../lib/types'

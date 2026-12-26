@@ -1,4 +1,4 @@
-import { Route, Routes } from 'react-router-dom'
+import { Route, Routes } from 'react-router'
 import { expect, it } from 'vitest'
 import { OLDER_IN_LIST, OLDER_NOT_CHECKED } from '../lib/covered'
 import type { Law, LawDetail } from '../lib/types'

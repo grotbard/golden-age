@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { useTitle } from '../lib/useTitle'
 
 export function NotFoundPage() {

@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { countLaws } from '../lib/format'
 import { listAddress } from '../lib/trends'
 import type { Bar, Chart } from '../lib/types'

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Link, useLocation, useParams } from 'react-router-dom'
+import { Link, useLocation, useParams } from 'react-router'
 import { EndDateBanner } from '../components/EndDateNotice'
 import { HowItWorks, LoadError, NotReviewed } from '../components/Notes'
 import { OpenQuestionsBanner } from '../components/OpenQuestions'

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router'
 import { LoadError } from '../components/Notes'
 import { SignInLink } from '../components/SignInLink'
 import { ApiError, googleLoginUrl } from '../lib/api'

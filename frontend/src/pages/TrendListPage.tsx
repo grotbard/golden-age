@@ -1,4 +1,4 @@
-import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router'
 import { LawRow } from '../components/LawRow'
 import { ListSkeleton, LoadError } from '../components/Notes'
 import { countLaws, formatDate } from '../lib/format'

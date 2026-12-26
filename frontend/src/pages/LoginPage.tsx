@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, Navigate, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useSearchParams } from 'react-router'
 import { LoadError } from '../components/Notes'
 import { googleLoginUrl } from '../lib/api'
 import { clearListState } from '../lib/listState'

@@ -1,4 +1,4 @@
-import { Link, NavLink, Outlet } from 'react-router-dom'
+import { Link, NavLink, Outlet } from 'react-router'
 import { useSession } from '../lib/session'
 import { useScroll } from '../lib/useScroll'
 import { BrowserViewsNotice } from './BrowserViewsNotice'

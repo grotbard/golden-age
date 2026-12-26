@@ -1,5 +1,5 @@
 import { Fragment } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { formatDate } from '../lib/format'
 import { splitTitle } from '../lib/title'
 import type { Basis as Reader, LawRef, Repeal, Repealed, Summaries } from '../lib/types'

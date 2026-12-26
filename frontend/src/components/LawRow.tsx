@@ -1,4 +1,4 @@
-import { Link, useLocation } from 'react-router-dom'
+import { Link, useLocation } from 'react-router'
 import { isOlder } from '../lib/covered'
 import { formatDate, shortCommittee } from '../lib/format'
 import { splitTitle } from '../lib/title'
