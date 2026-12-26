@@ -59,3 +59,19 @@ it('shows them on the page of a member', () => {
   const html = render(<Routes><Route path="/legislators/:id" element={<LegislatorPage />} /></Routes>, '/legislators/5', null, [[['laws'], laws], [['axes'], []], [['legislator', '5'], member]])
   expect(text(html)).toContain('חוק שני כספים בריאות')
 })
+
+// Made up, and only here: the site has directions once laws are analysed.
+const tags = [{ axis: 'judiciary', direction: 1 }, { axis: 'economy', direction: -2 }, { axis: 'environment', direction: -1 }]
+
+it('shows two directions in a row and how many are left, before the topics', () => {
+  const analysed = [law(1, 'חוק-יסוד: דוגמה', { tags, domains: ['justice'], domains_by: 'knesset', analyzed_at: '2026-01-01T00:00:00Z' })]
+  const html = render(<LawsPage />, '/laws', null, [[['laws'], analysed], [['axes'], []], [['summaries'], {}]])
+  expect(text(html)).toContain('חוק-יסוד: דוגמה חוק יסוד סוציאליסטי כוח לנבחרים ועוד 1 משפט')
+  expect(list()).not.toContain('aria-label="כיוונים"')
+})
+
+it('shows every direction on the page of the law, and who marked them', () => {
+  const details = tags.map((t) => ({ ...t, explanation: 'הסבר', quote: 'ציטוט' }))
+  expect(text(page({ tags: details }))).toContain('סוציאליסטי כוח לנבחרים הגנת הסביבה תגיות הכיוון סומנו בבינה מלאכותית, ואדם עוד לא בדק אותן.')
+  expect(page({ domains: ['finance'] })).not.toContain('תגיות הכיוון')
+})

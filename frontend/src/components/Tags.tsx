@@ -1,12 +1,31 @@
 import { basicLaw } from '../lib/basicLaw'
 import { countLaws } from '../lib/format'
-import { BASIC_LAW, CHOSEN, type Ending, ENDINGS, GROUND, tint, type Topic, TOPIC_KEYS, TOPICS } from '../lib/labels'
-import type { Law } from '../lib/types'
+import { BASIC_LAW, CHOSEN, directionsOf, type Ending, ENDINGS, GROUND, type Label, tint, type Topic, TOPIC_KEYS, TOPICS } from '../lib/labels'
+import type { Law, Tag } from '../lib/types'
 import { BasicLawLabel } from './BasicLawLabel'
 
 const Square = ({ colour }: { colour: string }) => (
   <span aria-hidden className="h-3 w-3 shrink-0 rounded-[2px]" style={{ backgroundColor: colour }} />
 )
+
+/** Where a law moves things. A full pill, so it is never taken for a topic. */
+export const DirectionTag = ({ label }: { label: Label }) => (
+  <span className="inline-block rounded-full px-3 py-0.5 text-sm font-semibold text-white" style={{ backgroundColor: label.colour }}>{label.name}</span>
+)
+
+/** In a row at most two, and how many are left. */
+const IN_A_ROW = 2
+export function DirectionTags({ tags, all = false }: { tags: Tag[]; all?: boolean }) {
+  const found = directionsOf(tags)
+  const shown = all ? found : found.slice(0, IN_A_ROW)
+  if (!found.length) return null
+  return (
+    <ul aria-label="כיוונים" className="flex flex-wrap items-center gap-1.5">
+      {shown.map((label) => <li key={label.name}><DirectionTag label={label} /></li>)}
+      {found.length > shown.length && <li className="text-sm text-ink-soft">ועוד {found.length - shown.length}</li>}
+    </ul>
+  )
+}
 
 /** What a law is about. */
 export function TopicTag({ topic }: { topic: Topic }) {
@@ -35,11 +54,12 @@ export function EndingLabel({ ending }: { ending: Ending }) {
 }
 
 /** The line under a law's name, the same wherever a law is shown. Nothing for a law with neither. */
-export function LawTags({ law, className = 'mt-2' }: { law: Pick<Law, 'title' | 'domains'>; className?: string }) {
-  if (!basicLaw(law.title) && !law.domains.length) return null
+export function LawTags({ law, className = 'mt-2' }: { law: Pick<Law, 'title' | 'domains' | 'tags'>; className?: string }) {
+  if (!basicLaw(law.title) && !law.domains.length && !directionsOf(law.tags).length) return null
   return (
     <div className={`flex flex-wrap items-center gap-1.5 ${className}`}>
       <BasicLawLabel title={law.title} />
+      <DirectionTags tags={law.tags} />
       <TopicTags topics={law.domains} />
     </div>
   )

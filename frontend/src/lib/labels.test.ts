@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 // @ts-expect-error: a plain JavaScript file
 import tailwind from '../../tailwind.config.js'
-import { BASIC_LAW, CHOSEN, ENDINGS, GROUND, tint, TOPICS } from './labels'
+import { BASIC_LAW, CHOSEN, DIRECTIONS, directionsOf, ENDINGS, GROUND, tint, TOPICS } from './labels'
 
 const INK = '#1B1A17'
 const light = (colour: string) =>
@@ -14,7 +14,8 @@ const contrast = (a: string, b: string) => {
 }
 
 it('gives every tag and label a name and a colour of its own', () => {
-  const all = [...Object.values(TOPICS), ...Object.values(ENDINGS)]
+  // One that two axes share counts once.
+  const all = [...new Set([...Object.values(TOPICS), ...Object.values(ENDINGS), ...Object.values(DIRECTIONS).flat()])]
   expect(all.every(({ name, colour }) => name && /^#[0-9A-F]{6}$/.test(colour))).toBe(true)
   const { match, clash, gold } = tailwind.theme.extend.colors
   expect(gold.DEFAULT).toBe(BASIC_LAW)
@@ -26,6 +27,11 @@ it('gives every tag and label a name and a colour of its own', () => {
 
 it('keeps the names easy to read', () => {
   for (const { colour } of Object.values(TOPICS)) for (const share of [GROUND, CHOSEN]) expect(contrast(INK, tint(colour, share))).toBeGreaterThan(7)
-  for (const { colour } of Object.values(ENDINGS)) expect(contrast('#FFFFFF', colour)).toBeGreaterThan(4.5)
+  for (const { colour } of [...Object.values(ENDINGS), ...Object.values(DIRECTIONS).flat()]) expect(contrast('#FFFFFF', colour)).toBeGreaterThan(4.5)
   expect(contrast(INK, BASIC_LAW)).toBeGreaterThan(7)
+})
+
+it('puts the strongest direction first, and leaves out an axis it does not know', () => {
+  const names = directionsOf([{ axis: 'judiciary', direction: 1 }, { axis: 'economy', direction: -2 }, { axis: 'x', direction: 2 }]).map((l) => l.name)
+  expect(names).toEqual(['סוציאליסטי', 'כוח לנבחרים'])
 })
