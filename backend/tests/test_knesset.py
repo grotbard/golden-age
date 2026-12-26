@@ -2,7 +2,7 @@ import httpx
 import pytest
 from sqlalchemy import select
 
-from app.knesset import DOCUMENTS, IncompleteFeed, fetch_passed_bills, import_laws, read_list, write_laws
+from app.knesset import DOCUMENTS, ISRAEL, IncompleteFeed, fetch_passed_bills, import_laws, published_at, read_list, write_laws
 from app.models import Decision
 
 PAGE = 100
@@ -108,3 +108,15 @@ async def test_a_refused_request_is_not_repeated(pauses):
     with pytest.raises(httpx.HTTPStatusError):
         await read_list(client, "KNS_Bill")
     assert len(asked) == 1
+
+
+@pytest.mark.parametrize("written, day, clock", [
+    ("2000-04-07T00:00:00+03:00", "2000-04-07", "00:00"),  # Israel was still at +02:00 on that day
+    ("2023-07-04T00:00:00+03:00", "2023-07-04", "00:00"),  # a correct summer offset
+    ("2024-01-02T00:00:00+02:00", "2024-01-02", "00:00"),
+    ("1991-03-27T23:00:00+02:00", "1991-03-28", "00:00"),  # midnight in Israel, at +03:00
+    ("2026-04-29T19:20:00+03:00", "2026-04-29", "19:20"),
+])
+def test_a_law_keeps_the_day_the_feed_says(written, day, clock):
+    assert published_at(written).utcoffset().total_seconds() == 0
+    assert published_at(written).astimezone(ISRAEL).strftime("%Y-%m-%d %H:%M") == f"{day} {clock}"

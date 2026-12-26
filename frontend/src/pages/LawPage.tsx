@@ -235,7 +235,7 @@ function Sources({ law, docs, showPath }: { law: LawDetail; docs: ReturnType<typ
 
 function Path({ law, stages, wide = false }: { law: LawDetail; stages: Stage[]; wide?: boolean }) {
   if (stages.length === 0) return null
-  const steps: Stage[] = [...stages, { name: 'פורסם כחוק', docs: [] }]
+  const steps: Stage[] = [...stages, { name: 'פורסם כחוק', docs: [], more: [] }]
   // Side by side on a wide column, stacked on phones and in the sidebar.
   const row = wide ? 'sm:flex-1 sm:pb-0 sm:ps-0 sm:pt-7' : ''
   return (
@@ -252,7 +252,7 @@ function Path({ law, stages, wide = false }: { law: LawDetail; stages: Stage[]; 
               <span aria-hidden className={`absolute start-0 top-1.5 h-4 w-4 rounded-full border-[3px] border-ink ${wide ? 'sm:top-0' : ''} ${last ? 'bg-gold' : 'bg-white'}`} />
               <span className="font-medium">{stage.name}</span>
               {last && law.published_at && <span className="block text-sm text-ink-soft">{formatDate(law.published_at)}</span>}
-              <StageDocs docs={stage.docs} />
+              <StageDocs {...stage} />
             </li>
           )
         })}
@@ -261,20 +261,17 @@ function Path({ law, stages, wide = false }: { law: LawDetail; stages: Stage[]; 
   )
 }
 
-/** The first document of each name; more under the same name are folded away. */
-function StageDocs({ docs }: { docs: NamedDoc[] }) {
-  const first = docs.filter((d, i) => docs.findIndex((x) => x.name === d.name) === i)
-  const rest = docs.filter((d) => !first.includes(d))
+function StageDocs({ docs, more }: Stage) {
   const links = (list: NamedDoc[]) => list.map((d) => (
     <span key={d.url} className="block text-sm"><DocLink url={d.url}>{d.name} ({d.format})</DocLink></span>
   ))
   return (
     <>
-      {links(first)}
-      {rest.length > 0 && (
+      {links(docs)}
+      {more.length > 0 && (
         <details className="text-sm">
-          <summary className="min-h-8 cursor-pointer content-center">עוד גרסאות ({rest.length})</summary>
-          {links(rest)}
+          <summary className="min-h-8 cursor-pointer content-center">עוד גרסאות ({more.length})</summary>
+          {links(more)}
         </details>
       )}
     </>

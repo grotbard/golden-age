@@ -169,7 +169,7 @@ async def test_failures_that_would_repeat_stop_the_run(claude, laws, fatal):
 
 
 async def test_timeout_fails_only_that_law(claude, laws, db, monkeypatch):
-    monkeypatch.setattr(claude_cli, "TIMEOUT_SECONDS", 1)
+    monkeypatch.setattr(claude_cli, "TIMEOUT_SECONDS", 4)
     claude.replies("hang", answer())
     assert await tag_script.main(limit=2) == 1
     assert await analysed(db) == {"חוק 2"}

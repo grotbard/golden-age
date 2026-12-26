@@ -10,14 +10,13 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timezone
 from itertools import combinations
-from zoneinfo import ZoneInfo
 
 import httpx
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .configuration import settings
-from .knesset import as_utc, read_list
+from .knesset import ISRAEL, as_utc, read_list
 from .covered import COVERED
 from .models import (
     Decision, FactionMembership, FinalVote, Legislator, ServicePeriod,
@@ -26,7 +25,6 @@ from .models import (
 
 SEATS = 120
 PARALLEL_REQUESTS = 4
-ISRAEL = ZoneInfo("Asia/Jerusalem")
 
 FINAL_VOTE = "לקבל את הצעת החוק בקריאה שלישית"
 MEMBER_POSITIONS = {"חבר הכנסת", "חברת הכנסת"}

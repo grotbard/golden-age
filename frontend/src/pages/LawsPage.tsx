@@ -96,7 +96,7 @@ export function LawsPage() {
   return (
     <div className="wrap py-10">
       <h1 className="text-title">כל החוקים</h1>
-      <p className="mt-2 text-lg">החוקים שהתקבלו {terms.size > 0 && `מאז תחילת הכנסת ה־${first}, `}מהמאגר הרשמי של הכנסת.</p>
+      <p className="mt-2 text-lg">החוקים שהתקבלו {terms.size > 0 && `מאז ${first === 1 ? 'הכנסת הראשונה' : `תחילת הכנסת ה־${first}`}, `}מהמאגר הרשמי של הכנסת.</p>
 
       <div role="search" className="mt-6">
         <label htmlFor="search" className="font-medium">חיפוש חוק</label>

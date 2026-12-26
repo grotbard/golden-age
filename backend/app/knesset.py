@@ -4,7 +4,8 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, time, timezone
+from zoneinfo import ZoneInfo
 
 import httpx
 from sqlalchemy import and_, or_, select
@@ -18,6 +19,8 @@ from .repeals import apply_repeals, queue_reviews
 from .validity import ValidityResult, apply_validity, stop_quoting
 
 log = logging.getLogger(__name__)
+
+ISRAEL = ZoneInfo("Asia/Jerusalem")
 
 STATUS_PASSED = 118  # "התקבלה בקריאה שלישית"
 DOCUMENTS = "KNS_DocumentBill"
@@ -96,6 +99,15 @@ async def fetch_passed_bills(client: httpx.AsyncClient, which: str) -> AsyncIter
         yield bill
 
 
+def published_at(value: str) -> datetime:
+    """A time of exactly midnight stands for a day. For old laws the feed often writes it with
+    a summer-time offset that Israel didn't use on that day, which would make it the day before."""
+    moment = datetime.fromisoformat(value)
+    if moment.time() == time(0):
+        moment = moment.replace(tzinfo=ISRAEL)
+    return moment.astimezone(timezone.utc)
+
+
 def to_fields(bill: dict) -> dict:
     published = bill.get("PublicationDate")
     return {
@@ -104,7 +116,7 @@ def to_fields(bill: dict) -> dict:
         "initiative": bill.get("SubTypeDesc"),
         "committee": (bill.get("KNS_Committee") or {}).get("Name"),
         "term": bill["KnessetNum"],
-        "published_at": datetime.fromisoformat(published).astimezone(timezone.utc) if published else None,
+        "published_at": published_at(published) if published else None,
         "source_url": BILL_PAGE.format(id=bill["Id"]),
         "documents": [
             {
