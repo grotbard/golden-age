@@ -202,11 +202,59 @@ export interface LawVote {
   vote: FinalVote | null
 }
 
+export type RoleKind =
+  | 'prime_minister' | 'alternate_prime_minister' | 'acting_prime_minister' | 'deputy_prime_minister' | 'minister' | 'deputy_minister'
+  | 'speaker' | 'acting_speaker' | 'deputy_speaker' | 'opposition_head' | 'coalition_chair' | 'faction_chair'
+  | 'committee_chair' | 'committee_member' | 'committee_substitute' | 'committee_observer'
+/** A committee or a ministry, by the id of its page. */
+export interface Named {
+  id: number
+  name: string
+}
+/** One role for one unbroken time, in the feed's words. */
+export interface Role extends Period {
+  kind: RoleKind
+  title: string
+  /** Standing in for a minister. The title says so. */
+  acting: boolean
+  term: number
+  /** null outside the government. */
+  government: number | null
+  /** `parent` is the committee that a subcommittee belongs to. */
+  committee: (Named & { parent: string | null }) | null
+  ministry: Named | null
+  faction: string | null
+}
+export interface Holder extends Period {
+  person_id: number
+  name: string
+  is_member: boolean
+  kind: RoleKind
+  title: string
+  acting: boolean
+  government: number | null
+}
+export interface Ministry extends Named {
+  holders: Holder[]
+  checked_on: string | null
+}
+export interface Committee extends Ministry {
+  term: number
+  parent: Named | null
+  subcommittees: Named[]
+}
+
 export interface LegislatorItem {
   id: number
   first_name: string
   last_name: string
   factions: FactionPeriod[]
+  /** The first of what they do now, beyond being a member. */
+  role: { kind: RoleKind; title: string; at: string | null } | null
+  /** Ministers and the prime minister, without deputy ministers. */
+  in_government: boolean
+  /** Those they are on now, by id. */
+  committees: number[]
 }
 export interface LawVoteItem {
   law_id: number
@@ -216,6 +264,10 @@ export interface LawVoteItem {
 }
 export interface Legislator extends LegislatorItem {
   service: Period[]
+  /** In the order of display. */
+  roles: Role[]
+  /** null until the roles were read. */
+  checked_on: string | null
   totals: VoteTotals
   /** Every final vote recorded by name while they served, newest first. */
   votes: LawVoteItem[]

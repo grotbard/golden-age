@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigationType, useParams, useSearchParams } from
 import { BasicLawLabel } from '../components/BasicLawLabel'
 import { Choices } from '../components/Choices'
 import { ListSkeleton, LoadError } from '../components/Notes'
+import { MAY_LEAVE, RoleHistory } from '../components/Roles'
 import { EndedLabel } from '../components/RulingNotice'
 import { Totals } from '../components/VoteSection'
 import { ApiError } from '../lib/api'
@@ -41,12 +42,17 @@ export function LegislatorPage() {
   if (!member) return <div className="wrap py-10"><h1 className="sr-only">חברי הכנסת</h1><ListSkeleton /></div>
 
   const held = member.votes.length
+  const offices = member.roles.filter((r) => !r.end && !r.committee).map((r) => r.title)
+  const outside = member.service.every((p) => p.end)
   return (
     <>
       <header className="bg-gold">
         <div className="wrap pb-7 pt-2">
           <Link to="/legislators" className="link inline-block min-h-11 content-center decoration-ink/60">לכל חברי הכנסת</Link>
           <h1 className="text-title">{name}</h1>
+          {offices.length > 0 && <p className="mt-2 max-w-4xl text-lg font-semibold">{offices.join(' · ')}</p>}
+          {/* Two separate facts: a minister can go on without being a member. */}
+          {outside && <p className="mt-1">כעת לא בין חברי הכנסת.{offices.length > 0 && ` ${MAY_LEAVE}`}</p>}
           <div className="mt-3 grid gap-x-12 gap-y-4 sm:grid-cols-2">
             {/* Apart for each Knesset: its new faction ids are not a member switching. */}
             {[...new Set(member.factions.map((f) => f.term))].map((term) => (
@@ -56,7 +62,8 @@ export function LegislatorPage() {
           </div>
         </div>
       </header>
-      <div className="wrap pt-10">
+      <div className="wrap pt-10"><RoleHistory member={member} /></div>
+      <div className="wrap pt-12">
         <h2 className="text-heading">ההצבעות הסופיות על חוקים</h2>
         {held === 0 ? <p className="mt-3 text-lg">לא נערכה הצבעה סופית שנרשמה לפי שמות בתקופת הכהונה הזאת.</p> : (
           <>

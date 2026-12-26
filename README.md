@@ -67,10 +67,28 @@ and the laws not read yet. It only reads.
 ## How each member voted
 
 `scripts/votes.py` imports the final vote on every stored law, member by member,
-with each member's dates of service and factions. It replaces everything at once,
-or nothing: any result it doesn't recognise stops it. Totals are counted from the
+with each member's dates of service and factions. It writes everything at once,
+or nothing: any result it doesn't recognise stops it. Members are updated in place,
+since their roles point to them. Totals are counted from the
 recorded votes and never stored. The site shows counts only, never a score or a
 ranking of a person.
+
+## Members' roles
+
+A member's page lists what they did in the Knesset and the government since the 25th
+Knesset, in the feed's words. `/committees/:id` and `/ministries/:id` list everyone who
+held a role there. Only the daily sync fills them, so they are empty until its first run.
+
+- `app/roles.py` reads and stores the feed's rows, one for one. A row it can't place is
+  left out and named in the sync's report, and nothing is saved if more than 2% of the
+  stored roles are gone at once.
+- `app/role_history.py` turns rows into what the site shows: touching rows of one role are
+  one period, and being on a committee is hidden for the time someone chaired it.
+- Someone who held a role and was never a member of the Knesset is stored as a person, but
+  isn't in the list of members and has no page.
+- The feed gives each ministry a new number in every government. `SAME_MINISTRY` in
+  `app/roles.py` says which names we treat as one ministry. The list was made by hand and
+  hasn't been checked against the government's decisions yet.
 
 ## The trends page
 
@@ -103,7 +121,7 @@ old. After failures it waits 1, 2, 4 and then 8 hours. Only one run at a time ca
 whatever started it. The site works as usual while it runs and when it fails.
 
 A run reads everything first and then writes in steps: laws, our own lists (repeals and end
-dates), votes, sessions and counts. A step that fails changes nothing and the others go on.
+dates), votes, sessions, counts and roles. A step that fails changes nothing and the others go on.
 Every run is a row in `sync_runs`. Members' results need a request per vote, so only those of
 new and changed votes are read, and a seventh of the others each day.
 

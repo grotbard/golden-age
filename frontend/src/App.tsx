@@ -1,5 +1,6 @@
 import { Route, Routes } from 'react-router'
 import { Layout } from './components/Layout'
+import { CommitteePage, MinistryPage } from './pages/HoldersPage'
 import { HomePage } from './pages/HomePage'
 import { LawPage } from './pages/LawPage'
 import { LawsPage } from './pages/LawsPage'
@@ -21,6 +22,8 @@ export function App() {
         <Route path="/laws/:id" element={<LawPage />} />
         <Route path="/legislators" element={<LegislatorsPage />} />
         <Route path="/legislators/:id" element={<LegislatorPage />} />
+        <Route path="/committees/:id" element={<CommitteePage />} />
+        <Route path="/ministries/:id" element={<MinistryPage />} />
         <Route path="/trends" element={<TrendsPage />} />
         <Route path="/trends/:chart/:measure" element={<TrendListPage />} />
         <Route path="/views" element={<ViewsPage />} />

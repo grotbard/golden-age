@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { api } from './api'
-import type { Axis, Checked, Coverage, Law, LawDetail, LawVote, Legislator, LegislatorItem, SentLaw, Summaries, Trends } from './types'
+import type { Axis, Checked, Committee, Coverage, Law, LawDetail, LawVote, Legislator, LegislatorItem, Ministry, Named, SentLaw, Summaries, Trends } from './types'
 
 export const useAxes = () =>
   useQuery({ queryKey: ['axes'], queryFn: () => api.get<Axis[]>('/api/axes') })
@@ -40,3 +40,11 @@ export const useLegislators = () =>
   useQuery({ queryKey: ['legislators'], queryFn: () => api.get<LegislatorItem[]>('/api/legislators') })
 export const useLegislator = (id: string) =>
   useQuery({ queryKey: ['legislator', id], queryFn: () => api.get<Legislator>(`/api/legislators/${id}`) })
+
+/** The committees of now, for the filter of the members' list. */
+export const useCommittees = () =>
+  useQuery({ queryKey: ['committees'], queryFn: () => api.get<Named[]>('/api/committees') })
+export const useCommittee = (id: string) =>
+  useQuery({ queryKey: ['committee', id], queryFn: () => api.get<Committee>(`/api/committees/${id}`) })
+export const useMinistry = (id: string) =>
+  useQuery({ queryKey: ['ministry', id], queryFn: () => api.get<Ministry>(`/api/ministries/${id}`) })

@@ -1,0 +1,98 @@
+import { Link } from 'react-router'
+import { FIRST_COVERED_TERM } from '../lib/covered'
+import { formatDate } from '../lib/format'
+import type { Holder, Legislator, Period, Role } from '../lib/types'
+
+export const MAY_LEAVE = 'שרים וסגני שרים יכולים להפסיק את חברותם בכנסת ולהמשיך בתפקידם.'
+export const NOT_ACTIVITY = 'חברות בוועדה לא מעידה על נוכחות או פעילות בה.'
+const dates = ({ start, end }: Period) =>
+  !end ? `מ־${formatDate(start)}` : end === start ? formatDate(start) : `${formatDate(start)} עד ${formatDate(end)}`
+
+/** Where the roles are from, and when they were last compared. */
+export function RolesSource({ checkedOn }: { checkedOn: string | null }) {
+  return (
+    <p className="mt-4 text-sm text-ink-soft">
+      לפי המאגר הפתוח של הכנסת, מהכנסת ה־{FIRST_COVERED_TERM} ואילך.{checkedOn && ` נבדק ב־${formatDate(checkedOn)}.`}
+    </p>
+  )
+}
+
+function Line({ role }: { role: Role }) {
+  const { title, committee, ministry, faction } = role
+  return (
+    <li className="py-3">
+      <p className={role.end ? '' : 'font-semibold'}>
+        {title}
+        {committee && <>, <Link to={`/committees/${committee.id}`} className="link">{committee.name}</Link></>}
+        {committee?.parent && <span className="font-normal"> (ועדת משנה של {committee.parent})</span>}
+        {ministry && <> · <Link to={`/ministries/${ministry.id}`} className="link">{ministry.name}</Link></>}
+        {faction && `, ${faction}`}
+      </p>
+      <p className="text-sm text-ink-soft">{dates(role)}</p>
+    </li>
+  )
+}
+const Lines = ({ roles }: { roles: Role[] }) => (
+  <ul className="divide-y divide-line">{roles.map((r, i) => <Line key={i} role={r} />)}</ul>
+)
+
+/** What someone did, by government and by Knesset, the latest first. The server joins and orders the roles. */
+export function RoleHistory({ member }: { member: Legislator }) {
+  const { roles, checked_on } = member
+  if (!checked_on && roles.length === 0) return null
+  const title = (r: Role) => (r.government !== null ? `הממשלה ה־${r.government}` : `הכנסת ה־${r.term}`)
+  const latest = (rows: Role[]) => rows.reduce((day, r) => (r.start > day ? r.start : day), '')
+  const groups = [...new Set(roles.map(title))].map((name) => ({ name, rows: roles.filter((r) => title(r) === name) }))
+    .sort((a, b) => latest(b.rows).localeCompare(latest(a.rows)))
+  return (
+    <section>
+      <h2 className="text-heading">תפקידים</h2>
+      {roles.length === 0 && <p className="mt-3 text-lg">לא רשומים במאגר תפקידים נוספים על החברות בכנסת.</p>}
+      {groups.map(({ name, rows }) => {
+        // Being on a committee is the most common role and says the least, so it is folded.
+        const [plain, others] = [rows.filter(isMembership), rows.filter((r) => !isMembership(r))]
+        return (
+          <section key={name} className="mt-5 border-t-2 border-ink pt-3">
+            <h3 className="text-lg font-semibold">{name}</h3>
+            {others.length > 0 && <Lines roles={others} />}
+            {plain.length > 0 && (
+              <details className="border-t border-line py-3">
+                <summary className="min-h-11 cursor-pointer content-center font-medium">חברות בוועדות ({plain.length})</summary>
+                <Lines roles={plain} />
+              </details>
+            )}
+          </section>
+        )
+      })}
+      {roles.some((r) => r.committee) && <p className="mt-4 text-sm text-ink-soft">{NOT_ACTIVITY}</p>}
+      <RolesSource checkedOn={checked_on} />
+    </section>
+  )
+}
+const isMembership = (r: Role) => r.committee !== null && r.kind !== 'committee_chair'
+
+/** Everyone who held a role in a committee or a ministry. */
+export function Holders({ holders }: { holders: Holder[] }) {
+  const parts: [string, Holder[]][] = [['כעת', holders.filter((h) => !h.end)], ['בעבר', holders.filter((h) => h.end)]]
+  return (
+    <>
+      {parts.map(([name, rows]) => rows.length > 0 && (
+        <section key={name} className="pt-8">
+          <h2 className="text-heading">{name}</h2>
+          <ul className="mt-3 divide-y divide-line border-t-2 border-ink">
+            {rows.map((h, i) => (
+              <li key={i} className="grid gap-x-8 py-3 sm:grid-cols-2">
+                <div>
+                  {/* Whoever was never a member of the Knesset has no page. */}
+                  <p className="text-lg font-semibold">{h.is_member ? <Link to={`/legislators/${h.person_id}`} className="link">{h.name}</Link> : h.name}</p>
+                  <p>{h.title}</p>
+                </div>
+                <p className="text-ink-soft">{dates(h)}{h.government !== null && ` · הממשלה ה־${h.government}`}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </>
+  )
+}
