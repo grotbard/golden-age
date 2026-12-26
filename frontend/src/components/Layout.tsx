@@ -30,8 +30,9 @@ export function Layout() {
           <Link to="/" className="flex items-center gap-2.5 text-xl font-bold sm:py-4">
             <Mark className="h-8 w-8" />תור הזהב
           </Link>
-          <nav aria-label="ראשי" className="order-last flex w-full gap-6 sm:order-none sm:w-auto">
+          <nav aria-label="ראשי" className="order-last flex w-full flex-wrap gap-x-4 sm:order-none sm:gap-6 sm:w-auto">
             <NavLink to="/laws" className={nav}>כל החוקים</NavLink>
+            <NavLink to="/legislators" className={nav}>חברי הכנסת</NavLink>
             <NavLink to="/views" className={nav}>העמדות שלי</NavLink>
             <NavLink to="/method" className={nav}>איך זה עובד</NavLink>
           </nav>

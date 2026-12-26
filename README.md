@@ -28,6 +28,14 @@ Knesset. A title alone never marks a law as repealed. A repeal read by AI says s
 on the site until a person has confirmed it. Later amendments and expiry are not
 tracked, so the site never says that a law is in force.
 
+## How each member voted
+
+`scripts/votes.py` imports the final vote on every stored law, member by member,
+with each member's dates of service and factions. It replaces everything at once,
+or nothing: any result it doesn't recognise stops it. Totals are counted from the
+recorded votes and never stored. The site shows counts only, never a score or a
+ranking of a person.
+
 ## Stack
 
 FastAPI, async SQLAlchemy, Alembic and PostgreSQL; React, TypeScript, Vite and
@@ -47,10 +55,15 @@ cd backend
 cd ../frontend && npm run dev                 # http://localhost:5173
 ```
 
+`.venv/bin/python -m scripts.votes --db golden_age` fetches the votes, in about
+two minutes.
+
 Commands that write ask for the database's name and stop unless it is the one in
 the settings (`GOLDEN_DB__URL`), so nothing is written to the wrong database by
 accident. The API migrates on startup only when `GOLDEN_RUN_MIGRATIONS` is set;
 otherwise it logs the command to run.
+
+The name is all that is compared, so never call a test database `golden_age`.
 
 Tests: `.venv/bin/python -m pytest -q` in `backend`; `npm run typecheck && npm test` in `frontend`.
 

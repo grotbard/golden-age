@@ -1,0 +1,75 @@
+import { useDeferredValue } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { ListSkeleton, LoadError } from '../components/Notes'
+import { useLegislators } from '../lib/queries'
+import { useTitle } from '../lib/useTitle'
+import { latestFaction } from '../lib/votes'
+
+export function LegislatorsPage() {
+  useTitle('חברי הכנסת')
+  const { data, isError, refetch } = useLegislators()
+  const [params, setParams] = useSearchParams()
+  const search = params.get('q') ?? ''
+  const faction = params.get('faction') ?? ''
+  const query = useDeferredValue(search)
+
+  function filter(key: 'q' | 'faction', value: string) {
+    setParams((p) => {
+      if (value) p.set(key, value)
+      else p.delete(key)
+      return p
+    }, { replace: true })
+  }
+
+  // By name: the same faction has another id in every Knesset.
+  const factions = [...new Set((data ?? []).flatMap((m) => m.factions).map((f) => f.name))].sort((a, b) => a.localeCompare(b, 'he'))
+  const words = query.trim().split(/\s+/).filter(Boolean)
+  const found = (data ?? []).filter((m) =>
+    words.every((w) => `${m.first_name} ${m.last_name}`.includes(w)) &&
+    (!faction || m.factions.some((f) => f.name === faction)))
+
+  return (
+    <div className="wrap py-10">
+      <h1 className="text-title">חברי הכנסת</h1>
+      <p className="mt-2 max-w-2xl text-lg">כל מי שכיהנו מאז תחילת הכנסת ה־25, ואיך הצביעו בהצבעה הסופית על כל חוק.</p>
+
+      <div role="search" className="mt-6 grid max-w-3xl gap-4 sm:grid-cols-2">
+        <label className="font-medium">
+          חיפוש לפי שם
+          <input id="member-search" type="search" className="mt-1.5 block h-12 w-full rounded border border-ink/60 px-4 font-normal"
+            value={search} onChange={(e) => filter('q', e.target.value)} />
+        </label>
+        <label className="font-medium">
+          סיעה, גם בעבר
+          <select id="member-faction" className="mt-1.5 block h-12 w-full rounded border border-ink/60 bg-white px-3 font-normal"
+            value={faction} onChange={(e) => filter('faction', e.target.value)}>
+            <option value="">כל הסיעות</option>
+            {factions.map((name) => <option key={name}>{name}</option>)}
+          </select>
+        </label>
+      </div>
+
+      {isError ? <LoadError text="לא הצלחנו לטעון את חברי הכנסת." onRetry={() => refetch()} />
+        : !data ? <ListSkeleton />
+        : data.length === 0 ? <p className="mt-8 text-lg">עוד לא טענו את נתוני ההצבעות.</p>
+        : (
+          <>
+            <p role="status" className="mt-8 text-lg font-semibold">{found.length === 1 ? 'תוצאה אחת' : `${found.length} תוצאות`}</p>
+            {found.length === 0 && (
+              <button className="btn-primary mt-4" onClick={() => setParams({}, { replace: true })}>ניקוי הסינון</button>
+            )}
+            <ul className="mt-3 grid border-t-2 border-ink sm:grid-cols-2 sm:gap-x-10 lg:grid-cols-3">
+              {found.map((m) => (
+                <li key={m.id} className="border-b border-line py-3">
+                  <Link to={`/legislators/${m.id}`} className="inline-block py-1 text-lg font-semibold decoration-gold decoration-[3px] underline-offset-4 hover:underline">
+                    {m.last_name} {m.first_name}
+                  </Link>
+                  <p className="text-sm text-ink-soft">{latestFaction(m.factions)?.name}</p>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+    </div>
+  )
+}

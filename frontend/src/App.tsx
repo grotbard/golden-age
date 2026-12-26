@@ -3,6 +3,8 @@ import { Layout } from './components/Layout'
 import { HomePage } from './pages/HomePage'
 import { LawPage } from './pages/LawPage'
 import { LawsPage } from './pages/LawsPage'
+import { LegislatorPage } from './pages/LegislatorPage'
+import { LegislatorsPage } from './pages/LegislatorsPage'
 import { MethodPage } from './pages/MethodPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { ViewsPage } from './pages/ViewsPage'
@@ -14,6 +16,8 @@ export function App() {
         <Route path="/" element={<HomePage />} />
         <Route path="/laws" element={<LawsPage />} />
         <Route path="/laws/:id" element={<LawPage />} />
+        <Route path="/legislators" element={<LegislatorsPage />} />
+        <Route path="/legislators/:id" element={<LegislatorPage />} />
         <Route path="/views" element={<ViewsPage />} />
         <Route path="/method" element={<MethodPage />} />
         <Route path="*" element={<NotFoundPage />} />

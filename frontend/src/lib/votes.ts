@@ -1,0 +1,19 @@
+import type { FactionPeriod, VoteResult } from './types'
+
+export const SEATS = 120
+export const RESULTS: VoteResult[] = ['for', 'against', 'abstained', 'present']
+/** Said about one member or many, so none of them takes a gender or number. */
+export const RESULT_NAME: Record<VoteResult, string> = {
+  for: 'בעד',
+  against: 'נגד',
+  abstained: 'הימנעות',
+  present: 'נוכחות בלי הצבעה',
+}
+export const NOT_RECORDED = 'ללא רישום בהצבעה'
+
+/** Next to every count of people who were not recorded. */
+export const WHY_NOT_RECORDED =
+  '„ללא רישום” לא אומר התנגדות או היעדרות. הרישום לא מציין סיבה, ויש גם הסכמי קיזוז, שבהם חברי כנסת משני הצדדים מסכימים לא להצביע.'
+
+/** Periods come in order of time. */
+export const latestFaction = (factions: FactionPeriod[]) => factions.at(-1)

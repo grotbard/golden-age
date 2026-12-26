@@ -3,7 +3,7 @@ from datetime import date, datetime
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .axes import AXES_BY_KEY
-from .models import RepealBasis
+from .models import RepealBasis, VoteMethod, VoteResult
 
 
 class _Orm(BaseModel):
@@ -101,3 +101,85 @@ class DecisionDetail(DecisionListItem):
     documents: list[dict]
     analysis_model: str | None
     analysis_partial: bool
+
+
+class Period(BaseModel):
+    start: date
+    # Null while it is still running.
+    end: date | None
+
+
+class FactionPeriod(Period):
+    id: int
+    term: int
+    name: str
+
+
+class VoteTotals(BaseModel):
+    """Counted from the list it is sent with."""
+
+    in_favour: int = Field(serialization_alias="for")
+    against: int
+    abstained: int
+    present: int
+    recorded: int
+
+
+class MemberVote(BaseModel):
+    id: int
+    name: str
+    # Null: a member that day, but not recorded in this vote.
+    result: VoteResult | None
+    # The faction left for this one on the day of the vote.
+    left_faction: str | None
+
+
+class FactionVotes(BaseModel):
+    id: int | None
+    name: str | None
+    members: list[MemberVote]
+
+
+class PersonName(BaseModel):
+    id: int
+    name: str
+
+
+class FinalVoteOut(BaseModel):
+    date: date
+    method: VoteMethod
+    # Null when the vote was not recorded by name.
+    totals: VoteTotals | None
+    factions: list[FactionVotes]
+    # Service began or ended that day and no vote is recorded: the feed has no
+    # hours, so whether they could have voted is unknown.
+    replaced: list[PersonName]
+
+
+class LawVoteOut(BaseModel):
+    # Null when the feed was never searched, so nothing can be said.
+    checked_at: datetime | None
+    vote: FinalVoteOut | None
+
+
+class LegislatorListItem(BaseModel):
+    id: int
+    first_name: str
+    last_name: str
+    factions: list[FactionPeriod]
+
+
+class LawVoteItem(BaseModel):
+    law_id: int
+    title: str
+    date: date
+    result: VoteResult | None
+
+
+class LegislatorOut(LegislatorListItem):
+    service: list[Period]
+    totals: VoteTotals
+    # Every final vote recorded by name while they served, newest first.
+    votes: list[LawVoteItem]
+    # Votes on the day their service began or ended, without a record of them.
+    replaced: list[LawVoteItem]

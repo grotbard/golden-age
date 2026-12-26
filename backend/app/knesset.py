@@ -1,5 +1,6 @@
 """Imports passed laws from the Knesset's public OData feed."""
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
@@ -28,6 +29,28 @@ class IncompleteFeed(Exception):
     """The feed returned a different number of rows than it said it has."""
 
 
+TRIES = 3
+FIRST_PAUSE_SECONDS = 2.0
+
+
+async def _get(client: httpx.AsyncClient, url: str, params: dict | None) -> httpx.Response:
+    """One page. The feed sometimes fails for a moment, so its own errors and a
+    lost connection are tried again; a refused request (4xx) never is."""
+    for attempt in range(1, TRIES + 1):
+        try:
+            response = await client.get(url, params=params)
+            if response.status_code < 500 or attempt == TRIES:
+                response.raise_for_status()
+                return response
+            problem = f"status {response.status_code}"
+        except httpx.TransportError as exc:
+            if attempt == TRIES:
+                raise
+            problem = type(exc).__name__
+        log.warning("The feed failed (%s), trying again: %s", problem, url)
+        await asyncio.sleep(FIRST_PAUSE_SECONDS * 2 ** (attempt - 1))
+
+
 async def read_list(client: httpx.AsyncClient, name: str, **query: str) -> list[dict]:
     """Every row of a feed list, which comes in pages of 100."""
     url: str | None = f"{settings.knesset.base_url}/{name}"
@@ -35,9 +58,7 @@ async def read_list(client: httpx.AsyncClient, name: str, **query: str) -> list[
     params |= {"$orderby": "Id", "$count": "true"}
     count, rows = None, {}
     while url:
-        response = await client.get(url, params=params)
-        response.raise_for_status()
-        page = response.json()
+        page = (await _get(client, url, params)).json()
         if count is None:
             count = int(page["@odata.count"])
         rows |= {row["Id"]: row for row in page["value"]}
