@@ -2,7 +2,7 @@ import { Link } from 'react-router'
 import { Mark } from '../components/Layout'
 import { LawRow, type Row } from '../components/LawRow'
 import { MonthList } from '../components/MonthList'
-import { ListSkeleton, LoadError, NotReviewed } from '../components/Notes'
+import { ListSkeleton, LoadError, LOADING_LAWS, NoLawsYet, NotReviewed } from '../components/Notes'
 import { LawTags } from '../components/Tags'
 import { mainTag, TwoViews } from '../components/TwoViews'
 import { VERDICTS } from '../components/VerdictBadge'
@@ -55,7 +55,9 @@ export function HomePage() {
         {failed ? (
           <LoadError text="לא הצלחנו לטעון את החוקים." onRetry={() => Promise.all([laws.refetch(), summaries.refetch()])} />
         ) : !laws.data || !summaries.data ? (
-          <ListSkeleton />
+          <ListSkeleton text={LOADING_LAWS} />
+        ) : laws.data.length === 0 ? (
+          <NoLawsYet />
         ) : (
           <Latest rows={covered} analysed={analysed} summaries={summaries.data} />
         )}

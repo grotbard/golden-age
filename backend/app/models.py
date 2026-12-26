@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import enum
+import uuid
 from collections.abc import Iterable
 from datetime import date, datetime
 
@@ -780,3 +781,13 @@ class BillCounts(Base):
 
 # Whoever is or was a member of the Knesset. Last, since it needs every class above.
 MEMBERS = Person.service.any()
+
+
+class DataVersion(Base):
+    """Changes with the data, in the same transaction. Only the triggers of migration 0019 write it:
+    a row for each connection that wrote, so that no writer waits for another one."""
+
+    __tablename__ = "data_version"
+
+    writer: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    value: Mapped[uuid.UUID]

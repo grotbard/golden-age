@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from starlette.datastructures import MutableHeaders
 
 from .configuration import settings
 from .db import DatabaseHandler, get_db_handler
+from .kept import build_all
 from .routers import admin, auth, laws, profile, roles, sync, trends, votes
 from .security import from_our_site
 from .site import ASK, add_site
@@ -78,12 +80,16 @@ async def lifespan(app: FastAPI):
         await _warn_if_schema_differs(handler)
 
     log.info("Golden Age API ready (env=%s)", settings.app_env)
+    # Next to the site too, so a health check is answered at once. The thread that builds may hold
+    # Python for only this long at a time: with the usual 5 ms a slow server answers after seconds.
+    sys.setswitchinterval(0.0005)
+    building = asyncio.create_task(build_all())
     # Next to the site, never before it: the feed can be slow or down.
     syncing = asyncio.create_task(sync_forever()) if sync_allowed() else None
     yield
-    if syncing:
-        syncing.cancel()
-        await asyncio.gather(syncing, return_exceptions=True)
+    for task in filter(None, (building, syncing)):
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
     await handler.dispose()
 
 

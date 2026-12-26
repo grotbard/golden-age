@@ -1,4 +1,4 @@
-import { LoadError } from '../components/Notes'
+import { ListSkeleton, LoadError } from '../components/Notes'
 import { ChartFrame } from '../components/ChartFrame'
 import { formatDate } from '../lib/format'
 import { useTrends } from '../lib/queries'
@@ -14,7 +14,7 @@ export function TrendsPage() {
       {data?.as_of && <p className="mt-1 text-ink-soft">הנתונים נכונים ל־{formatDate(data.as_of)}.</p>}
       <div className="mt-10">
         {isError ? <LoadError text="לא הצלחנו לטעון את הנתונים." onRetry={() => refetch()} />
-          : !data ? <div data-loading aria-hidden className="h-96 rounded bg-wash" />
+          : !data ? <ListSkeleton text="טוען את הנתונים…" />
           : data.charts.length === 0 ? <p>הנתונים עוד לא נטענו לאתר.</p>
           : data.charts.map((chart) => <ChartFrame key={chart.key} chart={chart} />)}
       </div>

@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigationType, useSearchParams } from 'react-rou
 import { Choices } from '../components/Choices'
 import { KnessetSelect } from '../components/KnessetSelect'
 import { MonthList } from '../components/MonthList'
-import { ListSkeleton, LoadError, NotReviewed } from '../components/Notes'
+import { ListSkeleton, LoadError, LOADING_LAWS, NoLawsYet, NotReviewed } from '../components/Notes'
 import { LabelFilter, NO_TOPIC, TopicFilter } from '../components/Tags'
 import { VERDICTS } from '../components/VerdictBadge'
 import { basicLaw } from '../lib/basicLaw'
@@ -162,7 +162,9 @@ export function LawsPage() {
       {laws.isError ? (
         <LoadError text="לא הצלחנו לטעון את החוקים." onRetry={() => laws.refetch()} />
       ) : !laws.data ? (
-        <ListSkeleton />
+        <ListSkeleton text={LOADING_LAWS} />
+      ) : rows.length === 0 ? (
+        <NoLawsYet />
       ) : (
         <>
           <div className="mt-8 flex flex-wrap items-baseline gap-x-5">

@@ -307,6 +307,9 @@ month plus $0.30 for 1 GB. The free database would be deleted after 30 days.
 
 - **Deploys are started by hand,** after a backup of the database, since a deploy also migrates it.
 - **The service sleeps** when nobody visits, so the first visit after a quiet time takes up to a minute.
+- **The large lists are kept ready** in memory, and built again when the service starts or the data
+  changes. The database notices the change by itself (`app/kept.py`), so a load needs no restart. A
+  migration that adds a table must give it the trigger of migration 0019; a test checks.
 - **The daily sync is off,** for the same reason. The footer says when the laws were last checked, and
   after two days that new laws may be missing.
 - **The database gets only the laws' data,** votes and roles included: never users, sessions or

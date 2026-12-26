@@ -38,7 +38,7 @@ export function LoginPage() {
       {message && <p role="alert" className="mt-6 rounded bg-wash p-4 font-medium">{message}</p>}
       <div className="mt-6 rounded border border-line p-5 sm:p-6">
         {loading ? <p role="status" data-loading>טוען</p>
-          : googleEnabled === null ? <LoadError text="לא הצלחנו לבדוק אם אפשר להיכנס כרגע." onRetry={reload} />
+          : googleEnabled === null ? <LoadError text="לא הצלחנו לבדוק אם אפשר להיכנס כרגע." onRetry={reload} byHand />
           : googleEnabled ? <Google />
           : <p>הכניסה לחשבון עוד לא זמינה. האתר עובד במלואו גם בלי חשבון.</p>}
       </div>

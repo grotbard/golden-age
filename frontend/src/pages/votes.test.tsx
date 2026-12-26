@@ -76,4 +76,8 @@ it('finds members by name and by any faction they had', () => {
   expect(list('').split('<option').length - 1).toBe(3) // all, and each name once
   expect(list(`?faction=${encodeURIComponent('סיעה ב')}`)).not.toContain('דנה לוי')
   expect(list(`?q=${encodeURIComponent('לוי')}`)).toContain('תוצאה אחת')
+  // Whoever looks for an earlier member reads why there is nobody, also next to the empty result.
+  const why = 'הרשימה מתחילה בכנסת ה־25 (2022). חברי הכנסת מהכנסות הקודמות יתווספו בהמשך.'
+  expect(list('').split(why)).toHaveLength(2)
+  expect(list(`?q=${encodeURIComponent('יצחק רבין')}`).split(why)).toHaveLength(3)
 })
