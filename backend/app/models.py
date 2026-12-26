@@ -8,7 +8,7 @@ from sqlalchemy import (
     String, Text, UniqueConstraint, func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+from sqlalchemy.orm import DeclarativeBase, Mapped, WriteOnlyMapped, mapped_column, relationship
 from sqlalchemy.types import JSON
 
 # BigInteger autoincrements on Postgres but not on SQLite, which tests use.
@@ -81,6 +81,10 @@ class Decision(Base):
     tags: Mapped[list[DecisionTag]] = relationship(
         back_populates="decision", cascade="all, delete-orphan", lazy="selectin"
     )
+    # Write-only: append without loading the history.
+    analyses: WriteOnlyMapped[DecisionAnalysis] = relationship(
+        cascade="all, delete-orphan", passive_deletes=True
+    )
 
 
 class DecisionTag(Base):
@@ -100,3 +104,25 @@ class DecisionTag(Base):
     quote: Mapped[str] = mapped_column(Text)
 
     decision: Mapped[Decision] = relationship(back_populates="tags")
+
+
+class DecisionAnalysis(Base):
+    """Every analysis ever accepted, as it was. Rows are never changed.
+
+    `decisions` and `decision_tags` hold the current one, which the site shows.
+    """
+
+    __tablename__ = "decision_analyses"
+
+    id: Mapped[int] = mapped_column(BigIntPK, primary_key=True)
+    decision_id: Mapped[int] = mapped_column(
+        ForeignKey("decisions.id", ondelete="CASCADE"), index=True
+    )
+    analyzed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    model: Mapped[str] = mapped_column(String(64))
+    version: Mapped[int] = mapped_column(SmallInteger)
+    # The official text that was analysed; the quotes come from it.
+    source_summary: Mapped[str] = mapped_column(Text)
+    plain_summary: Mapped[str] = mapped_column(Text)
+    # [{axis, direction, explanation, quote}]
+    tags: Mapped[list] = mapped_column(Json)

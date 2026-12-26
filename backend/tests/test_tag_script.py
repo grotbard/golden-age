@@ -1,0 +1,188 @@
+"""Runs the tagging script against a fake `claude` command."""
+
+import json
+import os
+import sys
+
+import pytest
+from sqlalchemy import select
+
+from app import claude_cli
+from app.db import get_db_handler
+from app.knesset import upsert_bill
+from app.models import Decision
+from scripts import tag as tag_script
+
+from .test_laws import BILL
+
+QUOTE = "קצבת הנכות"
+
+# Logs how it was called, then answers from replies.json (the last one repeats).
+FAKE = """#!{python}
+import json, os, sys, time
+here = os.path.dirname(os.path.abspath(__file__))
+prompt = "" if "auth" in sys.argv else sys.stdin.read()
+with open(here + "/calls.jsonl", "a") as f:
+    f.write(json.dumps(dict(argv=sys.argv[1:], env=dict(os.environ), prompt=prompt,
+                            files=os.listdir("."))) + "\\n")
+if "auth" in sys.argv:
+    print(open(here + "/auth.json").read())
+    sys.exit()
+replies = json.load(open(here + "/replies.json"))
+reply = replies.pop(0) if len(replies) > 1 else replies[0]
+json.dump(replies or [reply], open(here + "/replies.json", "w"))
+if reply == "hang":
+    time.sleep(30)
+print(reply if isinstance(reply, str) else json.dumps(reply))
+"""
+
+
+def answer(quote=QUOTE):
+    return {
+        "is_error": False, "subtype": "success", "modelUsage": {"claude-opus-5-6": {}},
+        "structured_output": {"plain_summary": "תקציר", "tags": [
+            {"axis": "welfare", "direction": -1, "explanation": "הסבר", "quote": quote}]},
+    }
+
+
+def error(message, status=None):
+    return {"is_error": True, "subtype": "success", "result": message, "api_error_status": status}
+
+
+LIMIT = error("You've hit your session limit · resets 3:45pm", 429)
+
+
+class FakeClaude:
+    def __init__(self, folder):
+        self.folder = folder
+        path = folder / "claude"
+        path.write_text(FAKE.format(python=sys.executable))
+        path.chmod(0o755)
+        self.auth(loggedIn=True, authMethod="claude.ai")
+        self.replies(answer())
+
+    def auth(self, **status):
+        (self.folder / "auth.json").write_text(json.dumps(status))
+
+    def replies(self, *replies):
+        (self.folder / "replies.json").write_text(json.dumps(replies))
+
+    @property
+    def calls(self):
+        log = self.folder / "calls.jsonl"
+        return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+
+    @property
+    def prompts(self):
+        return [c["prompt"] for c in self.calls if "-p" in c["argv"]]
+
+
+@pytest.fixture
+def claude(tmp_path, monkeypatch):
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    return FakeClaude(tmp_path)
+
+
+@pytest.fixture
+async def laws(db, monkeypatch):
+    """Three laws; the in-memory database must outlive the script."""
+    for n in (1, 2, 3):
+        await upsert_bill(db, BILL | {"Id": n, "Name": f"חוק {n}",
+                                      "PublicationDate": f"2026-01-0{n}T00:00:00+02:00"})
+    await db.commit()
+
+    async def keep_open():
+        pass
+
+    monkeypatch.setattr(get_db_handler(), "dispose", keep_open)
+    return {d.title: d.id for d in await db.scalars(select(Decision))}
+
+
+async def analysed(db):
+    rows = await db.scalars(select(Decision.title).where(Decision.analyzed_at.is_not(None)))
+    return set(rows)
+
+
+@pytest.mark.parametrize("status", [
+    {"loggedIn": True, "authMethod": "api_key"},
+    {"loggedIn": False, "authMethod": "none"},
+    {},
+])
+async def test_refuses_without_claude_ai_login(claude, laws, db, capsys, status):
+    claude.auth(**status)
+    assert await tag_script.main(limit=5) == 1
+    assert "not signed in with a claude.ai account" in capsys.readouterr().out
+    assert claude.prompts == []
+    assert await analysed(db) == set()
+
+
+async def test_child_is_isolated(claude, laws, monkeypatch):
+    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
+                 "CLAUDE_API_KEY", "CLAUDE_CODE_USE_BEDROCK"):
+        monkeypatch.setenv(name, "must-not-leak")
+    assert await tag_script.main(limit=1) == 0
+
+    login, run = claude.calls
+    for call in (login, run):
+        assert "must-not-leak" not in call["env"].values()
+        assert call["files"] == []
+        # The login is checked under the same settings the analysis uses.
+        assert call["argv"][:3] == ["--setting-sources", "project,local", "--safe-mode"]
+    argv = run["argv"]
+    assert argv[argv.index("--tools") + 1] == ""
+    assert "--strict-mcp-config" in argv
+    # Law text goes through stdin, never the command line.
+    assert QUOTE in run["prompt"] and not any(QUOTE in arg for arg in argv)
+
+
+async def test_usage_limit_stops_and_rerun_resumes(claude, laws, db, capsys):
+    claude.replies(answer(), LIMIT)
+    assert await tag_script.main(limit=5) == 1
+    out = capsys.readouterr().out
+    assert "Stopped: You've hit your session limit" in out and "1 analysed, 0 failed" in out
+    assert await analysed(db) == {"חוק 3"}
+    assert len(claude.prompts) == 2  # did not try the third law
+
+    claude.replies(answer())
+    assert await tag_script.main(limit=5) == 0
+    assert await analysed(db) == {"חוק 1", "חוק 2", "חוק 3"}
+    assert len(claude.prompts) == 4  # the finished law was not paid for again
+
+
+@pytest.mark.parametrize("bad", [
+    answer("ציטוט שלא קיים"),
+    error("API Error: 500 Internal server error", 500),
+    {"is_error": False, "stop_reason": "refusal"},
+    answer() | {"structured_output": {"tags": []}},
+])
+async def test_one_bad_law_does_not_stop_the_run(claude, laws, db, capsys, bad):
+    claude.replies(bad, answer())
+    assert await tag_script.main(limit=5) == 1
+    assert "2 analysed, 1 failed" in capsys.readouterr().out
+    assert await analysed(db) == {"חוק 1", "חוק 2"}
+
+
+@pytest.mark.parametrize("fatal", ["error: unknown option", error("Invalid credentials", 401)])
+async def test_failures_that_would_repeat_stop_the_run(claude, laws, fatal):
+    claude.replies(fatal)
+    assert await tag_script.main(limit=5) == 1
+    assert len(claude.prompts) == 1
+
+
+async def test_timeout_fails_only_that_law(claude, laws, db, monkeypatch):
+    monkeypatch.setattr(claude_cli, "TIMEOUT_SECONDS", 1)
+    claude.replies("hang", answer())
+    assert await tag_script.main(limit=2) == 1
+    assert await analysed(db) == {"חוק 2"}
+
+
+async def test_chosen_ids(claude, laws, db, capsys):
+    assert await tag_script.main(ids=[laws["חוק 1"]]) == 0
+    assert await analysed(db) == {"חוק 1"}
+
+    assert await tag_script.main(ids=[laws["חוק 1"], laws["חוק 2"]]) == 0
+    assert f"Skipping, already analysed or without a summary: [{laws['חוק 1']}]" in capsys.readouterr().out
+    assert len(claude.prompts) == 2
+
+    with pytest.raises(SystemExit, match="999"):
+        await tag_script.main(ids=[999])

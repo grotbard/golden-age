@@ -1,70 +1,106 @@
-"""Analyse laws with Claude (costs money).  Usage: python -m scripts.tag --limit 20
+"""Analyse laws through this machine's logged-in Claude Code.
 
-Newest first; skips laws already analysed at the current ANALYSIS_VERSION and
-laws without an official summary. Safe to stop and rerun.
+    python -m scripts.tag --limit 20        newest laws first
+    python -m scripts.tag --ids 120 163     chosen laws
+
+Laws already analysed at the current ANALYSIS_VERSION are skipped and each
+result is saved at once, so stopping and rerunning continues where it left off.
+Counts against the Claude account's usage limits.
 """
 
 import argparse
 import asyncio
+import sys
 
-import anthropic
 from pydantic import ValidationError
 from sqlalchemy import or_, select
 
 from app.axes import ANALYSIS_VERSION
-from app.configuration import settings
-from app.db import get_db_handler
+from app.claude_cli import ClaudeError, ClaudeUnavailable, require_claude_login
+from app.db import DatabaseHandler, get_db_handler
 from app.models import Decision
 from app.tagging import TaggingError, analyse, apply_analysis
 
 
-async def main(limit: int) -> None:
-    handler = get_db_handler()
+async def laws_to_analyse(
+    handler: DatabaseHandler, limit: int | None, ids: list[int] | None
+) -> list[int]:
+    query = (
+        select(Decision.id)
+        .where(
+            Decision.official_summary.is_not(None),
+            or_(
+                Decision.analysis_version.is_(None),
+                Decision.analysis_version < ANALYSIS_VERSION,
+            ),
+        )
+        .order_by(Decision.published_at.desc().nulls_last(), Decision.id.desc())
+    )
     async with handler.session() as db:
-        ids = (
-            await db.scalars(
-                select(Decision.id)
-                .where(
-                    Decision.official_summary.is_not(None),
-                    or_(
-                        Decision.analysis_version.is_(None),
-                        Decision.analysis_version < ANALYSIS_VERSION,
-                    ),
-                )
-                .order_by(Decision.published_at.desc().nulls_last())
-                .limit(limit)
-            )
-        ).all()
+        if ids is None:
+            return list(await db.scalars(query.limit(limit)))
+        known = set(await db.scalars(select(Decision.id).where(Decision.id.in_(ids))))
+        if unknown := sorted(set(ids) - known):
+            raise SystemExit(f"No such laws: {unknown}")
+        chosen = list(await db.scalars(query.where(Decision.id.in_(ids))))
+    if skipped := sorted(known - set(chosen)):
+        print(f"Skipping, already analysed or without a summary: {skipped}")
+    return chosen
 
-    client = anthropic.AsyncAnthropic()
-    gate = asyncio.Semaphore(settings.ai.concurrency)
-    failed = 0
 
-    async def tag_one(decision_id: int) -> None:
-        nonlocal failed
-        async with gate, handler.session() as db:
-            decision = await db.get_one(Decision, decision_id)
-            try:
-                analysis, model = await analyse(client, decision.title, decision.official_summary)
-                rejected = apply_analysis(decision, analysis, model)
-            except (TaggingError, ValidationError, anthropic.APIConnectionError,
-                    anthropic.RateLimitError, anthropic.InternalServerError) as exc:
-                failed += 1
-                print(f"✗ {decision.title}: {type(exc).__name__}: {exc}")
-                return
+async def tag_one(handler: DatabaseHandler, decision_id: int) -> bool:
+    # No transaction stays open during the slow part.
+    async with handler.session() as db:
+        decision = await db.get_one(Decision, decision_id)
+        title, summary = decision.title, decision.official_summary
+    try:
+        analysis, model = await analyse(title, summary)
+        async with handler.session() as db:
+            decision = await db.get_one(Decision, decision_id, with_for_update=True)
+            if decision.official_summary != summary:
+                raise TaggingError("the summary changed during the analysis")
+            rejected = apply_analysis(decision, analysis, model)
             await db.commit()
-            note = f" ({rejected} rejected: quote not in source)" if rejected else ""
-            print(f"✓ {decision.title}: {len(decision.tags)} tags{note}")
+            kept = len(decision.tags)
+    except (TaggingError, ClaudeError, ValidationError) as exc:
+        print(f"✗ {title}: {type(exc).__name__}: {exc}")
+        return False
+    note = f" ({rejected} rejected: quote not in source)" if rejected else ""
+    print(f"✓ {title}: {kept} tags{note}")
+    return True
 
-    # Bad credentials or a malformed request fail every law, so those propagate.
-    async with asyncio.TaskGroup() as group:
-        for decision_id in ids:
-            group.create_task(tag_one(decision_id))
-    await handler.dispose()
-    print(f"Done: {len(ids) - failed} analysed, {failed} failed")
+
+async def main(limit: int | None = None, ids: list[int] | None = None) -> int:
+    handler = get_db_handler()
+    done = failed = 0
+    stopped = None
+    try:
+        await require_claude_login()
+        todo = await laws_to_analyse(handler, limit, ids)
+        # One at a time: a usage limit then costs at most the law in progress.
+        for decision_id in todo:
+            if await tag_one(handler, decision_id):
+                done += 1
+            else:
+                failed += 1
+    except ClaudeUnavailable as exc:
+        stopped = exc
+    finally:
+        await handler.dispose()
+    if stopped:
+        print(f"Stopped: {stopped}")
+    print(f"{done} analysed, {failed} failed")
+    if stopped or failed:
+        print("Run the same command again to continue.")
+    return 1 if stopped or failed else 0
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--limit", type=int, default=20)
-    asyncio.run(main(parser.parse_args().limit))
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    which = parser.add_mutually_exclusive_group()
+    which.add_argument("--limit", type=int, default=20)
+    which.add_argument("--ids", type=int, nargs="+")
+    args = parser.parse_args()
+    sys.exit(asyncio.run(main(args.limit, args.ids)))

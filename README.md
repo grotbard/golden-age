@@ -30,7 +30,7 @@ as `GOLDEN_<GROUP>__<FIELD>`.
 cd backend
 .venv/bin/alembic upgrade head
 .venv/bin/python -m scripts.ingest            # free, under a minute
-.venv/bin/python -m scripts.tag --limit 20    # paid; needs ANTHROPIC_API_KEY
+.venv/bin/python -m scripts.tag --limit 20    # uses your `claude auth login`, never an API key
 .venv/bin/uvicorn app.main:app --reload
 cd ../frontend && npm run dev                 # http://localhost:5173
 ```
@@ -41,7 +41,8 @@ For Google sign-in, create a Web OAuth client with the redirect URI
 `http://localhost:8000/api/auth/google/callback` and fill in `GOLDEN_GOOGLE__*`.
 
 `render.yaml` deploys the app to Render; run the ingest and tag scripts against
-its database afterwards.
+its database afterwards. Tagging always runs on a machine signed in to Claude
+Code, never on the server.
 
 ## Not built yet
 

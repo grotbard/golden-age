@@ -1,13 +1,9 @@
-from types import SimpleNamespace
-from unittest.mock import AsyncMock
-
 import pytest
 from sqlalchemy import select
 
 from app.knesset import upsert_bill
-from app.models import Decision
-from app.tagging import LawAnalysis, TaggingError, analyse, apply_analysis
-from scripts import tag as tag_script
+from app.models import Decision, DecisionAnalysis
+from app.tagging import LawAnalysis, TaggingError, apply_analysis
 
 BILL = {
     "Id": 7, "KnessetNum": 25, "Name": " חוק לדוגמה ", "SubTypeDesc": "ממשלתית",
@@ -56,13 +52,6 @@ async def test_import_tag_and_reimport(client, db):
     assert law.tags == [] and law.analyzed_at is None
 
 
-async def test_unusable_model_output_is_an_error():
-    reply = SimpleNamespace(stop_reason="refusal", parsed_output=None, model="m")
-    fake = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(parse=AsyncMock(return_value=reply))))
-    with pytest.raises(TaggingError):
-        await analyse(fake, "t", "s")
-
-
 async def test_retagging_replaces_tags(db):
     await upsert_bill(db, BILL)
     await db.commit()
@@ -77,6 +66,12 @@ async def test_retagging_replaces_tags(db):
         ("welfare", -1, "החוק מרחיב"), ("judiciary", 1, "החוק")}
     assert law.analysis_model == "new"
 
+    # The earlier analysis is still on record, unchanged.
+    history = (await db.scalars(select(DecisionAnalysis).order_by(DecisionAnalysis.id))).all()
+    assert [(h.model, [t["axis"] for t in h.tags]) for h in history] == [
+        ("old", ["welfare", "economy"]), ("new", ["welfare", "judiciary"])]
+    assert history[0].source_summary == law.official_summary
+
 
 async def test_all_quotes_rejected_is_a_failure_not_no_impact(db):
     await upsert_bill(db, BILL)
@@ -89,25 +84,3 @@ async def test_all_quotes_rejected_is_a_failure_not_no_impact(db):
     # The model finding nothing to tag is a valid "no impact" result.
     assert apply_analysis(law, analysis(), "m") == 0
     assert law.analyzed_at is not None and law.tags == []
-
-
-async def test_tag_script_leaves_rejected_law_for_retry(db, monkeypatch, capsys):
-    await upsert_bill(db, BILL)
-    await upsert_bill(db, BILL | {"Id": 8, "Name": "חוק תקין"})
-    await db.commit()
-
-    async def fake_analyse(_client, title, _summary):
-        quote = "קצבת הנכות" if title == "חוק תקין" else "ציטוט שלא קיים"
-        return analysis(("welfare", -1, quote)), "m"
-
-    monkeypatch.setattr(tag_script, "analyse", fake_analyse)
-    monkeypatch.setattr(tag_script.anthropic, "AsyncAnthropic", lambda: None)
-    # The in-memory database lives on one connection: go one law at a time,
-    # and keep it open after the script finishes.
-    monkeypatch.setattr(tag_script.settings.ai, "concurrency", 1)
-    monkeypatch.setattr(tag_script.get_db_handler(), "dispose", AsyncMock())
-    await tag_script.main(limit=10)
-
-    assert "1 analysed, 1 failed" in capsys.readouterr().out
-    rows = (await db.execute(select(Decision.title, Decision.analysis_version))).all()
-    assert dict(map(tuple, rows)) == {"חוק לדוגמה": None, "חוק תקין": 1}

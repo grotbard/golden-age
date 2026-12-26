@@ -91,7 +91,7 @@ Setup complete. Next steps:
        docker compose up -d db  # or in a container
      Then create the schema and import the laws (free, about a minute):
        cd backend && .venv/bin/alembic upgrade head && .venv/bin/python -m scripts.ingest
-     Optionally analyse some with Claude (paid, needs ANTHROPIC_API_KEY):
+     Optionally analyse some with Claude (uses your `claude auth login`):
        .venv/bin/python -m scripts.tag --limit 20
 
   3. Run the two dev servers in separate terminals:

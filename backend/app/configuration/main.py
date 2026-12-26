@@ -157,12 +157,11 @@ class KnessetSettings(BaseSettings):
 
 
 class AiSettings(BaseSettings):
-    """Offline law tagging. Credentials come from ANTHROPIC_API_KEY."""
+    """Law analysis, run by hand through the logged-in Claude Code CLI."""
 
     model_config = _BASE_CONFIG | SettingsConfigDict(env_prefix="GOLDEN_AI__")
 
     model: str = "claude-opus-5-6"
-    concurrency: int = Field(default=4, ge=1, le=16)
 
 
 class Settings(BaseSettings):
