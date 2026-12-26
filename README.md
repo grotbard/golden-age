@@ -75,8 +75,8 @@ ranking of a person.
 
 ## Members' roles
 
-A member's page lists what they did in the Knesset and the government since the 25th
-Knesset, in the feed's words. `/committees/:id` and `/ministries/:id` list everyone who
+A member's page lists what they did in the Knesset and the government, in the feed's
+words. Roles from before the 25th Knesset are in a closed section. `/committees/:id` and `/ministries/:id` list everyone who
 held a role there. The daily sync fills them, and so does `scripts.sync --roles`, which
 reads nothing else. Until one of them ran, a profile says that the roles weren't loaded.
 
@@ -92,7 +92,12 @@ reads nothing else. Until one of them ran, a profile says that the roles weren't
   hasn't been checked against the government's decisions yet. A profile shows the name of
   that government, and the ministry's own page the latest one.
 - A role in the government that starts on the first day of the 25th Knesset may be older,
-  since the feed starts its rows anew with each Knesset. The site says so.
+  since the feed starts its rows anew with each Knesset. The site says so, unless we have the
+  earlier row.
+- Roles from before the 25th Knesset are read for our members alone, so they never make a
+  page of a committee or a ministry: most people would be missing. A run reads them after
+  everything else, if a week has passed. If that fails, the run still succeeds and the next
+  one tries again. The two reads have the same table and never change each other's rows.
 
 ## The trends page
 

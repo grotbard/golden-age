@@ -245,7 +245,14 @@ class Named(BaseModel):
 PathId = Annotated[int, Path(le=2**63 - 1, ge=-(2**63))]
 
 
-class CommitteeRef(Named):
+class MaybePage(BaseModel):
+    """A committee or a ministry. No id: it has no page, since we know only our members' part in it."""
+
+    id: int | None
+    name: str
+
+
+class CommitteeRef(MaybePage):
     # The committee that a subcommittee belongs to.
     parent: str | None
 
@@ -269,8 +276,10 @@ class RoleOut(RolePeriod):
     term: int
     government: int | None
     committee: CommitteeRef | None
-    ministry: Named | None
+    ministry: MaybePage | None
     faction: str | None
+    # Ended before the Knessets we cover.
+    older: bool
 
 
 class Holder(RolePeriod):
@@ -338,6 +347,8 @@ class LegislatorOut(LegislatorListItem):
     roles: list[RoleOut] = []
     # The Israeli day on which the roles were last compared with the Knesset's.
     checked_on: date | None = None
+    # The same for those from before the covered Knessets, which are read less often.
+    older_checked_on: date | None = None
     service: list[Period]
     totals: VoteTotals
     # Every final vote recorded by name while they served, newest first.

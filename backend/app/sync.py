@@ -22,11 +22,11 @@ from .configuration import settings
 from .covered import COVERED
 from .db import DatabaseHandler, get_db_handler
 from .knesset import LawChange, LawChanges, absent, apply_lists, as_utc, read_laws, read_moved, write_laws
-from .models import ALSO_UNCONFIRMED, Decision, FinalVote, RoleRead, SyncOutcome, SyncRun
+from .models import ALSO_UNCONFIRMED, MEMBERS, Decision, FinalVote, Person, RoleRead, SyncOutcome, SyncRun
 from .older import DAILY_LIMIT_SECONDS, OlderResult, due_in_a_row, due_today, not_read, read_older
 from .open_questions import missing_laws, what_to_check
 from .repeals import InvalidRepeal
-from .roles import RolesRead, read_roles, write_roles
+from .roles import RolesRead, read_older_roles, read_roles, write_roles
 from .rulings import apply_rulings
 from .sessions import read_sessions, write_sessions
 from .validity import DISPUTED, InvalidValidity, ValidityResult
@@ -39,6 +39,8 @@ STEPS = ("laws", "votes", "sessions", "counts", "roles")
 LOCK = 4_702_518  # any number, but always the same one
 
 DUE_AFTER = timedelta(hours=20)
+# A little under a week, so a run that starts earlier than the last one doesn't skip a day.
+OLDER_ROLES_AFTER = timedelta(days=6, hours=12)
 CHECK_EVERY_SECONDS = 3600
 # A step usually takes a few minutes.
 STEP_LIMIT_SECONDS = 45 * 60
@@ -87,6 +89,8 @@ class _Run:
         self.changed_votes: list[int] = []
         self.older = OlderResult()
         self.roles: RolesRead | None = None
+        # The roles from before the covered Knessets: the counts and what was left out, or what went wrong.
+        self.older_roles: dict = {}
 
     async def attempt[T](self, step: str, work: Awaitable[T]) -> T | None:
         try:
@@ -141,6 +145,22 @@ class _Run:
             self.roles = roles
             await self.attempt("roles", self.write(lambda db: write_roles(db, roles)))
 
+    async def read_older_roles(self) -> None:
+        """Once a week, since they hardly change. A failure doesn't fail the run, and the next one tries again."""
+        async with self.handler.session() as db:
+            last = await roles_checked_at(db, older=True)
+            members = list(await db.scalars(select(Person.id).where(MEMBERS)))
+        if not members or (last and datetime.now(timezone.utc) - last < OLDER_ROLES_AFTER):
+            return
+        try:
+            async with asyncio.timeout(STEP_LIMIT_SECONDS):
+                read = await read_older_roles(self.client, members)
+                counts = await self.write(lambda db: write_roles(db, read))
+            self.older_roles = counts | {"left_out": read.left_out, "odd_titles": read.odd_titles}
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Sync: the older roles failed: %s", _said(exc))
+            self.older_roles = {"failed": _said(exc), "last": last and israeli_day(last).isoformat()}
+
     async def _laws(self, db: AsyncSession, bills: list[dict]) -> LawChanges:
         result = await write_laws(db, bills)
 
@@ -192,6 +212,7 @@ class _Run:
             "votes_changed_without_a_date": self.changed_votes,
             "roles_left_out": self.roles.left_out if self.roles else [],
             "odd_titles": self.roles.odd_titles if self.roles else [],
+            "older_roles": self.older_roles,
             "older": self.older.report(), "older_not_read": {"late": [], "failing": [], "never": []},
             "failing": [], "waiting": [], "still_missing": [], "added_by_hand": [], "no_final_vote": [],
         }
@@ -302,6 +323,13 @@ async def run_sync(client: httpx.AsyncClient | None = None) -> SyncRun | None:
             except Exception as exc:  # noqa: BLE001
                 log.exception("Sync: the older laws could not be read")
                 run.warnings.append(f"the older laws: {_said(exc)}")
+            # They belong to people that the votes and the roles brought.
+            if not run.failed:
+                try:
+                    await run.read_older_roles()
+                except Exception as exc:  # noqa: BLE001
+                    log.exception("Sync: the older roles could not be read")
+                    run.warnings.append(f"the older roles: {_said(exc)}")
 
         # What the run did is safe now, whatever happens to the report.
         report = await run.full_report(started)
@@ -336,8 +364,8 @@ async def laws_checked_at(db: AsyncSession) -> datetime | None:
     return as_utc(await db.scalar(select(func.max(SyncRun.laws_checked_at))))
 
 
-async def roles_checked_at(db: AsyncSession) -> datetime | None:
-    return as_utc(await db.scalar(select(func.max(RoleRead.read_at))))
+async def roles_checked_at(db: AsyncSession, older: bool = False) -> datetime | None:
+    return as_utc(await db.scalar(select(func.max(RoleRead.read_at)).where(RoleRead.older.is_(older))))
 
 
 async def last_report(db: AsyncSession) -> SyncRun | None:

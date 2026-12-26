@@ -11,11 +11,11 @@ from ..db import get_db
 from ..models import MEMBERS, Decision, FinalVote, Person, Role, VoteMethod, VoteRecord, VoteResult
 from ..role_history import Held, government_titles, history, in_government, main_role
 from ..schemas import (
-    CommitteeRef, MainRole, Named, RoleOut,
+    CommitteeRef, MainRole, MaybePage, RoleOut,
     FactionPeriod, FactionVotes, FinalVoteOut, LawVoteItem, LawVoteOut, LegislatorListItem,
     LegislatorOut, MemberVote, PathId, Period, PersonName, VoteTotals,
 )
-from .roles import checked_on
+from .roles import checked_on, ministries_with_a_page
 from ..votes import factions_on, israeli_day, service_on
 
 router = APIRouter(prefix="/api", tags=["votes"])
@@ -107,13 +107,15 @@ def _now(held: list[Held]) -> dict:
     }
 
 
-def _role(held: Held, member: Person) -> RoleOut:
+def _role(held: Held, member: Person, with_page: set[int]) -> RoleOut:
     at = held.committee
     return RoleOut(
         kind=held.kind, title=held.title, acting=held.acting, term=held.term, government=held.government,
-        committee=at and CommitteeRef(id=at.id, name=at.name, parent=at.parent and at.parent.name),
-        ministry=held.ministry and Named(id=held.ministry.id, name=held.ministry_name),
-        faction=next((f.faction_name for f in member.factions if f.faction_id == held.faction_id), None),
+        committee=at and CommitteeRef(id=None if held.older else at.id, name=at.name, parent=at.parent and at.parent.name),
+        ministry=held.ministry and MaybePage(
+            id=held.ministry.id if held.ministry.id in with_page else None, name=held.ministry_name),
+        faction=next((f.faction_name for f in member.factions if f.faction_id == held.faction_id), held.faction_name),
+        older=held.older,
         start=held.start, end=_end(held.end), maybe_earlier=held.maybe_earlier,
     )
 
@@ -148,6 +150,7 @@ async def get_legislator(legislator_id: PathId, db: AsyncSession = Depends(get_d
         .order_by(FinalVote.voted_at.desc(), Decision.id.desc())
     )
     held = history(await db.scalars(select(Role).where(Role.person_id == legislator_id)))
+    with_page = await ministries_with_a_page(db)
     votes, replaced = [], []
     for voted_at, law_id, title, result in rows:
         day = israeli_day(voted_at)
@@ -162,5 +165,6 @@ async def get_legislator(legislator_id: PathId, db: AsyncSession = Depends(get_d
         service=[Period(start=p.start_date, end=_end(p.end_date)) for p in member.service],
         totals=_totals(v.result for v in votes),
         votes=votes, replaced=replaced,
-        **_now(held), roles=[_role(h, member) for h in held], checked_on=await checked_on(db),
+        **_now(held), roles=[_role(h, member, with_page) for h in held],
+        checked_on=await checked_on(db), older_checked_on=await checked_on(db, older=True),
     )

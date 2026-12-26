@@ -7,6 +7,7 @@ import re
 from dataclasses import dataclass, field
 
 from datetime import date, datetime, timezone
+from itertools import batched
 
 import httpx
 from sqlalchemy import delete, select
@@ -66,12 +67,14 @@ FIELD_MOVED_TO = {"משרד העבודה": "משרד העבודה והרווחה
 
 # More than this share of the rows gone at once is a fault in the feed, not news.
 MOST_GONE = 0.02
+# In one request, so that its address isn't too long.
+PEOPLE_AT_ONCE = 9
 
 _STANDS_IN = r"ממלאת? מקום "
 _FITS = {
     # A prime minister's row as a minister says "ראש הממשלה".
     RoleKind.minister: re.compile(rf"(?:{_STANDS_IN})?ה?שר[הת]?(?: |$)|ראש הממשלה$"),
-    RoleKind.deputy_minister: re.compile(rf"(?:{_STANDS_IN})?סג(?:ן|נית) שרה?(?: |$)"),
+    RoleKind.deputy_minister: re.compile(rf"(?:{_STANDS_IN})?סג(?:ן|נית) ה?שרה?(?: |$)"),
 }
 
 
@@ -92,6 +95,8 @@ class RolesRead:
     # {the feed's id: (its name, the latest government and day it was used)}
     ministries: dict[int, tuple[str, tuple[int, date]]]
     roles: dict[int, dict]
+    # Whether these are the roles from before the covered Knessets. The two never touch each other.
+    older: bool = False
     # Rows that were left out, and titles that we didn't take. For the report.
     left_out: list[str] = field(default_factory=list)
     odd_titles: list[str] = field(default_factory=list)
@@ -170,6 +175,7 @@ def place(rows: list[dict], positions: list[dict], committees: list[dict]) -> Ro
             "government": row["GovernmentNum"], "committee_id": committee, "ministry_id": ministry,
             "acting": kind in MINISTERS and re.match(_STANDS_IN, title) is not None,
             "faction_id": row["FactionID"] if kind is RoleKind.faction_chair else None,
+            "faction_name": row["FactionName"] if kind is RoleKind.faction_chair else None,
             "start_date": start, "end_date": end,
         }
     return read
@@ -181,6 +187,25 @@ async def read_roles(client: httpx.AsyncClient) -> RolesRead:
     committees = await read_list(client, "KNS_Committee", filter=since)
     rows = await read_list(client, "KNS_PersonToPosition", filter=since, expand="KNS_Person")
     return place(rows, positions, committees)
+
+
+async def read_older_roles(client: httpx.AsyncClient, members: list[int]) -> RolesRead:
+    """What the members did before the covered Knessets. Of others we don't read it."""
+    before = f"KnessetNum lt {FIRST_COVERED_TERM}"
+    rows: list[dict] = []
+    for some in batched(sorted(members), PEOPLE_AT_ONCE):
+        them = " or ".join(f"PersonID eq {id_}" for id_ in some)
+        rows += await read_list(client, "KNS_PersonToPosition", filter=f"{before} and ({them})", expand="KNS_Person")
+    positions = await read_list(client, "KNS_Position")
+    first = min((row["KnessetNum"] for row in rows), default=FIRST_COVERED_TERM)
+    committees = await read_list(client, "KNS_Committee", filter=f"KnessetNum ge {first} and {before}")
+    read = place(rows, positions, committees)
+    read.older = True
+    # Most committees had none of our members.
+    used = {role["committee_id"] for role in read.roles.values()}
+    used |= {read.committees[id_]["parent_id"] for id_ in used if id_}
+    read.committees = {id_: fields for id_, fields in read.committees.items() if id_ in used}
+    return read
 
 
 def _update(row: object, fields: dict) -> bool:
@@ -207,7 +232,9 @@ async def _write_ministries(db: AsyncSession, read: RolesRead) -> None:
         if key not in ours:
             ours[key] = Ministry(name=name)
             db.add(ours[key])
-        _update(ours[key], {"name": name})
+        elif not read.older:
+            # An earlier name never replaces a later one.
+            _update(ours[key], {"name": name})
     await db.flush()
     for id_, (name, _) in read.ministries.items():
         if id_ not in ids:
@@ -219,7 +246,8 @@ async def _write_ministries(db: AsyncSession, read: RolesRead) -> None:
 
 async def write_roles(db: AsyncSession, read: RolesRead) -> dict[str, int]:
     """Make the roles what the feed says: only what changed is written. The caller commits."""
-    stored = {role.id: role for role in await db.scalars(select(Role))}
+    part = Role.term < FIRST_COVERED_TERM if read.older else Role.term >= FIRST_COVERED_TERM
+    stored = {role.id: role for role in await db.scalars(select(Role).where(part))}
     gone = stored.keys() - read.roles.keys()
     if len(gone) > MOST_GONE * len(stored):
         raise TooManyGone(f"{len(gone)} of {len(stored)} roles are gone from the feed: {sorted(gone)[:10]}")
@@ -256,5 +284,5 @@ async def write_roles(db: AsyncSession, read: RolesRead) -> dict[str, int]:
         select(Role.ministry_id).where(Role.ministry_id.is_not(None)))))
     await db.execute(delete(Ministry).where(Ministry.id.not_in(select(MinistryId.ministry_id))))
     await db.execute(delete(Person).where(~MEMBERS, Person.id.not_in(select(Role.person_id))))
-    db.add(RoleRead(read_at=datetime.now(timezone.utc)))
+    db.add(RoleRead(read_at=datetime.now(timezone.utc), older=read.older))
     return {"roles": len(read.roles), "new": new, "changed": changed, "gone": len(gone)}

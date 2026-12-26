@@ -303,3 +303,80 @@ async def test_a_ministry_whose_field_moved(client, db):
     ours = {m.name: m.id for m in await db.scalars(select(Ministry))}
     moved = {name: (await client.get(f"/api/ministries/{id_}")).json()["field_moved_to"] for name, id_ in ours.items()}
     assert moved == {"משרד העבודה": {"id": ours["משרד העבודה והרווחה"], "name": "משרד העבודה והרווחה"}, "משרד העבודה והרווחה": None, "משרד האוצר": None}
+
+
+OLD = [{"Id": 90, "Name": "ועדת המים", "KnessetNum": 24, "CommitteeTypeDesc": "ועדה ראשית", "ParentCommitteeID": None}]
+
+
+def older(*rows):
+    result = place([r | {"KnessetNum": r["KnessetNum"] if r["KnessetNum"] < 25 else 24} for r in rows], POSITION_NAMES, OLD)
+    result.older = True
+    return result
+
+
+async def rows_of(db):
+    db.expire_all()
+    return {r.id: (r.title, r.term, r.start_date, r.end_date, r.ministry_id) for r in await db.scalars(select(Role))}
+
+
+async def test_the_two_reads_never_touch_each_other(db):
+    now = [row(n, 42, CommitteeID=1) for n in range(1, 101)]
+    past = [row(n, 42, "2021-05-01", "2022-01-01", CommitteeID=90) for n in range(201, 301)]
+    await write_roles(db, read(*now))
+    assert await write_roles(db, older(*past)) == {"roles": 100, "new": 100, "changed": 0, "gone": 0}
+    await db.commit()
+    everything = await rows_of(db)
+    for part in (read(*now), older(*past)):
+        assert await write_roles(db, part) == {"roles": 100, "new": 0, "changed": 0, "gone": 0}
+        assert await rows_of(db) == everything
+    # What is gone is counted and deleted within one part.
+    assert (await write_roles(db, read(*now[1:])))["gone"] == 1
+    assert await rows_of(db) == {id_: r for id_, r in everything.items() if id_ != 1}
+    for part in (read(*now[4:]), older(*past[3:])):
+        with pytest.raises(TooManyGone):
+            await write_roles(db, part)
+
+
+async def test_a_role_that_ran_into_the_25th_has_its_real_start_on_both_pages(client, db):
+    await in_the_list(
+        client, db, minister(1, "שר האוצר", "2022-11-15", "2022-12-29", government=36),
+        minister(2, "שר האוצר", "2022-11-15", "2022-12-29", government=36, PersonID=2, KNS_Person=MAN))
+    await write_roles(db, older(
+        minister(11, "שר האוצר", "2021-06-13", "2022-11-15", government=36), minister(12, "שר האוצר", "2015-05-14", "2016-01-01", government=34),
+        minister(13, "שר התחבורה", "2015-05-14", "2016-01-01", ministry=70, name="משרד התחבורה", government=34),
+        row(14, 41, "2021-06-13", "2022-11-15", CommitteeID=90)))
+    await db.commit()
+    roles = (await client.get("/api/legislators/1")).json()["roles"]
+    found = {(r["title"], r["start"]): (r["older"], r["maybe_earlier"], (r["ministry"] or r["committee"])["id"] is not None) for r in roles}
+    assert found == {
+        ("שר האוצר", "2021-06-13"): (False, False, True), ("שר האוצר", "2015-05-14"): (True, False, True),
+        ("שר התחבורה", "2015-05-14"): (True, False, False), ('יו"ר ועדה', "2021-06-13"): (True, False, False)}
+    ours = next(r["ministry"]["id"] for r in roles if r["title"] == "שר האוצר")
+    holders = (await client.get(f"/api/ministries/{ours}")).json()["holders"]
+    # The other one was never a member, so we don't know.
+    assert {(h["name"], h["start"], h["maybe_earlier"]) for h in holders} == {
+        ("דנה כהן", "2021-06-13", False), ("רון לוי", "2022-11-15", True)}
+    transport = (await db.scalars(select(Ministry).where(Ministry.name == "משרד התחבורה"))).one()
+    for path in ("/api/committees/90", f"/api/ministries/{transport.id}"):
+        assert (await client.get(path)).status_code == 404
+
+
+async def test_an_earlier_name_of_a_ministry_never_replaces_a_later_one(db):
+    await write_roles(db, read(minister(1, "השר לביטחון פנים", name="המשרד לביטחון פנים")))
+    await write_roles(db, older(minister(2, "השר לביטחון הפנים", "2016-01-01", "2017-01-01", ministry=70, name="המשרד לביטחון הפנים", government=34)))
+    assert [m.name for m in await db.scalars(select(Ministry))] == ["המשרד לביטחון פנים"]
+
+
+def test_a_deputy_of_the_minister():
+    result = read(minister(1, "סגן השר לשירותי דת", position=40), minister(2, "סגנית השרה להגנת הסביבה", position=40))
+    assert [r["title"] for r in result.roles.values()] == ["סגן השר לשירותי דת", "סגנית השרה להגנת הסביבה"] and not result.odd_titles
+
+
+async def test_the_chair_of_a_faction_we_know_only_by_its_name(client, db):
+    await in_the_list(client, db, row(1, 42, CommitteeID=1))
+    chair = place([row(9, 48, "2020-01-01", "2021-01-01", FactionID=903, FactionName="סיעה ישנה", KnessetNum=23)], [{"Id": 48, "Description": 'יו"ר סיעה'}], [])
+    chair.older = True
+    await write_roles(db, chair)
+    await db.commit()
+    roles = (await client.get("/api/legislators/1")).json()["roles"]
+    assert [r["faction"] for r in roles if r["kind"] == "faction_chair"] == ["סיעה ישנה"]

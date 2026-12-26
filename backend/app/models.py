@@ -4,7 +4,7 @@ import enum
 from datetime import date, datetime
 
 from sqlalchemy import (
-    BigInteger, CheckConstraint, Date, DateTime, Enum, ForeignKey, Integer, SmallInteger,
+    BigInteger, Boolean, CheckConstraint, Date, DateTime, Enum, ForeignKey, Integer, SmallInteger,
     String, Text, UniqueConstraint, and_, event, exists, false, func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -573,6 +573,8 @@ class RoleRead(Base):
     __tablename__ = "role_reads"
 
     read_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    # Those from before the covered Knessets, which are read apart and less often.
+    older: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class Ministry(Base):
@@ -626,6 +628,8 @@ class Role(Base):
     # Standing in for a minister, which is never shown as being the minister.
     acting: Mapped[bool] = mapped_column()
     faction_id: Mapped[int | None] = mapped_column(Integer)
+    # The feed's, since faction_memberships has only those of the covered Knessets.
+    faction_name: Mapped[str | None] = mapped_column(Text)
     # Israeli days, both ends included. date.max while it runs.
     start_date: Mapped[date] = mapped_column(Date)
     end_date: Mapped[date] = mapped_column(Date)

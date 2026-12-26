@@ -7,7 +7,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
-from .covered import FIRST_COVERED_DAY
+from .covered import FIRST_COVERED_DAY, FIRST_COVERED_TERM
 from .models import Committee, Ministry, Role, RoleKind
 from .roles import HEADS, IN_COMMITTEE, MINISTERS
 
@@ -25,6 +25,7 @@ class Held:
     kind: RoleKind
     title: str
     acting: bool
+    # The latest one, for a role that ran across two.
     term: int
     # Null outside the government.
     government: int | None
@@ -33,6 +34,7 @@ class Held:
     ministry: Ministry | None
     ministry_name: str | None
     faction_id: int | None
+    faction_name: str | None
     start: date
     end: date
 
@@ -41,9 +43,14 @@ class Held:
         return self.end == date.max
 
     @property
+    def older(self) -> bool:
+        """Whether it ended before the Knessets we cover."""
+        return self.term < FIRST_COVERED_TERM
+
+    @property
     def maybe_earlier(self) -> bool:
         """Whether it may have started before the date we have. The feed starts the rows of a
-        government anew with each Knesset, and we don't have those of the Knesset before."""
+        government anew with each Knesset. Of the Knesset before we have only our members'."""
         return self.government is not None and self.start == FIRST_COVERED_DAY
 
 
@@ -65,7 +72,8 @@ def _joined(roles: Iterable[Held]) -> list[Held]:
         last = result[-1] if result else None
         if last and same(last) == same(held) and (last.runs or held.start <= last.end + timedelta(days=1)):
             # The name of the latest row.
-            result[-1] = replace(last, end=max(last.end, held.end), ministry_name=held.ministry_name)
+            result[-1] = replace(last, end=max(last.end, held.end), ministry_name=held.ministry_name,
+                                 term=max(last.term, held.term))
         else:
             result.append(held)
     return result
@@ -94,7 +102,7 @@ def order(held: Held) -> tuple:
 def history(roles: Iterable[Role]) -> list[Held]:
     """All roles of one person, in the order of display."""
     held = [Held(r.kind, r.title, r.acting, r.term, r.government, r.committee, ministry := _ministry(r),
-                 r.feed_ministry.name if ministry else None, r.faction_id,
+                 r.feed_ministry.name if ministry else None, r.faction_id, r.faction_name,
                  r.start_date, r.end_date) for r in roles]
     # The feed also lists a prime minister as a minister called "prime minister".
     prime = {h.title for h in held if h.kind is RoleKind.prime_minister}

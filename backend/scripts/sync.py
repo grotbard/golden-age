@@ -76,6 +76,14 @@ def lines(run: SyncRun) -> list[str]:
     # Reports from before roles were read don't have them.
     section("Roles that were left out. Everything else was saved", r.get("roles_left_out", []))
     section("Titles in the feed that don't fit their position", r.get("odd_titles", []))
+    if older_roles := r.get("older_roles"):
+        if "failed" in older_roles:
+            section("Roles from before the 25th Knesset FAILED. They are tried again every day", [
+                f"{older_roles['failed']} · last read {older_roles['last'] or 'never'}"])
+        else:
+            section("Roles from before the 25th Knesset were read", [
+                f"{older_roles['roles']} roles: {older_roles['new']} new, {older_roles['changed']} changed, {older_roles['gone']} gone",
+                *(f"left out: {row}" for row in older_roles["left_out"]), *older_roles["odd_titles"]])
     out += ["", "The feed has no court rulings. A law that the High Court voided is added by hand, in app/rulings.py."]
     if r["no_final_vote"]:
         out += ["", f"No final vote yet ({len(r['no_final_vote'])}): {', '.join(map(str, r['no_final_vote']))}"]
