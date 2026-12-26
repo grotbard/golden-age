@@ -47,10 +47,22 @@ interface RepealBase {
 }
 export interface Repeal extends RepealBase {
   source_url: string
+  /** The repealed law had not come into force yet. */
+  before_start?: boolean
   repealing: LawRef
 }
 export interface Repealed extends RepealBase {
   decision: LawRef
+}
+
+/** What the High Court ruled on a law. */
+export interface Ruling {
+  case_number: string
+  ruled_on: string
+  /** Only "void" is all of the law. */
+  effect: 'void' | 'partly_void' | 'postponed' | 'frozen'
+  source_url: string
+  basis: Basis
 }
 
 /** What a later law did with a temporary one, other than extend it. */
@@ -102,6 +114,7 @@ export interface Law {
   repeal: Repeal | null
   /** Earlier laws that this one repealed. */
   repeals: Repealed[]
+  rulings?: Ruling[]
   /** null unless the law, or part of it, is known to be temporary. */
   validity: Validity | null
   /** New, and nobody has checked whether it repeals another law or is temporary. */

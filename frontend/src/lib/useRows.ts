@@ -33,16 +33,16 @@ export function useRows() {
 export const hasText = (law: Law, summaries: Summaries) => Boolean(summaries[law.id]) || law.repeals.length > 0
 
 /**
- * Repealed laws, laws past their stated date, and laws whose chain is counted by
- * another law are counted apart: the four groups together account for every
+ * Void laws, repealed laws, laws past their stated date, and laws whose chain is counted by
+ * another law are counted apart: the groups together account for every
  * analysed law, and outcomes cover the first.
  */
 export function countRows(rows: Row[]) {
   const { groups, chains, lastNotAnalysed } = countChains(rows.map((r) => r.law))
   const size = (group: ResultGroup) => [...groups.values()].filter((g) => g === group).length
   const { analysed: standing, counts } = countOutcomes(rows.filter((r) => groups.get(r.law.id) === 'standing').map((r) => r.verdict))
-  const [pastDate, repealed, continued] = [size('past_date'), size('repealed'), size('continued')]
-  return { analysed: standing + pastDate + repealed + continued, standing, pastDate, repealed, continued, counts, groups, chains, lastNotAnalysed }
+  const [pastDate, repealed, voided, continued] = [size('past_date'), size('repealed'), size('void'), size('continued')]
+  return { analysed: standing + pastDate + repealed + voided + continued, standing, pastDate, repealed, voided, continued, counts, groups, chains, lastNotAnalysed }
 }
 
 /**

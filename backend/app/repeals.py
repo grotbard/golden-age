@@ -25,6 +25,8 @@ class KnownRepeal:
     effective_on: date
     source_url: str
     note: str = ""
+    # The repealed law had not come into force yet.
+    before_start: bool = False
     # Filled only when a person has read the published text: a role such as
     # "site owner", never a name or an address, since this file is public.
     confirmed_by: str | None = None
@@ -58,6 +60,7 @@ KNOWN_REPEALS = (
         repealed=2197909, repealing=2245597, effective_on=date(2026, 12, 16),
         source_url="https://fs.knesset.gov.il/26/law/26_lsr_17296884.pdf",
         reports=("https://www.zman.co.il/live/750202/", "https://www.israelhayom.co.il/news/politics/article/22067982"),
+        before_start=True,  # it was to start on 1 January 2027
     ),
     # חוק התקשורת (שידורים), התשפ"ו-2026
     KnownRepeal(
@@ -103,6 +106,7 @@ async def apply_repeals(db: AsyncSession, known: Sequence[KnownRepeal] | None = 
         row.effective_on = repeal.effective_on
         row.source_url = repeal.source_url
         row.note = repeal.note
+        row.before_start = repeal.before_start
         row.basis = repeal.basis
         row.confirmed_by = repeal.confirmed_by
         row.confirmed_on = repeal.confirmed_on

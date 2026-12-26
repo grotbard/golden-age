@@ -1,5 +1,6 @@
 import { Route, Routes } from 'react-router'
 import { expect, it } from 'vitest'
+import { LawRow } from '../components/LawRow'
 import type { Basis, Law } from '../lib/types'
 import { render } from '../test/render'
 import { LawPage } from './LawPage'
@@ -53,4 +54,12 @@ it('says who checked a repeal', () => {
   expect(checked).toContain('בינה מלאכותית בדקה את הביטול מול הנוסח הרשמי ומול דיווחים בתקשורת.')
   expect(checked).not.toContain('טרם אושר')
   expect(page('חוק', 'person')).not.toMatch(/טרם אושר|בדקה את הביטול/)
+})
+
+it('never labels a void amendment without saying that it was struck down', () => {
+  const rulings: Law['rulings'] = [{ case_number: '5658/23', ruled_on: '2024-01-01', effect: 'void', source_url: 'https://x', basis: 'ai' }]
+  const html = render(<LawRow law={law(1, "חוק-יסוד: השפיטה (תיקון מס' 3)", 25, { rulings })} verdict={{ kind: 'not_analyzed', score: 0, contributions: [] }} summaries={{}} />, '/laws', null, [])
+  expect(html).toContain('תיקון לחוק יסוד')
+  expect(html.indexOf('נפסל בבג״ץ')).toBeGreaterThan(-1)
+  expect(html.indexOf('נפסל בבג״ץ')).toBeLessThan(html.indexOf('תיקון לחוק יסוד'))
 })

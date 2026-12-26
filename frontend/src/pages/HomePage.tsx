@@ -22,7 +22,7 @@ const ENOUGH_FOR_TOTALS = 100
 
 export function HomePage() {
   useTitle()
-  const { laws, rows, covered, topics, analysed, standing, pastDate, repealed, continued, counts, groups, chains, lastNotAnalysed } = useRows()
+  const { laws, rows, covered, topics, analysed, standing, pastDate, repealed, voided, continued, counts, groups, chains, lastNotAnalysed } = useRows()
   const summaries = useSummaries()
   const { positions } = useSession()
   const failed = laws.isError || summaries.isError
@@ -30,7 +30,7 @@ export function HomePage() {
   return (
     <>
       {!positions ? <Intro />
-        : analysed > 0 ? <Result rows={rows.filter((r) => groups.get(r.law.id) === 'standing')} {...{ analysed, standing, pastDate, repealed, continued, counts, chains, lastNotAnalysed }} />
+        : analysed > 0 ? <Result rows={rows.filter((r) => groups.get(r.law.id) === 'standing')} {...{ analysed, standing, pastDate, repealed, voided, continued, counts, chains, lastNotAnalysed }} />
         : <Saved nothingAnalysed={laws.isSuccess} />}
 
       {topics.length > 0 && (
@@ -147,13 +147,14 @@ function Saved({ nothingAnalysed }: { nothingAnalysed: boolean }) {
 }
 
 /** Shown only on this visitor's screen; nothing here goes into a link or the page title. */
-function Result({ rows, analysed, standing, pastDate, repealed, continued, counts, chains, lastNotAnalysed }: {
+function Result({ rows, analysed, standing, pastDate, repealed, voided, continued, counts, chains, lastNotAnalysed }: {
   /** Without the laws that are counted apart. */
   rows: Row[]
   analysed: number
   standing: number
   pastDate: number
   repealed: number
+  voided: number
   continued: number
   counts: Record<Outcome, number>
   chains: Counted['chains']
@@ -208,6 +209,14 @@ function Result({ rows, analysed, standing, pastDate, repealed, continued, count
             <h2 className="mt-8 text-heading">חוקים שבוטלו ({repealed.toLocaleString('he-IL')})</h2>
             <p className="mt-1">
               ניתחנו אותם, אבל הם לא נספרים למעלה. <Link to="/laws?repealed=1" className="link">לכל החוקים שבוטלו</Link>
+            </p>
+          </>
+        )}
+        {voided > 0 && (
+          <>
+            <h2 className="mt-8 text-heading">חוקים שנפסלו בבג״ץ ({voided.toLocaleString('he-IL')})</h2>
+            <p className="mt-1">
+              ניתחנו אותם, אבל הם לא נספרים למעלה. <Link to="/laws?void=1" className="link">לכל החוקים שנפסלו בבג״ץ</Link>
             </p>
           </>
         )}

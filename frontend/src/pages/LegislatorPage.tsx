@@ -2,9 +2,8 @@ import { useState } from 'react'
 import { Link, useLocation, useNavigationType, useParams, useSearchParams } from 'react-router'
 import { BasicLawLabel } from '../components/BasicLawLabel'
 import { Choices } from '../components/Choices'
-import { EndDateLabel } from '../components/EndDateNotice'
 import { ListSkeleton, LoadError } from '../components/Notes'
-import { RepealedLabel } from '../components/RepealNotice'
+import { EndedLabel } from '../components/RulingNotice'
 import { Totals } from '../components/VoteSection'
 import { ApiError } from '../lib/api'
 import { countLaws, formatDate } from '../lib/format'
@@ -146,7 +145,7 @@ function List({ votes }: { votes: LawVoteItem[] }) {
         return (
           <li key={v.law_id} className="grid gap-x-8 gap-y-1 py-4 sm:grid-cols-[minmax(0,1fr)_11rem]">
             <div>
-              {law && (law.repeal ? <RepealedLabel repeal={law.repeal} /> : <EndDateLabel validity={law.validity} />)}
+              {law && <EndedLabel law={law} />}
               <h3 className="font-semibold">
                 <Link to={`/laws/${v.law_id}`} className="inline-block py-0.5 decoration-gold decoration-[3px] underline-offset-4 hover:underline">{subject}</Link>
               </h3>

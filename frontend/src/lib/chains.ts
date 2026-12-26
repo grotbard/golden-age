@@ -1,5 +1,5 @@
 import type { Law } from './types'
-import { groupOf, israeliToday, type Group } from './validity'
+import { groupOf, israeliToday, voidedBy, type Group } from './validity'
 
 /** "continued": another law of the same chain is counted instead of this one. */
 export type ResultGroup = Group | 'continued'
@@ -40,15 +40,15 @@ export function countChains(laws: Law[], today = israeliToday()): Counted {
     // Every step goes to a later law, so this ends.
     for (let law = next.get(first.id); law; law = next.get(law.id)) chain.push(law)
     const last = chain[chain.length - 1]
-    // Repealed in the middle: the import sends it to review, and each law counts by itself.
-    if (chain.some((law) => law !== last && law.repeal)) return
+    // Void or repealed in the middle: each law counts by itself.
+    if (chain.some((law) => law !== last && (law.repeal || voidedBy(law)))) return
     for (const law of chain) chains.set(law.id, [...(chains.get(law.id) ?? []), index])
 
     // An earlier law of which only a part was temporary counts by itself: the rest stands on its own.
     const analysed = chain.filter((law) => law.analyzed_at && (law === last || law.validity?.scope === 'whole')).reverse()
     if (analysed.length === 0) return
     const one = analysed.find((law) => law.tags.length > 0) ?? analysed[0]
-    counted.set(one.id, last.repeal ? 'repealed' : groupOf(one, today))
+    counted.set(one.id, last.repeal || voidedBy(last) ? groupOf(last, today) : groupOf(one, today))
     for (const law of analysed) others.add(law.id)
     if (!last.analyzed_at) early.add(one.id)
   })

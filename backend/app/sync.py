@@ -26,6 +26,7 @@ from .models import ALSO_UNCONFIRMED, Decision, FinalVote, SyncOutcome, SyncRun
 from .older import DAILY_LIMIT_SECONDS, OlderResult, due_in_a_row, due_today, not_read, read_older
 from .open_questions import missing_laws, what_to_check
 from .repeals import InvalidRepeal
+from .rulings import apply_rulings
 from .sessions import read_sessions, write_sessions
 from .validity import DISPUTED, InvalidValidity, ValidityResult
 from .votes import Subject, feed_client, israeli_day, read_votes, stored_subject, stored_votes, write_votes
@@ -152,6 +153,13 @@ class _Run:
     async def _lists(self) -> None:
         """Our own lists. One that doesn't fit needs a person, but it isn't the feed's fault:
         what was copied before stays, and the run can still succeed."""
+        # Apart, so a mistake in another list can't keep a void law on the site as if it stands.
+        try:
+            if missing := await self.write(apply_rulings):
+                self.warnings.append(f"bills in app/rulings.py that are not stored: {missing}")
+        except Exception as exc:  # noqa: BLE001
+            log.exception("Sync: the rulings could not be copied")
+            self.warnings.append(f"app/rulings.py: {_said(exc)}")
         try:
             _, validity = await self.write(apply_lists)
             self.to_read = _to_read(validity)
@@ -160,12 +168,12 @@ class _Run:
                 for bill, (ours, found) in sorted(validity.other_ends.items())
             ]
         except InvalidValidity as exc:
-            self.warnings = exc.problems
+            self.warnings += exc.problems
         except InvalidRepeal as exc:
-            self.warnings = [str(exc)]
+            self.warnings.append(str(exc))
         except Exception as exc:  # noqa: BLE001
             log.exception("Sync: our lists could not be copied")
-            self.warnings = [_said(exc)]
+            self.warnings.append(_said(exc))
 
     def report(self) -> dict:
         """What the steps found. Needs no database, so it is there whatever fails later."""

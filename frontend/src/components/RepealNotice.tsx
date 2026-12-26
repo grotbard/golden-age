@@ -12,6 +12,8 @@ const READ_BY: Record<Reader, string | null> = {
 }
 const Basis = ({ basis }: { basis: Reader }) => (READ_BY[basis] ? <p className="text-sm">{READ_BY[basis]} <HowItWorks /></p> : null)
 
+const BEFORE_START = 'החוק בוטל לפני שנכנס לתוקף.'
+
 /** "from 13 December", with the publication day too when the repeal applies from another day. */
 function when({ effective_on, repealing }: Repeal) {
   const from = formatDate(effective_on)
@@ -27,6 +29,7 @@ export function RepealedLabel({ repeal }: { repeal: Repeal }) {
         <strong>החוק בוטל</strong> · {when(repeal)} ·{' '}
         <Link to={`/laws/${repeal.repealing.id}`} className="link">לחוק המבטל</Link>
       </p>
+      {repeal.before_start && <p>{BEFORE_START}</p>}
       <Basis basis={repeal.basis} />
     </div>
   )
@@ -38,7 +41,7 @@ export function RepealedBanner({ repeal }: { repeal: Repeal }) {
     <section aria-label="החוק בוטל" className="bg-ink text-white">
       <div className="wrap space-y-1 py-5">
         <p className="text-heading">החוק בוטל</p>
-        <p>{when(repeal)}.</p>
+        <p>{when(repeal)}.{repeal.before_start && ` ${BEFORE_START}`}</p>
         <p>
           החוק המבטל:{' '}
           <Link to={`/laws/${repeal.repealing.id}`} className="inline-block py-1 font-medium underline underline-offset-4">{splitTitle(repeal.repealing.title).subject}</Link>

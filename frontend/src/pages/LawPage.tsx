@@ -1,10 +1,10 @@
 import type { ReactNode } from 'react'
 import { Link, useLocation, useParams } from 'react-router'
 import { AboutBasicLaw } from '../components/BasicLawLabel'
-import { EndDateBanner } from '../components/EndDateNotice'
 import { HowItWorks, LoadError, NotReviewed } from '../components/Notes'
 import { OpenQuestionsBanner } from '../components/OpenQuestions'
-import { RepealedBanner, Repeals } from '../components/RepealNotice'
+import { Repeals } from '../components/RepealNotice'
+import { EndedBanner } from '../components/RulingNotice'
 import { mainTag, TwoViews } from '../components/TwoViews'
 import { VoteSection } from '../components/VoteSection'
 import { VerdictBadge } from '../components/VerdictBadge'
@@ -17,7 +17,7 @@ import { useSession } from '../lib/session'
 import { splitTitle } from '../lib/title'
 import type { Axis, LawDetail, Positions } from '../lib/types'
 import { useTitle } from '../lib/useTitle'
-import { isDescribedAsPassed } from '../lib/validity'
+import { isDescribedAsPassed, voidedBy } from '../lib/validity'
 import { computeVerdict } from '../lib/verdict'
 
 export function LawPage() {
@@ -50,7 +50,7 @@ export function LawPage() {
 
   return (
     <article>
-      {law.repeal ? <RepealedBanner repeal={law.repeal} /> : law.validity && <EndDateBanner validity={law.validity} />}
+      <EndedBanner law={law} />
       <OpenQuestionsBanner law={law} />
       <header className="bg-gold">
         <div className="wrap pb-6 pt-2">
@@ -148,7 +148,7 @@ function WhatChanges({ law, notReviewed }: { law: LawDetail; notReviewed: boolea
 function ForYou({ law, axes, positions }: { law: LawDetail; axes: Axis[]; positions: Positions | null }) {
   const heading = isDescribedAsPassed(law) ? 'החוק כפי שהתקבל, מול העמדות שלך' : 'מה זה אומר לגביך'
   const asPassed = isDescribedAsPassed(law) && (
-    <p className="mt-1 text-ink-soft">{law.repeal ? 'הניתוח מתאר את החוק לפני שבוטל.' : 'הניתוח מתאר את החוק כפי שהתקבל.'}</p>
+    <p className="mt-1 text-ink-soft">{voidedBy(law) ? 'הניתוח מתאר את החוק לפני שנפסל בבג״ץ.' : law.repeal ? 'הניתוח מתאר את החוק לפני שבוטל.' : 'הניתוח מתאר את החוק כפי שהתקבל.'}</p>
   )
   if (law.tags.length === 0) {
     return (
