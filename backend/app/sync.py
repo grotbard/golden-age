@@ -19,9 +19,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .bills import read_bill_counts, write_bill_counts
 from .configuration import settings
+from .covered import COVERED
 from .db import DatabaseHandler, get_db_handler
-from .knesset import LawChange, LawChanges, apply_lists, as_utc, read_laws, write_laws
-from .models import Decision, DecisionSource, FinalVote, SyncOutcome, SyncRun
+from .knesset import LawChange, LawChanges, absent, apply_lists, as_utc, read_laws, read_moved, write_laws
+from .models import Decision, FinalVote, SyncOutcome, SyncRun
+from .older import DAILY_LIMIT_SECONDS, OlderResult, due_in_a_row, due_today, not_read, read_older
 from .open_questions import missing_laws, what_to_check
 from .repeals import InvalidRepeal
 from .sessions import read_sessions, write_sessions
@@ -36,6 +38,8 @@ LOCK = 4_702_518  # any number, but always the same one
 
 DUE_AFTER = timedelta(hours=20)
 CHECK_EVERY_SECONDS = 3600
+# A step usually takes a few minutes.
+STEP_LIMIT_SECONDS = 45 * 60
 LONGEST_WAIT = timedelta(hours=8)
 # The site says so when the laws were not read for this long.
 STALE_AFTER = timedelta(hours=48)
@@ -79,10 +83,16 @@ class _Run:
         self.to_read: dict[int, str] = {}
         self.other_ends: list[dict] = []
         self.changed_votes: list[int] = []
+        self.older = OlderResult()
 
     async def attempt[T](self, step: str, work: Awaitable[T]) -> T | None:
         try:
-            return await work
+            async with asyncio.timeout(STEP_LIMIT_SECONDS):
+                return await work
+        except TimeoutError:
+            log.warning("Sync: %s took too long", step)
+            self.failed[step] = f"it took over {STEP_LIMIT_SECONDS // 60} minutes and was stopped"
+            return None
         except Exception as exc:  # noqa: BLE001 - every failure is recorded, and the other steps go on
             log.warning("Sync: %s failed: %s", step, _said(exc))
             self.failed[step] = _said(exc)
@@ -102,13 +112,17 @@ class _Run:
         self.feed_count = len(bills)
         async with self.handler.session() as db:
             ours, stored = await stored_subject(db), await stored_votes(db)
+            absentees = await absent(db, bills)
+        moved: list[dict] | None = []
+        if absentees and (moved := await self.attempt("laws", read_moved(self.client, absentees))) is None:
+            return
         subject = Subject(
             ours.bills | {bill["Id"] for bill in bills}, sorted({*ours.terms, *(bill["KnessetNum"] for bill in bills)}))
         votes = await self.attempt("votes", read_votes(self.client, subject, stored))
         sessions = await self.attempt("sessions", read_sessions(self.client, set(subject.terms)))
         counts = await self.attempt("counts", read_bill_counts(self.client, subject.terms))
 
-        if await self.attempt("laws", self.write(lambda db: self._laws(db, bills))) is None:
+        if await self.attempt("laws", self.write(lambda db: self._laws(db, bills + moved))) is None:
             # The feed gave something we don't believe, so nothing else from it is written.
             return
         self.laws_checked_at = datetime.now(timezone.utc)
@@ -162,6 +176,7 @@ class _Run:
             **{key: self.laws.get(key, []) for key in ("new", "changed", "missing", "returned")},
             "ends_to_read": [{"bill": bill, "why": why} for bill, why in sorted(self.to_read.items())],
             "votes_changed_without_a_date": self.changed_votes,
+            "older": self.older.report(), "older_not_read": {"late": [], "failing": [], "never": []},
             "failing": [], "waiting": [], "still_missing": [], "no_final_vote": [],
         }
 
@@ -172,6 +187,7 @@ class _Run:
             ("failing", lambda db: failing(db, self.failed, started)),
             ("waiting", what_to_check),
             ("still_missing", missing_laws),
+            ("older_not_read", not_read),
             ("no_final_vote", without_final_vote),
         ):
             try:
@@ -187,7 +203,7 @@ async def without_final_vote(db: AsyncSession) -> list[int]:
     bills = await db.scalars(
         select(Decision.external_id)
         .outerjoin(FinalVote)
-        .where(Decision.source == DecisionSource.knesset_law, FinalVote.id.is_(None))
+        .where(COVERED, FinalVote.id.is_(None))
         .order_by(Decision.id)
     )
     return [int(bill) for bill in bills]
@@ -239,20 +255,28 @@ async def run_sync(client: httpx.AsyncClient | None = None) -> SyncRun | None:
         async with client or feed_client() as feed:
             run = _Run(handler, feed)
             await run.go()
-
-        async with handler.session() as db:
-            record = await db.get_one(SyncRun, id_)
-            record.failed = run.failed
-            record.laws_checked_at = run.laws_checked_at
-            record.new, record.changed, record.missing = (run.counts.get(k) for k in ("new", "changed", "missing"))
-            record.feed_count = run.feed_count
-            record.our_count = await db.scalar(select(func.count()).select_from(Decision).where(
-                Decision.source == DecisionSource.knesset_law, Decision.missing_since.is_(None)))
-            record.retried = getattr(feed, "retried", 0)
-            record.report = run.report()
-            record.outcome = SyncOutcome.failed if run.failed else SyncOutcome.success
-            record.finished_at = datetime.now(timezone.utc)
-            await db.commit()
+            async with handler.session() as db:
+                record = await db.get_one(SyncRun, id_)
+                record.failed = run.failed
+                record.laws_checked_at = run.laws_checked_at
+                record.new, record.changed, record.missing = (run.counts.get(k) for k in ("new", "changed", "missing"))
+                record.feed_count = run.feed_count
+                record.our_count = await db.scalar(select(func.count()).select_from(Decision).where(
+                    COVERED, Decision.missing_since.is_(None)))
+                record.retried = getattr(feed, "retried", 0)
+                record.report = run.report()
+                record.outcome = SyncOutcome.failed if run.failed else SyncOutcome.success
+                record.finished_at = datetime.now(timezone.utc)
+                await db.commit()
+            # Last, when the run is already saved: a failure here neither fails it nor makes it wait.
+            try:
+                async with handler.session() as db:
+                    # A feed that didn't give its newest laws is left alone.
+                    terms = [] if "laws" in run.failed else await due_today(db)
+                run.older = await read_older(handler, feed, terms, DAILY_LIMIT_SECONDS)
+            except Exception as exc:  # noqa: BLE001
+                log.exception("Sync: the older laws could not be read")
+                run.warnings.append(f"the older laws: {_said(exc)}")
 
         # What the run did is safe now, whatever happens to the report.
         report = await run.full_report(started)
@@ -260,6 +284,7 @@ async def run_sync(client: httpx.AsyncClient | None = None) -> SyncRun | None:
             async with handler.session() as db:
                 saved = await db.get_one(SyncRun, id_)
                 saved.report = report
+                saved.retried = getattr(feed, "retried", 0)
                 await db.commit()
                 return saved
         except Exception:  # noqa: BLE001
@@ -316,3 +341,15 @@ async def sync_forever() -> None:
         except Exception:  # noqa: BLE001
             log.exception("The sync could not run")
         await asyncio.sleep(CHECK_EVERY_SECONDS)
+
+
+async def run_older(client: httpx.AsyncClient | None = None) -> OlderResult | None:
+    """Every older Knesset in a row, for the first import. None if a sync is running now."""
+    handler = get_db_handler()
+    async with only_one(handler) as alone:
+        if not alone:
+            return None
+        async with handler.session() as db:
+            terms = await due_in_a_row(db)
+        async with client or feed_client() as feed:
+            return await read_older(handler, feed, terms, None)

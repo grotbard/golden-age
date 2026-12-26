@@ -209,6 +209,20 @@ class SyncRun(Base):
     report: Mapped[dict | None] = mapped_column(Json)
 
 
+class OlderRead(Base):
+    """When the laws of a Knesset before the covered ones were last read. The sync reads a few
+    Knessets a day, each on its own. No row: never tried."""
+
+    __tablename__ = "older_reads"
+
+    term: Mapped[int] = mapped_column(SmallInteger, primary_key=True, autoincrement=False)
+    # The last read that was saved.
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The first failure after it, and what went wrong the last time. Null when the last read worked.
+    failing_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    error: Mapped[str | None] = mapped_column(Text)
+
+
 class Basis(str, enum.Enum):
     """Who read the text that a repeal or an end date rests on."""
 

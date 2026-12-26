@@ -6,7 +6,7 @@ import { ListSkeleton, LoadError, NotReviewed } from '../components/Notes'
 import { mainTag, TwoViews } from '../components/TwoViews'
 import { VERDICTS } from '../components/VerdictBadge'
 import type { Counted } from '../lib/chains'
-import { countLaws, theLaws } from '../lib/format'
+import { analysedOf, countLaws, theLaws } from '../lib/format'
 import { useAxes, useExample, useSummaries } from '../lib/queries'
 import { useSession } from '../lib/session'
 import { splitTitle } from '../lib/title'
@@ -20,7 +20,7 @@ const ENOUGH_FOR_TOTALS = 100
 
 export function HomePage() {
   useTitle()
-  const { laws, rows, topics, analysed, standing, pastDate, repealed, continued, counts, groups, chains, lastNotAnalysed } = useRows()
+  const { laws, rows, covered, topics, analysed, standing, pastDate, repealed, continued, counts, groups, chains, lastNotAnalysed } = useRows()
   const summaries = useSummaries()
   const { positions } = useSession()
   const failed = laws.isError || summaries.isError
@@ -56,13 +56,14 @@ export function HomePage() {
         ) : !laws.data || !summaries.data ? (
           <ListSkeleton />
         ) : (
-          <Latest rows={rows} analysed={analysed} summaries={summaries.data} />
+          <Latest rows={covered} analysed={analysed} summaries={summaries.data} />
         )}
       </section>
     </>
   )
 }
 
+/** The newest laws, so only of the Knessets that are covered. */
 function Latest({ rows, analysed, summaries }: { rows: Row[]; analysed: number; summaries: NonNullable<ReturnType<typeof useSummaries>['data']> }) {
   const explained = rows.filter((r) => hasText(r.law, summaries))
   const waiting = rows.length - explained.length
@@ -70,7 +71,7 @@ function Latest({ rows, analysed, summaries }: { rows: Row[]; analysed: number; 
     <>
       <p className="text-ink-soft">
         {analysed === 0 ? 'עדיין לא ניתחנו את החוקים, ולכן מוצג התקציר הרשמי של הכנסת.'
-          : analysed < rows.length && `ניתחנו ${countLaws(analysed)} מתוך ${rows.length.toLocaleString('he-IL')}. בשאר מוצג התקציר הרשמי.`}
+          : analysed < rows.length && analysedOf(analysed, rows.length)}
       </p>
       <MonthList rows={explained.slice(0, LATEST)} summaries={summaries} />
       {waiting > 0 && (

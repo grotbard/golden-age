@@ -52,7 +52,7 @@ async def laws(db):
 
 
 async def shown(client) -> dict[str, dict | None]:
-    return {i["title"][-1]: i["validity"] for i in (await client.get("/api/laws")).json()}
+    return {i["title"][-1]: i.get("validity") for i in (await client.get("/api/laws")).json()}
 
 
 @pytest.mark.parametrize("text,expected", [

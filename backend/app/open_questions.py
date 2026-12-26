@@ -6,10 +6,11 @@ Nothing here decides whether a law repeals another or ends. People and AI answer
 
 import re
 
-from sqlalchemy import select
+from sqlalchemy import not_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import repeals, validity
+from .covered import COVERED
 from .models import Decision, DecisionSource, Scope
 from .titles import plain_name, same_name_repeals
 
@@ -30,14 +31,16 @@ def end_checked(bill: int) -> bool:
 
 
 async def _laws(db: AsyncSession) -> dict[int, Decision]:
-    laws = await db.scalars(select(Decision).where(Decision.source == DecisionSource.knesset_law))
-    return {int(law.external_id): law for law in laws}
+    """The covered laws, by bill."""
+    return {int(law.external_id): law for law in await db.scalars(select(Decision).where(COVERED))}
 
 
-def named_repeals(laws: dict[int, Decision]) -> dict[int, list[int]]:
-    """{unchecked law named "… (ביטול)": the laws of that name}, by bill."""
+async def named_repeals(db: AsyncSession, laws: dict[int, Decision]) -> dict[int, list[int]]:
+    """{unchecked covered law named "… (ביטול)": the laws of that name, of every Knesset}, by bill."""
     unchecked = {bill: law.title for bill, law in laws.items() if not repeal_checked(bill)}
-    return same_name_repeals(unchecked, ((bill, law.title) for bill, law in laws.items()))
+    names = await db.execute(
+        select(Decision.external_id, Decision.title).where(Decision.source == DecisionSource.knesset_law))
+    return same_name_repeals(unchecked, ((int(bill), title) for bill, title in names.tuples()))
 
 
 async def mark_open_questions(db: AsyncSession, settle: bool = False) -> None:
@@ -46,14 +49,19 @@ async def mark_open_questions(db: AsyncSession, settle: bool = False) -> None:
     laws = await _laws(db)
     # With several laws of the same name nobody knows which one is meant, so none says anything.
     # A law that is itself gone from the feed is no news of a repeal.
-    maybe = {laws[named[0]].id: laws[bill].id for bill, named in named_repeals(laws).items()
+    maybe = {named[0]: laws[bill].id for bill, named in (await named_repeals(db, laws)).items()
              if len(named) == 1 and laws[bill].missing_since is None}
-    gone = {law.id for law in laws.values() if law.missing_since}
-    for bill, law in laws.items():
+    # An older law can say it too. Nothing else here is about older laws.
+    older = await db.scalars(select(Decision).where(
+        Decision.source == DecisionSource.knesset_law, not_(COVERED),
+        or_(Decision.maybe_repealed_by_id.is_not(None), Decision.external_id.in_([str(bill) for bill in maybe]))))
+    # Those stay until the lists are copied, since the recorded repeal isn't shown yet.
+    held = {law.id for bill, law in laws.items() if repeal_checked(bill) and law.missing_since is None}
+    for bill, law in [*laws.items(), *((int(law.external_id), law) for law in older)]:
         if settle:
             law.awaiting_check = law.found_at is not None and not (repeal_checked(bill) and end_checked(bill))
-        if settle or law.id in maybe or law.maybe_repealed_by_id in gone:
-            law.maybe_repealed_by_id = maybe.get(law.id)
+        if settle or bill in maybe or law.maybe_repealed_by_id not in held:
+            law.maybe_repealed_by_id = maybe.get(bill)
     await db.flush()
 
 
@@ -73,7 +81,7 @@ async def missing_laws(db: AsyncSession) -> list[dict]:
 async def what_to_check(db: AsyncSession) -> list[dict]:
     """For the report: every law still waiting, and what a person should look for."""
     laws = await _laws(db)
-    named = named_repeals(laws)
+    named = await named_repeals(db, laws)
     temporary = {k.bill: _core(laws[k.bill].title) for k in validity.KNOWN_VALIDITY
                  if k.scope is not Scope.none and k.bill in laws}
     waiting = []

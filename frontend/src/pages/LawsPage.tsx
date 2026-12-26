@@ -1,10 +1,12 @@
 import { useDeferredValue, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router-dom'
 import { Choices } from '../components/Choices'
+import { KnessetSelect } from '../components/KnessetSelect'
 import { MonthList } from '../components/MonthList'
 import { ListSkeleton, LoadError, NotReviewed } from '../components/Notes'
 import { VERDICTS } from '../components/VerdictBadge'
-import { countLaws } from '../lib/format'
+import { isOlder, OLDER_IN_LIST } from '../lib/covered'
+import { analysedOf, countLaws } from '../lib/format'
 import { readOutcome, readPlace, writeOutcome, writePlace } from '../lib/listState'
 import { useSummaries } from '../lib/queries'
 import { useSession } from '../lib/session'
@@ -18,7 +20,7 @@ const PAGE = 30
 
 export function LawsPage() {
   useTitle('כל החוקים')
-  const { laws, rows, topics, analysed, pastDate: analysedPast, repealed: analysedRepealed, continued: analysedContinued, counts, groups } = useRows()
+  const { laws, rows, covered, topics, analysed, pastDate: analysedPast, repealed: analysedRepealed, continued: analysedContinued, counts, groups } = useRows()
   const summaries = useSummaries()
   const { positions, loading } = useSession()
   const entry = historyEntry(useLocation())
@@ -71,14 +73,20 @@ export function LawsPage() {
         (!repealed || law.repeal) &&
         (!past || groupOf(law) === 'past_date') &&
         (!continued || groups.get(law.id) === 'continued') &&
-        (!waiting || !summaries.data || !hasText(law, summaries.data))
+        (!waiting || (!isOlder(law) && (!summaries.data || !hasText(law, summaries.data))))
       )
     })
   }, [rows, summaries.data, query, topic, outcome, waiting, repealed, past, continued, knesset, groups])
 
-  const terms = useMemo(() => [...new Set(rows.map((r) => r.law.term))].filter((t) => t !== null).sort((a, b) => b - a), [rows])
-  const repealedCount = rows.filter((r) => r.law.repeal).length
-  const pastCount = rows.filter((r) => groupOf(r.law) === 'past_date').length
+  const terms = useMemo(() => {
+    const counts = new Map<number, number>()
+    for (const { law } of rows) if (law.term !== null) counts.set(law.term, (counts.get(law.term) ?? 0) + 1)
+    return counts
+  }, [rows])
+  const repealedCount = covered.filter((r) => r.law.repeal).length
+  const pastCount = covered.filter((r) => groupOf(r.law) === 'past_date').length
+  const first = Math.min(...terms.keys())
+  const older = useMemo(() => found.some((r) => isOlder(r.law)), [found])
   const filtered = Boolean(search || topic || outcome || waiting || repealed || past || continued || knesset)
   const more = () => {
     writePlace(entry, { shown: shown + PAGE })
@@ -88,7 +96,7 @@ export function LawsPage() {
   return (
     <div className="wrap py-10">
       <h1 className="text-title">כל החוקים</h1>
-      <p className="mt-2 text-lg">החוקים שהתקבלו מאז תחילת הכנסת ה־25, מהמאגר הרשמי של הכנסת.</p>
+      <p className="mt-2 text-lg">החוקים שהתקבלו {terms.size > 0 && `מאז ${first === 1 ? 'הכנסת הראשונה' : `תחילת הכנסת ה־${first}`}, `}מהמאגר הרשמי של הכנסת.</p>
 
       <div role="search" className="mt-6">
         <label htmlFor="search" className="font-medium">חיפוש חוק</label>
@@ -96,10 +104,7 @@ export function LawsPage() {
           value={search} onChange={(e) => filter('q', e.target.value)} />
       </div>
 
-      {terms.length > 1 && (
-        <Choices label="כנסת" value={knesset} onChange={(v) => filter('knesset', v)}
-          options={terms.map((t) => ({ value: String(t), label: `הכנסת ה־${t}`, count: rows.filter((r) => r.law.term === t).length }))} />
-      )}
+      {terms.size > 1 && <KnessetSelect terms={terms} value={knesset} onChange={(v) => filter('knesset', v)} />}
       {repealedCount > 0 && (
         <Choices label="ביטול" value={repealed ? '1' : ''} onChange={(v) => filter('repealed', v)}
           options={[{ value: '1', label: 'חוקים שבוטלו', count: repealedCount }]} />
@@ -141,9 +146,10 @@ export function LawsPage() {
           </div>
           <p className="text-ink-soft">
             {analysed === 0 ? 'עדיין לא ניתחנו את החוקים.'
-              : analysed < rows.length && `ניתחנו ${countLaws(analysed)} מתוך ${rows.length.toLocaleString('he-IL')}. בשאר מוצג התקציר הרשמי.`}
+              : analysed < covered.length && analysedOf(analysed, covered.length)}
           </p>
           {analysed > 0 && <NotReviewed />}
+          {older && <p className="mt-2 max-w-[42rem] font-medium">{OLDER_IN_LIST}</p>}
           {summaries.isError && <LoadError text="התקצירים לא נטענו." onRetry={() => summaries.refetch()} />}
 
           {found.length === 0 ? (

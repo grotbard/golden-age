@@ -240,6 +240,13 @@ class LegislatorOut(LegislatorListItem):
     replaced: list[LawVoteItem]
 
 
+class CoverageOut(BaseModel):
+    laws: int
+    without_summary: int
+    # The first Knesset in which most laws have one.
+    summaries_since_term: int | None
+
+
 class CheckedOut(BaseModel):
     """When our laws were last compared with the Knesset's. Null before the first time."""
 

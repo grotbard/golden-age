@@ -169,7 +169,7 @@ async def test_failures_that_would_repeat_stop_the_run(claude, laws, fatal):
 
 
 async def test_timeout_fails_only_that_law(claude, laws, db, monkeypatch):
-    monkeypatch.setattr(claude_cli, "TIMEOUT_SECONDS", 1)
+    monkeypatch.setattr(claude_cli, "TIMEOUT_SECONDS", 4)
     claude.replies("hang", answer())
     assert await tag_script.main(limit=2) == 1
     assert await analysed(db) == {"חוק 2"}
@@ -180,7 +180,7 @@ async def test_chosen_ids(claude, laws, db, capsys):
     assert await analysed(db) == {"חוק 1"}
 
     assert await tag_script.main(ids=[laws["חוק 1"], laws["חוק 2"]]) == 0
-    assert f"Skipping, already analysed or without a summary: [{laws['חוק 1']}]" in capsys.readouterr().out
+    assert f"Skipping, already analysed, without a summary, or from before the 25th Knesset: [{laws['חוק 1']}]" in capsys.readouterr().out
     assert len(claude.prompts) == 2
 
     with pytest.raises(SystemExit, match="999"):

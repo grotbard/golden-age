@@ -9,6 +9,7 @@ import { VoteSection } from '../components/VoteSection'
 import { VerdictBadge } from '../components/VerdictBadge'
 import { ApiError } from '../lib/api'
 import { groupDocuments, type NamedDoc, type Stage } from '../lib/documents'
+import { isOlder } from '../lib/covered'
 import { formatDate } from '../lib/format'
 import { useAxes, useLaw } from '../lib/queries'
 import { useSession } from '../lib/session'
@@ -66,7 +67,8 @@ export function LawPage() {
         <div className="space-y-14">
           <Repeals repeals={law.repeals} />
           <WhatChanges law={law} notReviewed={!positions && law.tags.length > 0 /* otherwise said beside the verdict */} />
-          <VoteSection lawId={law.id} />
+          {/* Votes on older laws were never looked up. */}
+          {!isOlder(law) && <VoteSection lawId={law.id} />}
           {/* With no summary, the law's path is the best account of it. */}
           {bare && <Path law={law} stages={docs.stages} wide />}
           {law.analyzed_at && <ForYou law={law} axes={axes.data ?? []} positions={positions} />}
@@ -114,12 +116,22 @@ function WhatChanges({ law, notReviewed }: { law: LawDetail; notReviewed: boolea
       <section>
         <h2 className="text-heading">{heading}, לפי התקציר הרשמי</h2>
         <p className="mt-3 max-w-[42rem] whitespace-pre-line font-law text-xl leading-relaxed">{law.official_summary}</p>
-        <p className="mt-4 text-ink-soft">עוד לא ניתחנו את החוק הזה, ולכן אין כאן השוואה לעמדות.</p>
+        <p className="mt-4 text-ink-soft">{isOlder(law) ? 'לא ניתחנו' : 'עוד לא ניתחנו'} את החוק הזה, ולכן אין כאן השוואה לעמדות.</p>
       </section>
     )
   }
   if (law.repeals.length > 0) {
     return <p className="max-w-[42rem] text-ink-soft">הכנסת עוד לא פרסמה תקציר לחוק הזה. הנוסח המלא והדרך שעבר בכנסת נמצאים כאן בדף.</p>
+  }
+  if (isOlder(law)) {
+    return (
+      <section>
+        <h2 className="text-heading">אין תקציר לחוק הזה</h2>
+        <p className="mt-3 max-w-[42rem] text-xl leading-relaxed">
+          במאגר של הכנסת אין תקציר לחוק הזה, ולכן אנחנו לא יכולים לומר כאן מה הוא שינה. {law.documents.length > 0 ? 'המסמכים הרשמיים' : 'הקישור לדף החוק באתר הכנסת'} כאן בדף.
+        </p>
+      </section>
+    )
   }
   return (
     <section>
@@ -223,7 +235,7 @@ function Sources({ law, docs, showPath }: { law: LawDetail; docs: ReturnType<typ
 
 function Path({ law, stages, wide = false }: { law: LawDetail; stages: Stage[]; wide?: boolean }) {
   if (stages.length === 0) return null
-  const steps: Stage[] = [...stages, { name: 'פורסם כחוק', docs: [] }]
+  const steps: Stage[] = [...stages, { name: 'פורסם כחוק', docs: [], more: [] }]
   // Side by side on a wide column, stacked on phones and in the sidebar.
   const row = wide ? 'sm:flex-1 sm:pb-0 sm:ps-0 sm:pt-7' : ''
   return (
@@ -240,7 +252,7 @@ function Path({ law, stages, wide = false }: { law: LawDetail; stages: Stage[]; 
               <span aria-hidden className={`absolute start-0 top-1.5 h-4 w-4 rounded-full border-[3px] border-ink ${wide ? 'sm:top-0' : ''} ${last ? 'bg-gold' : 'bg-white'}`} />
               <span className="font-medium">{stage.name}</span>
               {last && law.published_at && <span className="block text-sm text-ink-soft">{formatDate(law.published_at)}</span>}
-              <StageDocs docs={stage.docs} />
+              <StageDocs {...stage} />
             </li>
           )
         })}
@@ -249,20 +261,17 @@ function Path({ law, stages, wide = false }: { law: LawDetail; stages: Stage[]; 
   )
 }
 
-/** The first document of each name; more under the same name are folded away. */
-function StageDocs({ docs }: { docs: NamedDoc[] }) {
-  const first = docs.filter((d, i) => docs.findIndex((x) => x.name === d.name) === i)
-  const rest = docs.filter((d) => !first.includes(d))
+function StageDocs({ docs, more }: Stage) {
   const links = (list: NamedDoc[]) => list.map((d) => (
     <span key={d.url} className="block text-sm"><DocLink url={d.url}>{d.name} ({d.format})</DocLink></span>
   ))
   return (
     <>
-      {links(first)}
-      {rest.length > 0 && (
+      {links(docs)}
+      {more.length > 0 && (
         <details className="text-sm">
-          <summary className="min-h-8 cursor-pointer content-center">עוד גרסאות ({rest.length})</summary>
-          {links(rest)}
+          <summary className="min-h-8 cursor-pointer content-center">עוד גרסאות ({more.length})</summary>
+          {links(more)}
         </details>
       )}
     </>

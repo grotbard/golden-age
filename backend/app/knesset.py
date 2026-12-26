@@ -2,15 +2,17 @@
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, time, timezone
+from zoneinfo import ZoneInfo
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .configuration import settings
+from .covered import COVERED, FIRST_COVERED_TERM, is_covered
 from .models import Decision, DecisionSource
 from .open_questions import mark_open_questions
 from .repeals import apply_repeals, queue_reviews
@@ -18,7 +20,8 @@ from .validity import ValidityResult, apply_validity, stop_quoting
 
 log = logging.getLogger(__name__)
 
-FIRST_TERM = 25
+ISRAEL = ZoneInfo("Asia/Jerusalem")
+
 STATUS_PASSED = 118  # "התקבלה בקריאה שלישית"
 DOCUMENTS = "KNS_DocumentBill"
 BILL_PAGE = (
@@ -31,37 +34,44 @@ class IncompleteFeed(Exception):
     """The feed returned a different number of rows than it said it has."""
 
 
-TRIES = 3
-FIRST_PAUSE_SECONDS = 2.0
+# Seconds to wait before each new try. The feed can fail for a minute or two, and that must not
+# end a read of all the laws, which takes about 80 pages. The hundreds of small requests for
+# votes wait less, or a bad day would last for hours.
+SHORT_PAUSES = (2, 4)
+LONG_PAUSES = (5, 10, 20, 40)
 
 
-async def _get(client: httpx.AsyncClient, url: str, params: dict | None) -> httpx.Response:
+async def _get(
+    client: httpx.AsyncClient, url: str, params: dict | None, pauses: Sequence[float],
+) -> httpx.Response:
     """One page. The feed sometimes fails for a moment, so its own errors and a
     lost connection are tried again; a refused request (4xx) never is."""
-    for attempt in range(1, TRIES + 1):
+    for pause in (*pauses, None):
         try:
             response = await client.get(url, params=params)
-            if response.status_code < 500 or attempt == TRIES:
+            if response.status_code < 500 or pause is None:
                 response.raise_for_status()
                 return response
             problem = f"status {response.status_code}"
         except httpx.TransportError as exc:
-            if attempt == TRIES:
+            if pause is None:
                 raise
             problem = type(exc).__name__
         log.warning("The feed failed (%s), trying again: %s", problem, url)
         client.retried = getattr(client, "retried", 0) + 1
-        await asyncio.sleep(FIRST_PAUSE_SECONDS * 2 ** (attempt - 1))
+        await asyncio.sleep(pause)
 
 
-async def read_list(client: httpx.AsyncClient, name: str, **query: str) -> list[dict]:
+async def read_list(
+    client: httpx.AsyncClient, name: str, *, pauses: Sequence[float] = SHORT_PAUSES, **query: str,
+) -> list[dict]:
     """Every row of a feed list, which comes in pages of 100."""
     url: str | None = f"{settings.knesset.base_url}/{name}"
     params: dict | None = {f"${key}": value for key, value in query.items()}
     params |= {"$orderby": "Id", "$count": "true"}
     count, rows = None, {}
     while url:
-        page = (await _get(client, url, params)).json()
+        page = (await _get(client, url, params, pauses)).json()
         if count is None:
             count = int(page["@odata.count"])
         rows |= {row["Id"]: row for row in page["value"]}
@@ -72,20 +82,30 @@ async def read_list(client: httpx.AsyncClient, name: str, **query: str) -> list[
     return list(rows.values())
 
 
-async def fetch_passed_bills(client: httpx.AsyncClient, since: int) -> AsyncIterator[dict]:
-    """Yield the raw bills of every Knesset from `since` on, each with all of its documents."""
+async def fetch_passed_bills(client: httpx.AsyncClient, which: str) -> AsyncIterator[dict]:
+    """Yield the raw passed bills that `which`, a condition of the feed, finds, each with all of its documents."""
     bills = await read_list(
         client,
         "KNS_Bill",
-        filter=f"KnessetNum ge {since} and StatusID eq {STATUS_PASSED}",
+        pauses=LONG_PAUSES,
+        filter=f"StatusID eq {STATUS_PASSED} and ({which})",
         expand=f"{DOCUMENTS}($count=true),KNS_Committee",
     )
     for bill in bills:
         # A nested list also stops at 100 rows, and the link the feed gives for
         # the rest of it is broken (404), so a longer one is read on its own.
         if len(bill[DOCUMENTS]) != int(bill[f"{DOCUMENTS}@odata.count"]):
-            bill[DOCUMENTS] = await read_list(client, DOCUMENTS, filter=f"BillID eq {bill['Id']}")
+            bill[DOCUMENTS] = await read_list(client, DOCUMENTS, pauses=LONG_PAUSES, filter=f"BillID eq {bill['Id']}")
         yield bill
+
+
+def published_at(value: str) -> datetime:
+    """A time of exactly midnight stands for a day. For old laws the feed often writes it with
+    a summer-time offset that Israel didn't use on that day, which would make it the day before."""
+    moment = datetime.fromisoformat(value)
+    if moment.time() == time(0):
+        moment = moment.replace(tzinfo=ISRAEL)
+    return moment.astimezone(timezone.utc)
 
 
 def to_fields(bill: dict) -> dict:
@@ -96,7 +116,7 @@ def to_fields(bill: dict) -> dict:
         "initiative": bill.get("SubTypeDesc"),
         "committee": (bill.get("KNS_Committee") or {}).get("Name"),
         "term": bill["KnessetNum"],
-        "published_at": datetime.fromisoformat(published).astimezone(timezone.utc) if published else None,
+        "published_at": published_at(published) if published else None,
         "source_url": BILL_PAGE.format(id=bill["Id"]),
         "documents": [
             {
@@ -153,8 +173,13 @@ class TooManyMissing(Exception):
     """More laws are gone from the feed than can be true."""
 
 
-# Of our laws. More than this at once is a fault of the feed, not news.
+# Of our laws in the part that was read: the covered Knessets together, or one older Knesset.
+# More than this at once is a fault of the feed, not news.
 MAX_MISSING_SHARE = 0.01
+# Some older Knessets passed only a few laws, so there it also takes this many, or all of them.
+MISSING_IN_OLDER = 5
+# To look for laws that aren't where they were, by id, in one small request.
+MOST_LOOKED_FOR = 20
 
 
 @dataclass
@@ -166,19 +191,53 @@ class LawChanges:
     returned: list[Decision] = field(default_factory=list)
 
 
-async def write_laws(db: AsyncSession, bills: list[dict]) -> LawChanges:
-    """Make our laws say what a complete read of the feed says. No law is ever deleted:
+def _part(term: int | None):
+    """The laws of one older Knesset, or of all the covered ones."""
+    if term is None:
+        return COVERED
+    return and_(Decision.source == DecisionSource.knesset_law, Decision.term == term)
+
+
+async def read_laws(client: httpx.AsyncClient, term: int | None = None) -> list[dict]:
+    """Every law of one older Knesset, or of all the covered ones."""
+    which = f"KnessetNum ge {FIRST_COVERED_TERM}" if term is None else f"KnessetNum eq {term}"
+    return [bill async for bill in fetch_passed_bills(client, which)]
+
+
+async def absent(db: AsyncSession, bills: list[dict], term: int | None = None) -> list[int]:
+    """Our laws of this part that aren't in what was read of it."""
+    read = {bill["Id"] for bill in bills}
+    ours = await db.scalars(select(Decision.external_id).where(_part(term), Decision.missing_since.is_(None)))
+    return sorted({int(bill) for bill in ours} - read)
+
+
+async def read_moved(client: httpx.AsyncClient, absent: list[int]) -> list[dict]:
+    """Those of the absent laws that the feed has in another Knesset now: they aren't missing."""
+    # So many aren't a few that moved. Without this the limit below stops the import.
+    if not absent or len(absent) > MOST_LOOKED_FOR:
+        return []
+    return [bill async for bill in fetch_passed_bills(client, " or ".join(f"Id eq {bill}" for bill in absent))]
+
+
+async def write_laws(db: AsyncSession, bills: list[dict], term: int | None = None) -> LawChanges:
+    """Make our laws of one part say what a complete read of it says. No law is ever deleted:
     one that is gone from the feed is marked, and unmarked when it returns."""
     now = datetime.now(timezone.utc)
-    # Locked, so an analysis that finishes now can't attach to a changed summary.
-    stored = {law.external_id: law for law in await db.scalars(
-        select(Decision).where(Decision.source == DecisionSource.knesset_law).with_for_update(of=Decision))}
-    result, first_import = LawChanges(read=len(bills)), not stored
     read = {str(bill["Id"]) for bill in bills}
-    present = [law for law in stored.values() if law.missing_since is None]
-    result.missing = [law for law in present if law.external_id not in read]
-    if len(result.missing) > len(present) * MAX_MISSING_SHARE:
-        raise TooManyMissing(f"{len(result.missing)} of our {len(present)} laws are not in the feed")
+    # Locked, so an analysis that finishes now can't attach to a changed summary. A law that was
+    # read can be one we have in another Knesset.
+    stored = {law.external_id: law for law in await db.scalars(
+        select(Decision)
+        .where(Decision.source == DecisionSource.knesset_law, or_(_part(term), Decision.external_id.in_(read)))
+        .with_for_update(of=Decision))}
+    first_import = not any(is_covered(law.term) for law in stored.values())
+    result = LawChanges(read=len(bills))
+    part = [law for law in stored.values()
+            if law.missing_since is None and (is_covered(law.term) if term is None else law.term == term)]
+    result.missing = [law for law in part if law.external_id not in read]
+    gone = len(result.missing)
+    if gone > len(part) * MAX_MISSING_SHARE and (term is None or gone >= MISSING_IN_OLDER or gone == len(part)):
+        raise TooManyMissing(f"{gone} of our {len(part)} laws are not in the feed")
     for law in result.missing:
         law.missing_since = now
 
@@ -187,8 +246,8 @@ async def write_laws(db: AsyncSession, bills: list[dict]) -> LawChanges:
         law = stored.get(external_id)
         if law is None:
             law = Decision(source=DecisionSource.knesset_law, external_id=external_id, **fields)
-            # In an empty database nothing is news.
-            if not first_import:
+            # In an empty database nothing is news, and an old law never is.
+            if not first_import and is_covered(law.term):
                 law.found_at, law.awaiting_check = now, True
             db.add(law)
             result.new.append(LawChange(law, []))
@@ -196,6 +255,9 @@ async def write_laws(db: AsyncSession, bills: list[dict]) -> LawChanges:
         if law.missing_since:
             law.missing_since = None
             result.returned.append(law)
+        if is_covered(fields["term"]) and not is_covered(law.term):
+            # Moved here from an older Knesset, where nobody checks anything.
+            law.found_at, law.awaiting_check = now, True
         if change := _update(law, fields):
             result.changed.append(change)
     await db.flush()
@@ -215,7 +277,7 @@ class ImportResult:
 async def apply_lists(db: AsyncSession) -> tuple[int, ValidityResult]:
     """Copy what people and AI read about the laws. Returns the laws that wait to be read."""
     await apply_repeals(db)
-    to_review = await queue_reviews(db, FIRST_TERM)
+    to_review = await queue_reviews(db)
     validity = await apply_validity(db)
     await mark_open_questions(db, settle=True)
     return to_review, validity
@@ -223,11 +285,9 @@ async def apply_lists(db: AsyncSession) -> tuple[int, ValidityResult]:
 
 async def import_laws(db: AsyncSession, client: httpx.AsyncClient) -> ImportResult:
     """Everything is saved together, or nothing is."""
-    laws = await write_laws(db, await read_laws(client))
+    bills = await read_laws(client)
+    bills += await read_moved(client, await absent(db, bills))
+    laws = await write_laws(db, bills)
     to_review, validity = await apply_lists(db)
     await db.commit()
     return ImportResult(laws, to_review, validity)
-
-
-async def read_laws(client: httpx.AsyncClient) -> list[dict]:
-    return [bill async for bill in fetch_passed_bills(client, FIRST_TERM)]

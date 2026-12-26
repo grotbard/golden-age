@@ -1,12 +1,13 @@
 """The daily sync against a small feed that can fail, change and lose laws."""
 import asyncio
+import re
 from datetime import date, datetime, timedelta, timezone
 
 import httpx
 import pytest
 from sqlalchemy import func, select
 
-from app import knesset, open_questions, repeals, sync, validity
+from app import knesset, open_questions, repeals, sync, validity, votes
 from app.configuration import settings
 from app.known_validity import KnownValidity
 from app.main import app, lifespan
@@ -42,11 +43,18 @@ class Feed:
         return {"Id": id_, "ItemID": bill, "ForOptionDesc": FINAL_VOTE, "VoteMethodID": 1, "VoteMethodDesc": "אלקטרונית",
                 "VoteDateTime": "2024-01-01T12:00:00+02:00", "LastUpdatedDate": updated}
 
+    def passed(self, filter_):
+        if which := re.search(r"KnessetNum (ge|eq) (\d+)", filter_):
+            how, term = which[1], int(which[2])
+            return [b for b in self.bills.values() if (b["KnessetNum"] >= term if how == "ge" else b["KnessetNum"] == term)]
+        ids = {int(n) for n in re.findall(r"Id eq (\d+)", filter_)}
+        return [b for b in self.bills.values() if b["Id"] in ids]
+
     def rows(self, name, filter_):
         period = {"PersonID": 1, "KNS_Person": {"FirstName": "דנה", "LastName": "כהן"}, "StartDate": "2022-11-15T00:00:00+02:00",
                   "FinishDate": None, "KnessetNum": 25, "FactionID": 1, "FactionName": "סיעה"}
         return {
-            "KNS_Bill": [{"Id": 900, "SubTypeDesc": "פרטית"}] if "SubTypeID" in filter_ else list(self.bills.values()),
+            "KNS_Bill": [{"Id": 900, "SubTypeDesc": "פרטית"}] if "SubTypeID" in filter_ else self.passed(filter_),
             "KNS_Position": [{"Id": 43, "Description": "חבר הכנסת"}, {"Id": 61, "Description": "חברת הכנסת"},
                              {"Id": 54, "Description": "חבר/ת סיעה"}],
             "KNS_PersonToPosition": [period | {"Id": 1, "PositionID": 43}, period | {"Id": 2, "PositionID": 54}],
@@ -63,8 +71,9 @@ class Feed:
     def answer(self, request):
         name, query = request.url.path.rsplit("/", 1)[1], request.url.params
         self.asked.append(f"{name} {query.get('$filter', '')}")
-        if name in self.down:
-            return httpx.Response(self.down[name])
+        for down, status in self.down.items():
+            if down in (name, query.get("$filter", "").rpartition("(")[2].strip(")")):
+                return httpx.Response(status)
         rows, skip = self.rows(name, query.get("$filter", "")), int(query.get("$skip", 0))
         body = {"value": rows[skip:skip + 100], "@odata.count": len(rows)}
         if skip + 100 < len(rows):
@@ -217,7 +226,7 @@ async def test_a_step_that_cant_be_read_leaves_what_was_there(feed, db, client, 
     before = (await client.get("/api/checked")).json()["at"]
     run = await feed.sync()
     assert run.outcome is SyncOutcome.failed and list(run.failed) == [step]
-    assert run.retried == 2, "three tries, so two again"
+    assert run.retried == (4 if step == "laws" else 2), "the list of laws is tried longer"
     assert await count(db, KnessetSession) == 2 and await count(db, BillCounts) == 1
     assert await count(db, FinalVote) == (3 if step in ("sessions", "counts") else 2)
     # The site speaks of the laws alone.
@@ -466,3 +475,33 @@ async def test_the_report_says_when_the_laws_were_not_read_or_saved(feed, db):
     del feed.bills[1], feed.bills[2]
     said = "\n".join(lines(await feed.sync()))
     assert "THE LAWS WERE READ (118) BUT NOT SAVED" in said and "None" not in said
+
+
+async def test_a_step_that_takes_too_long_is_stopped(feed, db, monkeypatch):
+    async def endless(*_):
+        await asyncio.Event().wait()
+    monkeypatch.setattr(sync, "read_votes", endless)
+    monkeypatch.setattr(sync, "STEP_LIMIT_SECONDS", 0.2)
+    run = await feed.sync()
+    assert list(run.failed) == ["votes"] and "was stopped" in run.failed["votes"]
+    assert run.laws_checked_at and await count(db, FinalVote) == 2
+
+
+async def test_the_other_results_are_not_asked_for_once_one_failed(feed, monkeypatch):
+    real, stopped = votes.read_list, []
+
+    async def one_fails(client, name, **query):
+        if name != "KNS_PlenumVoteResult":
+            return await real(client, name, **query)
+        if query["filter"] == "VoteID eq 10":
+            raise httpx.ConnectError("no")
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            stopped.append(name)
+            raise
+    monkeypatch.setattr(votes, "read_list", one_fails)
+    for n in range(10, 100):
+        feed.votes[n] = feed.vote(n, n)
+    assert list((await feed.sync()).failed) == ["votes"]
+    assert 0 < len(stopped) <= votes.PARALLEL_REQUESTS

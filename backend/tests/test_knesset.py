@@ -2,7 +2,7 @@ import httpx
 import pytest
 from sqlalchemy import select
 
-from app.knesset import DOCUMENTS, IncompleteFeed, fetch_passed_bills, import_laws, read_list, write_laws
+from app.knesset import DOCUMENTS, ISRAEL, IncompleteFeed, fetch_passed_bills, import_laws, published_at, read_list, write_laws
 from app.models import Decision
 
 PAGE = 100
@@ -38,7 +38,7 @@ def feed(documents: int, bills: int = 1, hidden: int = 0) -> httpx.AsyncClient:
 
 async def test_reads_every_law_and_every_document(db):
     async with feed(documents=234, bills=101) as client:
-        bills = [b async for b in fetch_passed_bills(client, 25)]
+        bills = [b async for b in fetch_passed_bills(client, "x")]
     assert len(bills) == 101
     assert all(len(b[DOCUMENTS]) == 234 for b in bills)
 
@@ -51,7 +51,7 @@ async def test_reads_every_law_and_every_document(db):
 async def test_an_incomplete_list_stops_the_import():
     async with feed(documents=134, hidden=1) as client:
         with pytest.raises(IncompleteFeed):
-            [b async for b in fetch_passed_bills(client, 25)]
+            [b async for b in fetch_passed_bills(client, "x")]
 
 
 def failing(times: int, failure) -> tuple[httpx.AsyncClient, list]:
@@ -92,8 +92,15 @@ async def test_the_feed_keeps_failing(db, pauses, failure, error):
     client, asked = failing(99, failure)
     with pytest.raises(error):
         await import_laws(db, client)
-    assert len(asked) == 3 and pauses == [2, 4]
+    assert len(asked) == 5 and pauses == [5, 10, 20, 40]
     assert (await db.scalars(select(Decision))).all() == []
+
+
+async def test_a_small_list_waits_less(pauses):
+    client, asked = failing(99, 500)
+    with pytest.raises(httpx.HTTPStatusError):
+        await read_list(client, "KNS_PlenumVoteResult")
+    assert len(asked) == 3 and pauses == [2, 4]
 
 
 async def test_a_refused_request_is_not_repeated(pauses):
@@ -101,3 +108,15 @@ async def test_a_refused_request_is_not_repeated(pauses):
     with pytest.raises(httpx.HTTPStatusError):
         await read_list(client, "KNS_Bill")
     assert len(asked) == 1
+
+
+@pytest.mark.parametrize("written, day, clock", [
+    ("2000-04-07T00:00:00+03:00", "2000-04-07", "00:00"),  # Israel was still at +02:00 on that day
+    ("2023-07-04T00:00:00+03:00", "2023-07-04", "00:00"),  # a correct summer offset
+    ("2024-01-02T00:00:00+02:00", "2024-01-02", "00:00"),
+    ("1991-03-27T23:00:00+02:00", "1991-03-28", "00:00"),  # midnight in Israel, at +03:00
+    ("2026-04-29T19:20:00+03:00", "2026-04-29", "19:20"),
+])
+def test_a_law_keeps_the_day_the_feed_says(written, day, clock):
+    assert published_at(written).utcoffset().total_seconds() == 0
+    assert published_at(written).astimezone(ISRAEL).strftime("%Y-%m-%d %H:%M") == f"{day} {clock}"

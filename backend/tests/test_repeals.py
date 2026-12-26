@@ -40,14 +40,14 @@ async def test_both_laws_link_to_each_other(client, db, laws):
     items = {i["title"]: i for i in (await client.get("/api/laws")).json()}
     assert len(items) == 5  # both Knessets
     old, new = items["חוק התקשורת"], items["חוק התקשורת (ביטול)"]
-    assert new["repeal"] is None and new["term"] == 26
+    assert "repeal" not in new and new["term"] == 26
     assert old["repeal"]["effective_on"] == "2026-07-28"
     assert old["repeal"]["basis"] == "ai"
     assert old["repeal"]["repealing"]["id"] == new["id"]
     assert old["repeal"]["repealing"]["published_at"].startswith("2026-12-20")
 
     assert [r["decision"]["title"] for r in new["repeals"]] == ["חוק התקשורת"]
-    assert old["repeals"] == []
+    assert "repeals" not in old
 
     detail = (await client.get(f"/api/laws/{new['id']}")).json()
     assert [r["decision"]["id"] for r in detail["repeals"]] == [old["id"]]
@@ -74,24 +74,24 @@ async def test_an_unknown_bill_or_a_future_repeal_fails(db, laws):
 
 async def test_a_title_only_queues_a_law(client, db, laws, monkeypatch):
     await db.commit()
-    assert await queue_reviews(db, 25) == 3
-    assert await queue_reviews(db, 25) == 3
+    assert await queue_reviews(db) == 3
+    assert await queue_reviews(db) == 3
     await db.commit()
     reasons = dict((await db.execute(
         select(Decision.external_id, RepealReview.reason).join(RepealReview, RepealReview.decision_id == Decision.id)
     )).tuples().all())
     assert reasons == {"2": "title", "3": "title", "4": "new Knesset"}
-    assert not any(i["repeal"] for i in (await client.get("/api/laws")).json())
+    assert not any("repeal" in i for i in (await client.get("/api/laws")).json())
 
     # Read by AI: still waits. Read by a person: done.
     await apply_repeals(db, [KNOWN])
-    assert await queue_reviews(db, 25) == 3
+    assert await queue_reviews(db) == 3
     await apply_repeals(db, [KnownRepeal(1, 2, KNOWN.effective_on, "x", confirmed_by="site owner",
                                          confirmed_on=date(2026, 12, 26))])
     assert (await db.scalars(select(Repeal))).one().basis == "person"
-    assert await queue_reviews(db, 25) == 2
+    assert await queue_reviews(db) == 2
     monkeypatch.setitem(repeals.REVIEWED_WITHOUT_REPEAL, 3, "flight cancellations")
-    assert await queue_reviews(db, 25) == 1
+    assert await queue_reviews(db) == 1
 
 
 async def test_a_repealed_law_is_never_the_example(client, db, laws, monkeypatch):

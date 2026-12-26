@@ -15,8 +15,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .bills import PRIVATE_NAME
 from .known_validity import KNOWN_VALIDITY, KnownValidity
+from .covered import COVERED
 from .models import (
-    BillCounts, Decision, DecisionSource, FinalVote, KnessetSession, Scope, Validity, VoteMethod, VoteRecord,
+    BillCounts, Decision, FinalVote, KnessetSession, Scope, Validity, VoteMethod, VoteRecord,
 )
 from .schemas import Bar, Chart, ListLink, Measure, Month, Period, Sentence, TrendsOut
 from .validity import MONTHS, fingerprint
@@ -499,7 +500,7 @@ async def trends(db: AsyncSession) -> TrendsOut:
         .outerjoin(FinalVote)
         .outerjoin(Validity, Validity.decision_id == Decision.id)
         # A law that was never looked up says nothing about its vote.
-        .where(Decision.source == DecisionSource.knesset_law, Decision.vote_checked_at.is_not(None))
+        .where(COVERED, Decision.vote_checked_at.is_not(None))
     )).all()
     sessions = list(await db.scalars(select(KnessetSession).order_by(KnessetSession.start_date)))
     if not any(row.term == TERM for row in rows) or not any(s.term == TERM for s in sessions):
