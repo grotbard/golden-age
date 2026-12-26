@@ -1,7 +1,7 @@
 import { Route, Routes } from 'react-router'
 import { expect, it } from 'vitest'
 import { OLDER_IN_LIST, OLDER_NOT_CHECKED } from '../lib/covered'
-import type { Law, LawDetail } from '../lib/types'
+import type { Law, LawDetail, OfficialStatus } from '../lib/types'
 import { countRows } from '../lib/useRows'
 import { render } from '../test/render'
 import { HomePage } from './HomePage'
@@ -75,4 +75,23 @@ it('takes the numbers on the method page from the data', () => {
   expect(method({ laws: 7756, without_summary: 6386, summaries_since_term: 20 }))
     .toContain('ל־6,386 מתוך 7,756 החוקים באתר אין תקציר רשמי. לרוב החוקים יש תקציר רק החל מהכנסת ה־20.')
   expect(method({ laws: 5, without_summary: 0, summaries_since_term: 1 })).not.toContain('אין תקציר רשמי')
+})
+
+it("says what the Knesset's list says became of an older law, in place of our not knowing", () => {
+  const said = (status: OfficialStatus['status'], ended_on: string | null = null, more: Partial<LawDetail> = {}) =>
+    page({ official_status: { status, ended_on, read_on: '2026-12-26' }, ...more })
+  const texts = {
+    'לפי מאגר הכנסת, החוק הזה בוטל.': said('repealed'),
+    'לפי מאגר הכנסת, החוק הזה פקע ב־31 בדצמ׳ 1999.': said('expired', '1999-12-31'),
+    'לפי מאגר הכנסת, החוק הזה פקע.': said('expired'),
+    'במאגר הכנסת החוק הזה מסומן „נושן”.': said('outdated'),
+    'לפי מאגר הכנסת, החוק הזה תקף. המאגר לא תמיד מעודכן, ולא בדקנו אם החוק תוקן מאז.': said('valid'),
+  }
+  for (const [sentence, html] of Object.entries(texts)) {
+    expect(html).toContain(`${sentence} המקור: המאגר הפתוח של הכנסת, נקרא ב־26 בדצמ׳ 2026.`)
+    expect(html).not.toContain(OLDER_NOT_CHECKED)
+  }
+  expect(page({ official_status: null })).toContain(OLDER_NOT_CHECKED)
+  // Never on a page of the covered Knessets, whatever the server says.
+  expect(said('repealed', null, { term: 25 })).not.toContain('מאגר הכנסת, החוק הזה')
 })

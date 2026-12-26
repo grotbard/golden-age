@@ -168,6 +168,12 @@ The first import reads all of them in a row, and goes on from where it stopped i
 .venv/bin/python -m scripts.sync --db golden_age --older
 ```
 
+The Knesset also keeps a list of laws that says what became of each: in force, repealed, expired
+or "נושן". `app/official_status.py` reads it once a week, or alone with `scripts.sync --statuses`.
+Only a law that is the law itself has a status there, not an amendment. The page of an older law
+shows it as the Knesset's word, with the day we read it. For the 25th Knesset on it is never shown.
+The report lists where it differs from our own repeals, rulings and end dates, which it never changes.
+
 The list of all 7,756 laws is loaded whole, so that no request says which laws someone looks at.
 It is 166 KB gzipped (26 December 2026), and a test keeps it under 500 KB.
 

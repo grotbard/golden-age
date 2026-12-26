@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validat
 from .axes import AXES_BY_KEY
 from .domains import Domain
 from .models import Basis, Effect, RoleKind, Scope, Step, Validity, VoteMethod, VoteResult
+from .official_status import Status
 
 
 class _Orm(BaseModel):
@@ -161,6 +162,16 @@ class DecisionListItem(_Orm):
         return value if value and value.scope is not Scope.none else None
 
 
+class OfficialStatusOut(BaseModel):
+    """What the Knesset's own list of laws says became of an older law."""
+
+    status: Status
+    # Only of an expired one, if the list has it.
+    ended_on: date | None
+    # The Israeli day on which we read it.
+    read_on: date
+
+
 class DecisionDetail(DecisionListItem):
     validity: ValidityDetail | None
     tags: list[TagOut]
@@ -173,6 +184,8 @@ class DecisionDetail(DecisionListItem):
     domains: list[Domain]
     analysis_model: str | None
     analysis_partial: bool
+    # Null for the covered Knessets, for amendments, and where the list says nothing clear.
+    official_status: OfficialStatusOut | None = None
 
 
 class Period(BaseModel):

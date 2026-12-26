@@ -475,6 +475,28 @@ class Validity(Base):
         return "law" if self.law_url else "summary" if self.quote else "title"
 
 
+class OfficialStatus(Base):
+    """What an entry in the Knesset's list of laws says about a law of ours. One bill can create
+    several laws, each with an entry of its own. See app/official_status.py."""
+
+    __tablename__ = "official_statuses"
+
+    decision_id: Mapped[int] = mapped_column(ForeignKey("decisions.id", ondelete="CASCADE"), primary_key=True)
+    # The feed's ids of the law and of its status, and the status in its words.
+    entry_id: Mapped[int] = mapped_column(BigIntPK, primary_key=True, autoincrement=False)
+    status_id: Mapped[int] = mapped_column(Integer)
+    words: Mapped[str] = mapped_column(Text)
+    finish_date: Mapped[date | None] = mapped_column(Date)
+
+
+class StatusRead(Base):
+    """When the statuses were read, saved together with them."""
+
+    __tablename__ = "status_reads"
+
+    read_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+
+
 class Person(Base):
     """Someone in the Knesset or the government, now or in the past. A member of the Knesset is
     a person with a service period (`MEMBERS`): ministers who were never members have none."""
