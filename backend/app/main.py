@@ -8,7 +8,8 @@ from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from fastapi import FastAPI, Request, Response, status
-from fastapi.exceptions import ResponseValidationError
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError, ResponseValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
@@ -110,6 +111,14 @@ async def answer_invalid(request: Request, exc: ResponseValidationError) -> JSON
         "Invalid response to %s %s: %s", request.method, request.url.path, sorted({e["type"] for e in exc.errors()}),
     )
     return JSONResponse({"detail": "Invalid response"}, status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+@app.exception_handler(RequestValidationError)
+async def request_invalid(request: Request, exc: RequestValidationError) -> Response:
+    if any(error["loc"][0] == "path" for error in exc.errors()):
+        # An address like /api/laws/x can't exist, so it is missing like any other.
+        return JSONResponse({"detail": "Not found"}, status.HTTP_404_NOT_FOUND)
+    return await request_validation_exception_handler(request, exc)
 
 
 @app.middleware("http")

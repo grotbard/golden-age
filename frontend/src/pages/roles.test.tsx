@@ -77,7 +77,7 @@ const holder = (name: string, more: Partial<Holder> = {}): Holder => ({
   person_id: 1, name, is_member: true, kind: 'minister', title: 'שר האוצר', acting: false, government: 38, start: '2026-12-10', end: null, maybe_earlier: false, ...more,
 })
 it('links a holder only to a page that exists', () => {
-  const data: Ministry = { id: 4, name: 'משרד האוצר', checked_on: null, holders: [
+  const data: Ministry = { id: 4, field_moved_to: null, name: 'משרד האוצר', checked_on: null, holders: [
     holder('דנה לוי'), holder('תמר בר', { person_id: 2, is_member: false, end: '2026-12-20' })] }
   const html = render(<Routes><Route path="/ministries/:id" element={<MinistryPage />} /></Routes>, '/ministries/4', null, [[['ministry', '4'], data]])
   expect(html).toContain('href="/legislators/1"')
@@ -120,10 +120,41 @@ it('does not give the first day we have as the start of a role that may be older
   const says = 'מתחילת הכנסת ה־25 או לפני כן, עד 29 בדצמ׳ 2022'
   const profile = text(page({ service: [], roles: [role('ראש הממשלה', early)] }))
   const ministry = text(render(<Routes><Route path="/ministries/:id" element={<MinistryPage />} /></Routes>, '/ministries/4', null, [
-    [['ministry', '4'], { id: 4, name: 'משרד', checked_on: null, holders: [holder('דנה לוי', early)] }]]))
+    [['ministry', '4'], { id: 4, field_moved_to: null, name: 'משרד', checked_on: null, holders: [holder('דנה לוי', early)] }]]))
   for (const html of [profile, ministry]) {
     expect(html).toContain(says)
     expect(html).not.toContain('15 בנוב׳ 2022 עד')
   }
   expect(text(page({ service: [], roles: [role('שר האוצר', { start: '2022-12-29', end: '2023-01-05' })] }))).toContain('29 בדצמ׳ 2022 עד 5 בינו׳ 2023')
+})
+
+it('never gives the first day of the 25th Knesset as the start of service', () => {
+  const levin = { first_name: 'יריב', last_name: 'לוין', service: [{ start: '2022-11-15', end: null }], factions: [{ id: 5, term: 25, name: 'הליכוד', start: '2022-11-15', end: '2026-11-10' }] }
+  const lapid = { first_name: 'יאיר', last_name: 'לפיד', service: [{ start: '2022-11-15', end: '2026-12-15' }], factions: [] }
+  const joined = { service: [{ start: '2023-02-01', end: null }], factions: [] }
+  const [a, b, c] = [levin, lapid, joined].map((m) => text(page(m)))
+  expect(a).toContain('כהונה בכנסת מאז הכנסת ה־25 מתחילת הכנסת ה־25 כהונה בכנסות קודמות עוד לא מוצגת כאן.')
+  expect(a).toContain('הליכוד, 15 בנוב׳ 2022 עד 10 בנוב׳ 2026')
+  expect(b).toContain('מתחילת הכנסת ה־25 עד 15 בדצמ׳ 2026')
+  expect(b).not.toContain('15 בנוב׳ 2022')
+  expect(c).toContain('מ־1 בפבר׳ 2023 כהונה בכנסות קודמות')
+})
+
+it('says when a ministry has no minister, and where its field went', () => {
+  const show = (holders: Holder[], moved: Ministry['field_moved_to'] = null) =>
+    render(<Routes><Route path="/ministries/:id" element={<MinistryPage />} /></Routes>, '/ministries/4', null, [
+      [['ministry', '4'], { id: 4, name: 'משרד העבודה', field_moved_to: moved, checked_on: null, holders }]])
+  const none = 'לא רשום כעת שר במשרד הזה. ייתכן שהמשרד נסגר, או שתחומיו עברו למשרד אחר.'
+  const past = holder('דנה לוי', { end: '2026-12-10' })
+  expect(show([past])).toContain(none)
+  expect(show([past, holder('רון בר', { kind: 'deputy_minister' })])).toContain(none)
+  expect(show([past], { id: 8, name: 'משרד העבודה והרווחה' })).toContain('href="/ministries/8"')
+  for (const now of [holder('רון בר'), holder('רון בר', { acting: true })]) expect(show([past, now])).not.toContain('לא רשום כעת')
+})
+
+it('explains the arrangements committee', () => {
+  const show = (name: string) => render(<Routes><Route path="/committees/:id" element={<CommitteePage />} /></Routes>, '/committees/3', null, [
+    [['committee', '3'], { id: 3, name, term: 26, parent: null, subcommittees: [], holders: [], checked_on: null }]])
+  expect(show('הוועדה המסדרת')).toContain('סמכויות ועדת הכנסת היו בידיה רק עד שוועדת הכנסת נבחרה.')
+  expect(show('ועדת הכספים')).not.toContain('סמכויות')
 })

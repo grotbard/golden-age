@@ -239,10 +239,12 @@ export interface Holder extends RolePeriod {
   government: number | null
 }
 export interface Ministry extends Named {
+  /** The ministry that has its field today, for one without a minister. */
+  field_moved_to: Named | null
   holders: Holder[]
   checked_on: string | null
 }
-export interface Committee extends Ministry {
+export interface Committee extends Omit<Ministry, 'field_moved_to'> {
   term: number
   parent: Named | null
   subcommittees: Named[]

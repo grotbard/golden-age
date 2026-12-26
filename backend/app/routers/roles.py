@@ -8,7 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..db import get_db
 from ..models import MEMBERS, Committee, Ministry, MinistryId, Person, Role
 from ..role_history import NOT_A_MINISTRY, Held, government_titles, history, in_government, order
-from ..schemas import CommitteeOut, Holder, MinisterOutside, MinistryOut, Named
+from ..roles import FIELD_MOVED_TO
+from ..schemas import CommitteeOut, Holder, MinisterOutside, MinistryOut, Named, PathId
 from ..sync import roles_checked_at
 from ..votes import israeli_day
 
@@ -47,7 +48,7 @@ async def list_committees(db: AsyncSession = Depends(get_db)):
 
 
 @router.get("/committees/{committee_id}", response_model=CommitteeOut)
-async def get_committee(committee_id: int, db: AsyncSession = Depends(get_db)):
+async def get_committee(committee_id: PathId, db: AsyncSession = Depends(get_db)):
     committee = await db.get(Committee, committee_id)
     if committee is None:
         raise HTTPException(404, "הוועדה לא נמצאה")
@@ -62,12 +63,17 @@ async def get_committee(committee_id: int, db: AsyncSession = Depends(get_db)):
 
 
 @router.get("/ministries/{ministry_id}", response_model=MinistryOut)
-async def get_ministry(ministry_id: int, db: AsyncSession = Depends(get_db)):
+async def get_ministry(ministry_id: PathId, db: AsyncSession = Depends(get_db)):
     ministry = await db.get(Ministry, ministry_id)
     if ministry is None or any(part in ministry.name for part in NOT_A_MINISTRY):
         raise HTTPException(404, "המשרד לא נמצא")
     roles = (await db.scalars(select(Role).join(MinistryId).where(MinistryId.ministry_id == ministry_id))).all()
-    return MinistryOut(id=ministry.id, name=ministry.name, holders=await _holders(db, roles), checked_on=await checked_on(db))
+    other = FIELD_MOVED_TO.get(ministry.name)
+    moved_to = other and await db.scalar(select(Ministry).where(Ministry.name == other).limit(1))
+    return MinistryOut(
+        id=ministry.id, name=ministry.name, field_moved_to=moved_to and Named(id=moved_to.id, name=moved_to.name),
+        holders=await _holders(db, roles), checked_on=await checked_on(db),
+    )
 
 
 @router.get("/government/without-a-page", response_model=list[MinisterOutside])

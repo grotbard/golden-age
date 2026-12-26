@@ -61,6 +61,8 @@ SAME_MINISTRY = (
 )
 FIRST_NAME = {name: names[0] for names in SAME_MINISTRY for name in names}
 WITHOUT_PORTFOLIO = "בלי תיק"
+# Ministries without a minister now whose field another one has, by their latest names. Kept by hand.
+FIELD_MOVED_TO = {"משרד העבודה": "משרד העבודה והרווחה"}
 
 # More than this share of the rows gone at once is a fault in the feed, not news.
 MOST_GONE = 0.02
@@ -105,6 +107,9 @@ def _title(kind: RoleKind, row: dict, position: str, woman: bool) -> tuple[str, 
     own = " ".join(position.split()).replace('מ"מ', "ממלאת מקום" if woman else "ממלא מקום")
     if kind in MINISTERS:
         title, odd = (duty, False) if _FITS[kind].match(duty) else (own, bool(duty))
+        # "שר משרד הבריאות" is the minister. "שר במשרד האוצר" is another title.
+        if (short := re.sub(r"^((?:ממלאת? מקום )?ה?שר[הת]?) משרד ה", r"\1 ה", title)) != title:
+            title, odd = short, True
         if row["GovMinistryName"] == WITHOUT_PORTFOLIO and WITHOUT_PORTFOLIO not in title:
             title += f" {WITHOUT_PORTFOLIO}"
         return title, odd
