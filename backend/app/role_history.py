@@ -10,6 +10,7 @@ from itertools import pairwise
 
 from .covered import FIRST_COVERED_DAY, FIRST_COVERED_TERM
 from .models import Committee, Ministry, Role, RoleKind
+from .role_corrections import ends_at_the_latest
 from .roles import HEADS, IN_COMMITTEE, MINISTERS
 
 ORDER = {kind: place for place, kind in enumerate(RoleKind)}
@@ -38,6 +39,8 @@ class Held:
     faction_name: str | None
     start: date
     end: date
+    # We only know that it ended by then.
+    at_the_latest: bool = False
 
     @property
     def runs(self) -> bool:
@@ -72,8 +75,9 @@ def _joined(roles: Iterable[Held]) -> list[Held]:
     for held in sorted(roles, key=lambda h: (str(same(h)), h.start, h.end)):
         last = result[-1] if result else None
         if last and same(last) == same(held) and (last.runs or held.start <= last.end + timedelta(days=1)):
-            # The name of the latest row.
-            result[-1] = replace(last, end=max(last.end, held.end), ministry_name=held.ministry_name,
+            # The name of the latest row, and the end of the one that ended last.
+            until = max(last, held, key=lambda h: h.end)
+            result[-1] = replace(last, end=until.end, at_the_latest=until.at_the_latest, ministry_name=held.ministry_name,
                                  term=max(last.term, held.term))
         else:
             result.append(held)
@@ -104,7 +108,7 @@ def history(roles: Iterable[Role]) -> list[Held]:
     """All roles of one person, in the order of display."""
     held = [Held(r.kind, r.title, r.acting, r.term, r.government, r.committee, ministry := _ministry(r),
                  r.feed_ministry.name if ministry else None, r.faction_id, r.faction_name,
-                 r.start_date, r.end_date) for r in roles]
+                 r.start_date, r.end_date, ends_at_the_latest(r.id, r.end_date)) for r in roles]
     # The feed also lists a prime minister as a minister called "prime minister".
     prime = {h.title for h in held if h.kind is RoleKind.prime_minister}
     held = _joined(h for h in held if not (h.kind is RoleKind.minister and h.title in prime))
@@ -129,11 +133,13 @@ def together(periods: Iterable[tuple[date, date]], apart: timedelta = timedelta(
     return result
 
 
-def without_a_minister(held: Iterable[Held]) -> list[tuple[date, date]]:
-    """The gaps of over a week between those who were ministers in one ministry, also acting ones."""
-    ministers = [(h.start, h.end) for h in held if h.kind in HEADS | {RoleKind.minister}]
-    known = together(ministers, timedelta(days=7))
-    return [(before[1], after[0]) for before, after in pairwise(known)]
+def without_a_minister(held: Iterable[Held]) -> list[tuple[date, date, bool]]:
+    """The gaps of over a week between those who were ministers in one ministry, also acting ones,
+    and whether it is only the latest day on which the gap can have started."""
+    ministers = [h for h in held if h.kind in HEADS | {RoleKind.minister}]
+    known = together([(h.start, h.end) for h in ministers], timedelta(days=7))
+    unsure = {h.end for h in ministers if h.at_the_latest}
+    return [(before[1], after[0], before[1] in unsure) for before, after in pairwise(known)]
 
 
 def main_role(held: Iterable[Held]) -> Held | None:

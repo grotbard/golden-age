@@ -8,7 +8,7 @@ import { LegislatorPage } from './LegislatorPage'
 import { LegislatorsPage } from './LegislatorsPage'
 
 const role = (title: string, more: Partial<Role> = {}): Role => ({
-  kind: 'minister', title, acting: false, term: 25, government: 37, committee: null, ministry: null, faction: null, older: false, start: '2023-01-01', end: null, maybe_earlier: false, ...more,
+  kind: 'minister', title, acting: false, term: 25, government: 37, committee: null, ministry: null, faction: null, older: false, start: '2023-01-01', end: null, maybe_earlier: false, at_the_latest: false, ...more,
 })
 const on = (name: string, more: Partial<Role> = {}) =>
   role('חברת ועדה', { kind: 'committee_member', government: null, committee: { id: 3, name, parent: null }, ...more })
@@ -74,7 +74,7 @@ it('filters the list by the government and by a committee, and shows a deputy mi
 })
 
 const holder = (name: string, more: Partial<Holder> = {}): Holder => ({
-  person_id: 1, name, is_member: true, kind: 'minister', title: 'שר האוצר', acting: false, government: 38, start: '2026-12-10', end: null, maybe_earlier: false, ...more,
+  person_id: 1, name, is_member: true, kind: 'minister', title: 'שר האוצר', acting: false, government: 38, start: '2026-12-10', end: null, maybe_earlier: false, at_the_latest: false, ...more,
 })
 it('links a holder only to a page that exists', () => {
   const data: Ministry = { id: 4, field_moved_to: null, gaps: [], name: 'משרד האוצר', checked_on: null, holders: [
@@ -191,7 +191,17 @@ it('shows all the service once the earlier Knessets were read, and says since wh
 })
 
 it('names the gaps between ministers', () => {
-  const data: Ministry = { id: 4, name: 'משרד הפנים', field_moved_to: null, checked_on: null, holders: [holder('דנה לוי')], gaps: [{ start: '2025-12-24', end: '2026-11-11' }] }
+  const data: Ministry = { id: 4, name: 'משרד הפנים', field_moved_to: null, checked_on: null, holders: [holder('דנה לוי')], gaps: [{ start: '2025-07-20', end: '2025-07-29', at_the_latest: false }, { start: '2025-10-22', end: '2026-11-11', at_the_latest: true }] }
   const html = render(<Routes><Route path="/ministries/:id" element={<MinistryPage />} /></Routes>, '/ministries/4', null, [[['ministry', '4'], data]])
-  expect(text(html)).toContain('בין 24 בדצמ׳ 2025 ל־11 בנוב׳ 2026 לא רשום במאגר שר במשרד.')
+  expect(text(html)).toMatch(/בין 20 ביולי 2025 ל־29 ביולי 2025 לא רשום במאגר שר במשרד\. ?בין 22 באוק׳ 2025 ל־11 בנוב׳ 2026 לא ידוע לנו על שר או ממלא מקום במשרד\./)
+})
+
+it('says when only the latest possible end of a role is known', () => {
+  const end = { start: '2025-07-29', end: '2025-10-20', at_the_latest: true }
+  const said = '29 ביולי 2025 עד 20 באוק׳ 2025 לכל המאוחר'
+  expect(text(page({ roles: [role('ממלא מקום שר הבריאות', { ...end, acting: true })] }))).toContain(said)
+  const data: Ministry = { id: 4, name: 'משרד הבריאות', field_moved_to: null, checked_on: null, gaps: [], holders: [holder('דנה לוי', end), holder('רון בר', { end: '2025-01-01' })] }
+  const html = text(render(<Routes><Route path="/ministries/:id" element={<MinistryPage />} /></Routes>, '/ministries/4', null, [[['ministry', '4'], data]]))
+  expect(html).toContain(said)
+  expect(html.match(/לכל המאוחר/g)).toHaveLength(1)
 })

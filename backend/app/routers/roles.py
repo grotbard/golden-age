@@ -46,6 +46,7 @@ async def _holders(db: AsyncSession, found: list[tuple[Held, Person]]) -> list[H
         person_id=person.id, name=f"{person.first_name} {person.last_name}", is_member=person.id in members,
         kind=held.kind, title=held.title, acting=held.acting, government=held.government,
         start=held.start, end=None if held.runs else held.end, maybe_earlier=held.maybe_earlier,
+        at_the_latest=held.at_the_latest,
     ) for held, person in found]
 
 
@@ -85,7 +86,7 @@ async def get_ministry(ministry_id: PathId, db: AsyncSession = Depends(get_db)):
     return MinistryOut(
         id=ministry.id, name=ministry.name, field_moved_to=moved_to and Named(id=moved_to.id, name=moved_to.name),
         holders=await _holders(db, found), checked_on=await checked_on(db),
-        gaps=[Gap(start=start, end=end) for start, end in without_a_minister(held for held, _ in found)],
+        gaps=[Gap(start=start, end=end, at_the_latest=unsure) for start, end, unsure in without_a_minister(held for held, _ in found)],
     )
 
 

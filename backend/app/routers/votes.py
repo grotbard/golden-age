@@ -117,6 +117,7 @@ def _role(held: Held, member: Person, with_page: set[int]) -> RoleOut:
         faction=next((f.faction_name for f in member.factions if f.faction_id == held.faction_id), held.faction_name),
         older=held.older,
         start=held.start, end=_end(held.end), maybe_earlier=held.maybe_earlier,
+        at_the_latest=held.at_the_latest,
     )
 
 

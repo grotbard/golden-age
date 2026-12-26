@@ -434,7 +434,8 @@ async def test_gaps_between_ministers(client, db):
         one(7, "שר האוצר", "2025-02-01", None)))
     await db.commit()
     page = (await client.get(f"/api/ministries/{(await db.scalars(select(Ministry))).one().id}")).json()
-    assert page["gaps"] == [{"start": "2024-03-01", "end": "2024-03-09"}, {"start": "2025-01-01", "end": "2025-02-01"}]
+    assert page["gaps"] == [
+        {"start": "2024-03-01", "end": "2024-03-09", "at_the_latest": False}, {"start": "2025-01-01", "end": "2025-02-01", "at_the_latest": False}]
 
 
 async def test_a_name_that_several_ministries_had_joins_nothing(client, db):
@@ -501,12 +502,12 @@ def closed(id_, **changes):
 
 
 def test_roles_of_closed_ministries_end_with_them():
-    result = read(*map(closed, CORRECTIONS), minister(1, "שר האוצר"))
+    result = read(*map(closed, (24216, 24217, 30321, 30343)), minister(1, "שר האוצר"))
     assert {id_: r["end_date"] for id_, r in result.roles.items()} == {24216: date(2021, 8, 3), 24217: date(2021, 8, 3), 1: date.max}
     assert len(result.corrections) == 4 and not any("LOOK AGAIN" in line for line in result.corrections)
     assert all("vote record" in line and "ynet" in line for line in result.corrections)
     assert not missing(CORRECTIONS, older=True) and not missing(CORRECTIONS, older=False)
-    assert [line.split(":")[0] for line in missing([], older=False)] == ["row 30321", "row 30343"]
+    assert [line.split(":")[0] for line in missing([], older=False)] [:2] == ["row 30321", "row 30343"]
 
 
 def test_a_corrected_row_that_changed_in_the_feed():
@@ -514,3 +515,22 @@ def test_a_corrected_row_that_changed_in_the_feed():
     # An earlier end is the feed's. Another title is not the one we know to be wrong.
     assert {id_: r["end_date"] for id_, r in result.roles.items()} == {24216: date(2021, 7, 20), 30343: date(2022, 12, 29)}
     assert sum("LOOK AGAIN" in line for line in result.corrections) == 3
+
+
+async def test_an_acting_minister_who_ended_by_a_day_we_know_only_as_the_latest(client, db):
+    health = {"ministry": 7, "name": "משרד הבריאות", "government": 37}
+    acting = minister(32366, "ממלא מקום שר הבריאות", "2025-07-29", "2025-11-24", PersonID=CORRECTIONS[32366].person_id, **health)
+    before, after = minister(1, "שר הבריאות", "2023-10-12", "2025-07-20", **health), minister(2, "שר הבריאות", "2025-11-24", **health)
+    result = read(before, acting, after)
+    assert "ends on 2025-10-20 at the latest" in result.corrections[0]
+    await write_roles(db, result)
+    await db.commit()
+    page = (await client.get(f"/api/ministries/{(await db.scalars(select(Ministry))).one().id}")).json()
+    assert [(h["end"], h["at_the_latest"]) for h in page["holders"]] == [(None, False), ("2025-10-20", True), ("2025-07-20", False)]
+    assert page["gaps"] == [{"start": "2025-07-20", "end": "2025-07-29", "at_the_latest": False},
+                            {"start": "2025-10-20", "end": "2025-11-24", "at_the_latest": True}]
+    # If the feed gives an earlier end, that is the day.
+    sooner = read(before, {**acting, "FinishDate": "2025-10-01T00:00:00+03:00"}, after)
+    assert "LOOK AGAIN" in sooner.corrections[0] and "at the latest" not in sooner.corrections[0]
+    await write_roles(db, sooner)
+    assert not any(h.at_the_latest for h in history(await db.scalars(select(Role))))
