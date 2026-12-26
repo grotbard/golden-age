@@ -22,7 +22,7 @@ const nav = ({ isActive }: { isActive: boolean }) =>
   `flex min-h-11 items-center border-b-[3px] pt-[3px] ${isActive ? 'border-gold font-semibold' : 'border-transparent hover:border-line'}`
 
 export function Layout() {
-  const { user, loading, logout, epoch } = useSession()
+  const { user, loading, googleEnabled, logout, epoch } = useSession()
   const place = historyEntry(useLocation())
   useScroll()
   return (
@@ -50,7 +50,8 @@ export function Layout() {
             ) : loading ? (
               // Its place, until we know who is here.
               <span aria-hidden className="btn-quiet invisible">כניסה</span>
-            ) : (
+            ) : googleEnabled !== false && (
+              // Not offered where the server has no sign-in.
               <SignInLink className="btn-quiet">כניסה</SignInLink>
             )}
           </div>

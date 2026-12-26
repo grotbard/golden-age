@@ -15,6 +15,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import SQLAlchemyError
+from starlette.datastructures import MutableHeaders
 
 from .configuration import settings
 from .db import DatabaseHandler, get_db_handler
@@ -180,6 +181,25 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+class NoIndex:
+    """With GOLDEN_NOINDEX, asks search engines to leave out every answer. Not in robots.txt: a page
+    that may not be read can still be listed by its address, and this would never be seen."""
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        async def marked(message) -> None:
+            if message["type"] == "http.response.start" and settings.noindex:
+                MutableHeaders(scope=message)["X-Robots-Tag"] = "noindex, nofollow"
+            await send(message)
+        await self.app(scope, receive, marked)
+
+
+# Last, so it is outside the others and marks their answers too.
+app.add_middleware(NoIndex)
 
 
 app.include_router(auth.router)

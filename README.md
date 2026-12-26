@@ -293,9 +293,21 @@ so both must be the addresses that visitors really use.
 The home page explains the site with one law. Set `GOLDEN_EXAMPLE_BILL` to the
 Knesset bill id of an analysed law to choose it; without one the page has no example.
 
-`render.yaml` deploys the app to Render; run the ingest and tag scripts against
-its database afterwards. Tagging always runs on a machine signed in to Claude
-Code, never on the server.
+### On Render
+
+`render.yaml` describes the site there: a free web service, and the smallest paid database at $6 a
+month plus $0.30 for 1 GB. The free database would be deleted after 30 days.
+
+- **Deploys are started by hand,** after a backup of the database, since a deploy also migrates it.
+- **The service sleeps** when nobody visits, so the first visit after a quiet time takes up to a minute.
+- **The daily sync is off,** for the same reason. The footer says when the laws were last checked, and
+  after two days that new laws may be missing.
+- **The database gets only the laws' data,** votes and roles included: never users, sessions or
+  answers. Bring `sync_runs` too, or the footer can't say when the laws were checked.
+- **Sign-in is off** without the Google settings, and the site then doesn't offer it.
+- **Search engines are asked to stay out** by `GOLDEN_NOINDEX`, until the site is announced.
+
+Tagging always runs on a machine signed in to Claude Code, never on the server.
 
 ## Not built yet
 

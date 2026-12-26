@@ -35,5 +35,8 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s \
     CMD curl -fsS http://localhost:${PORT:-8000}/api/health || exit 1
 
-# Render supplies $PORT; migrations run from the blueprint's preDeployCommand.
-CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+# Render supplies $PORT. Its free plan has no preDeployCommand, so the app migrates the database as
+# it starts (GOLDEN_RUN_MIGRATIONS in render.yaml).
+# Without the proxy's headers the log never has a visitor's address. Nothing here needs them: every
+# address the app sends is made from the settings.
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --no-proxy-headers"]
