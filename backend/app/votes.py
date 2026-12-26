@@ -313,11 +313,17 @@ async def read_votes(
 
 
 async def write_votes(db: AsyncSession, read: VotesRead) -> dict[str, int]:
-    """Replace all members and votes. The caller commits."""
-    for table in (VoteRecord, FinalVote, ServicePeriod, FactionMembership, Legislator):
+    """Replace all votes and periods, and update the members in place, so that what else is
+    stored about them stays. The caller commits."""
+    for table in (VoteRecord, FinalVote, ServicePeriod, FactionMembership):
         await db.execute(delete(table))
-    db.add_all(read.members.values())
+    await db.execute(delete(Legislator).where(Legislator.id.not_in(read.members)))
+    # Loaded at once and kept, so that no merge has to ask for its member.
+    stored = (await db.scalars(select(Legislator).execution_options(populate_existing=True))).all()
+    for member in read.members.values():
+        await db.merge(member)
     await db.flush()
+    del stored
     now = datetime.now(timezone.utc)
     for law in await db.scalars(select(Decision).where(COVERED)):
         bill = int(law.external_id)
