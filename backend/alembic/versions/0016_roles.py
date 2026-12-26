@@ -68,12 +68,11 @@ def upgrade() -> None:
     )
     for column in ('person_id', 'committee_id', 'ministry_id'):
         op.create_index(f'ix_roles_{column}', 'roles', [column])
-    op.add_column('sync_runs', sa.Column('roles_checked_at', sa.DateTime(timezone=True)))
+    op.create_table('role_reads', sa.Column('read_at', sa.DateTime(timezone=True), primary_key=True))
 
 
 def downgrade() -> None:
-    op.drop_column('sync_runs', 'roles_checked_at')
-    for table in ('roles', 'ministry_ids', 'ministries', 'committees'):
+    for table in ('role_reads', 'roles', 'ministry_ids', 'ministries', 'committees'):
         op.drop_table(table)
     # Ministers who were never members are here only for their roles.
     op.execute("DELETE FROM people WHERE id NOT IN (SELECT legislator_id FROM service_periods)")

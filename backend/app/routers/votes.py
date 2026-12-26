@@ -9,7 +9,7 @@ from sqlalchemy.orm import selectinload
 
 from ..db import get_db
 from ..models import MEMBERS, Decision, FinalVote, Person, Role, VoteMethod, VoteRecord, VoteResult
-from ..role_history import Held, history, in_government, main_role
+from ..role_history import Held, government_titles, history, in_government, main_role
 from ..schemas import (
     CommitteeRef, MainRole, Named, RoleOut,
     FactionPeriod, FactionVotes, FinalVoteOut, LawVoteItem, LawVoteOut, LegislatorListItem,
@@ -101,6 +101,7 @@ def _now(held: list[Held]) -> dict:
     where = first and (first.committee or first.ministry)
     return {
         "role": first and MainRole(kind=first.kind, title=first.title, at=where and where.name),
+        "government_titles": government_titles(held),
         "in_government": in_government(held),
         "committees": sorted({h.committee.id for h in held if h.runs and h.committee}),
     }

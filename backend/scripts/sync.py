@@ -2,6 +2,7 @@
 
     python -m scripts.sync --db golden_age
     python -m scripts.sync --db golden_age --older   # the first import of the older Knessets
+    python -m scripts.sync --db golden_age --roles   # only the roles that people held
     python -m scripts.sync --report        # print the last report again; only reads
 """
 
@@ -12,7 +13,8 @@ import sys
 from app.db import get_db_handler
 from app.models import SyncOutcome, SyncRun
 from app.older import not_read
-from app.sync import last_report, run_older, run_sync
+from app.roles import RolesRead
+from app.sync import last_report, run_older, run_roles, run_sync
 from scripts.target import add_target, confirm_target
 
 
@@ -100,6 +102,29 @@ async def import_older() -> int:
     return 0
 
 
+def role_lines(read: RolesRead, counts: dict[str, int]) -> list[str]:
+    out = [f"{counts['roles']} roles: {counts['new']} new, {counts['changed']} changed, {counts['gone']} gone."]
+    for title, rows in (("Left out", read.left_out), ("Titles that don't fit their position", read.odd_titles)):
+        if rows:
+            out += ["", f"{title} ({len(rows)})", *(f"- {row}" for row in rows)]
+    return out
+
+
+async def import_roles() -> int:
+    try:
+        result = await run_roles()
+    except Exception as exc:  # noqa: BLE001 - the command says what went wrong
+        print(f"FAILED, and nothing was saved. {type(exc).__name__}: {exc}")
+        return 1
+    finally:
+        await get_db_handler().dispose()
+    if result is None:
+        print("Nothing was done: another sync is running.")
+        return 1
+    print("\n".join(role_lines(*result)))
+    return 0
+
+
 async def main(report_only: bool) -> int:
     handler = get_db_handler()
     if report_only:
@@ -120,10 +145,12 @@ async def main(report_only: bool) -> int:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     add_target(parser)
-    parser.add_argument("--report", action="store_true", help="print the last report and do nothing else")
-    parser.add_argument("--older", action="store_true",
-                        help="read every Knesset before the 25th that wasn't read in the last day, and nothing else")
+    only = parser.add_mutually_exclusive_group()
+    only.add_argument("--report", action="store_true", help="print the last report and do nothing else")
+    only.add_argument("--roles", action="store_true", help="read the roles that people held, and nothing else")
+    only.add_argument("--older", action="store_true",
+                      help="read every Knesset before the 25th that wasn't read in the last day, and nothing else")
     args = parser.parse_args()
     if not args.report:
         confirm_target(args.db)
-    sys.exit(asyncio.run(import_older() if args.older and not args.report else main(args.report)))
+    sys.exit(asyncio.run(import_older() if args.older else import_roles() if args.roles else main(args.report)))

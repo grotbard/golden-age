@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { api } from './api'
-import type { Axis, Checked, Committee, Coverage, Law, LawDetail, LawVote, Legislator, LegislatorItem, Ministry, Named, SentLaw, Summaries, Trends } from './types'
+import type { Axis, Checked, Committee, Coverage, Law, LawDetail, LawVote, Legislator, LegislatorItem, MinisterWithoutPage, Ministry, Named, SentLaw, Summaries, Trends } from './types'
 
 export const useAxes = () =>
   useQuery({ queryKey: ['axes'], queryFn: () => api.get<Axis[]>('/api/axes') })
@@ -48,3 +48,5 @@ export const useCommittee = (id: string) =>
   useQuery({ queryKey: ['committee', id], queryFn: () => api.get<Committee>(`/api/committees/${id}`) })
 export const useMinistry = (id: string) =>
   useQuery({ queryKey: ['ministry', id], queryFn: () => api.get<Ministry>(`/api/ministries/${id}`) })
+export const useMinistersWithoutPage = () =>
+  useQuery({ queryKey: ['ministers-without-page'], queryFn: () => api.get<MinisterWithoutPage[]>('/api/government/without-a-page') })

@@ -43,7 +43,7 @@ const MEMBER: Legislator = {
   id: 1, first_name: 'דנה', last_name: 'לוי', factions: [faction(5, 25, 'סיעה א'), faction(9, 26, 'סיעה א')],
   service: [{ start: '2022-11-15', end: null }], totals: { for: 1, against: 0, abstained: 0, present: 0, recorded: 1 },
   votes: [{ law_id: 7, title: 'חוק שבע', date: '2024-03-13', result: 'for' }, { law_id: 8, title: 'חוק שמונה', date: '2024-03-12', result: null }],
-  replaced: [], roles: [], checked_on: null, role: null, in_government: false, committees: [],
+  replaced: [], roles: [], checked_on: null, role: null, in_government: false, government_titles: [], committees: [],
 }
 const VIEWS = { economy: { position: 2, importance: 1 } }
 const page = (query = '', positions: typeof VIEWS | null = null) =>

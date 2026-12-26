@@ -77,7 +77,8 @@ ranking of a person.
 
 A member's page lists what they did in the Knesset and the government since the 25th
 Knesset, in the feed's words. `/committees/:id` and `/ministries/:id` list everyone who
-held a role there. Only the daily sync fills them, so they are empty until its first run.
+held a role there. The daily sync fills them, and so does `scripts.sync --roles`, which
+reads nothing else. Until one of them ran, a profile says that the roles weren't loaded.
 
 - `app/roles.py` reads and stores the feed's rows, one for one. A row it can't place is
   left out and named in the sync's report, and nothing is saved if more than 2% of the
@@ -136,6 +137,7 @@ waits to be read again. The report says what waits for a person:
 cd backend
 .venv/bin/python -m scripts.sync --db golden_age   # run now, about 4 minutes
 .venv/bin/python -m scripts.sync --report          # print the last report again
+.venv/bin/python -m scripts.sync --db golden_age --roles   # only the roles people held; not a daily check
 ```
 
 ### Older Knessets

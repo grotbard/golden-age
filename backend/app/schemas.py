@@ -293,6 +293,13 @@ class MinistryOut(BaseModel):
     checked_on: date | None
 
 
+class MinisterOutside(BaseModel):
+    """Is in the government now, and has no page."""
+
+    name: str
+    titles: list[str]
+
+
 class LegislatorListItem(BaseModel):
     id: int
     first_name: str
@@ -300,6 +307,8 @@ class LegislatorListItem(BaseModel):
     factions: list[FactionPeriod]
     # The first of what they do now, if anything beyond being a member.
     role: MainRole | None = None
+    # All they hold in the government now, also as a deputy minister.
+    government_titles: list[str] = []
     in_government: bool = False
     # Those they are on now, by id.
     committees: list[int] = []

@@ -1,7 +1,8 @@
 import { useDeferredValue } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { ListSkeleton, LoadError } from '../components/Notes'
-import { useCommittees, useLegislators } from '../lib/queries'
+import { FIRST_COVERED_TERM } from '../lib/covered'
+import { useCommittees, useLegislators, useMinistersWithoutPage } from '../lib/queries'
 import type { LegislatorItem } from '../lib/types'
 import { useTitle } from '../lib/useTitle'
 import { latestFaction } from '../lib/votes'
@@ -20,6 +21,7 @@ export function LegislatorsPage() {
   const committee = params.get('committee') ?? ''
   const government = params.get('government') ?? ''
   const committees = useCommittees().data ?? []
+  const missing = useMinistersWithoutPage().data ?? []
   const query = useDeferredValue(search)
 
   function filter(key: 'q' | 'faction' | 'committee' | 'government', value: string) {
@@ -100,11 +102,17 @@ export function LegislatorsPage() {
                   <Link to={`/legislators/${m.id}`} className="inline-block py-1 text-lg font-semibold decoration-gold decoration-[3px] underline-offset-4 hover:underline">
                     {m.first_name} {m.last_name}
                   </Link>
-                  {m.role && <p>{m.role.title}{m.role.kind === 'committee_chair' && `, ${m.role.at}`}</p>}
+                  {m.government_titles.length > 0 ? <p>{m.government_titles.join(' · ')}</p>
+                    : m.role && <p>{m.role.title}{m.role.kind === 'committee_chair' && `, ${m.role.at}`}</p>}
                   <p className="text-sm text-ink-soft">{latestFaction(m.factions)?.name}</p>
                 </li>
               ))}
             </ul>
+            {government === 'members' && missing.length > 0 && (
+              <p className="mt-4">
+                בממשלה גם, בלי פרופיל באתר כי לא כיהנו בכנסת מאז הכנסת ה־{FIRST_COVERED_TERM}: {missing.map((p) => `${p.name} (${p.titles.join(' · ')})`).join(', ')}.
+              </p>
+            )}
           </>
         )}
     </div>

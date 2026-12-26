@@ -6,7 +6,7 @@ A row we can't place is left out and named in the report, never guessed, and the
 import re
 from dataclasses import dataclass, field
 
-from datetime import date
+from datetime import date, datetime, timezone
 
 import httpx
 from sqlalchemy import delete, select
@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .covered import FIRST_COVERED_TERM
 from .knesset import read_list
-from .models import MEMBERS, Committee, Ministry, MinistryId, Person, Role, RoleKind
+from .models import MEMBERS, Committee, Ministry, MinistryId, Person, Role, RoleKind, RoleRead
 from .votes import israeli_day
 
 # The feed's ids of its positions.
@@ -251,4 +251,5 @@ async def write_roles(db: AsyncSession, read: RolesRead) -> dict[str, int]:
         select(Role.ministry_id).where(Role.ministry_id.is_not(None)))))
     await db.execute(delete(Ministry).where(Ministry.id.not_in(select(MinistryId.ministry_id))))
     await db.execute(delete(Person).where(~MEMBERS, Person.id.not_in(select(Role.person_id))))
+    db.add(RoleRead(read_at=datetime.now(timezone.utc)))
     return {"roles": len(read.roles), "new": new, "changed": changed, "gone": len(gone)}

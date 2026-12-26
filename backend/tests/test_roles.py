@@ -191,3 +191,53 @@ async def test_a_member_of_a_subcommittee_who_is_not_on_its_parent(client, db):
     answer = await client.get("/api/legislators/1")
     assert answer.status_code == 200
     assert answer.json()["roles"][0]["committee"] == {"id": 2, "name": "ועדת משנה", "parent": "ועדת הכספים"}
+
+
+async def test_a_role_with_a_ministry_to_show_comes_first(db):
+    held = await shown(
+        db, minister(1, "שרת התיירות", "2026-12-10", ministry=7, name="משרד התיירות"),
+        minister(2, "השרה המקשרת בין הממשלה לבין הכנסת", "2026-12-14", ministry=8, name="השרה המקשרת בין הממשלה לכנסת"),
+        minister(3, "ממלאת מקום שר הפנים", "2026-12-15", ministry=9, name="משרד הפנים"))
+    assert [h.title for h in held] == ["שרת התיירות", "השרה המקשרת בין הממשלה לבין הכנסת", "ממלאת מקום שר הפנים"]
+    assert main_role(held).title == "שרת התיירות"
+
+
+async def in_the_list(client, db, *rows):
+    db.add(Person(id=1, first_name="דנה", last_name="כהן", service=[ServicePeriod(start_date=date(2022, 11, 15), end_date=date.max)]))
+    await db.commit()
+    await write_roles(db, read(*rows))
+    await db.commit()
+    return (await client.get("/api/legislators")).json()[0]
+
+
+async def test_the_list_has_every_title_in_the_government(client, db):
+    member = await in_the_list(
+        client, db, minister(1, "ראש הממשלה", position=45, ministry=1, name="משרד ראש הממשלה"),
+        minister(2, "ראש הממשלה", ministry=1, name="משרד ראש הממשלה"), minister(3, "השר לשירותי דת", ministry=2, name="המשרד לשירותי דת"),
+        minister(4, "שר הפנים", ministry=3, name="משרד הפנים"), minister(5, "שר האוצר", end="2024-01-01"), row(6, 42, CommitteeID=1))
+    assert member["government_titles"] == ["ראש הממשלה", "השר לשירותי דת", "שר הפנים"] and member["in_government"]
+
+
+async def test_the_list_names_deputies_and_keeps_the_main_role_of_others(client, db):
+    member = await in_the_list(client, db, minister(1, "סגן שר במשרד הפנים", position=40), row(2, 41, CommitteeID=1))
+    assert member["government_titles"] == ["סגן שר במשרד הפנים"]
+    assert member["role"]["kind"] == "deputy_minister" and not member["in_government"]
+
+
+@pytest.mark.parametrize("missing", [0, 1, 2])
+async def test_ministers_without_a_page_are_named(client, db, missing):
+    ron = {"PersonID": 2, "KNS_Person": MAN}
+    noa = {"PersonID": 3, "KNS_Person": {"FirstName": "נועה", "LastName": "אור", "GenderDesc": "נקבה"}}
+    rows = [
+        minister(1, "שרת האוצר"),
+        # Neither a deputy, nor a minister of the past, nor someone on a committee.
+        minister(2, "סגן שר במשרד הפנים", position=40, PersonID=4, KNS_Person=MAN),
+        minister(3, "שר הפנים", end="2024-01-01", PersonID=5, KNS_Person=MAN), row(4, 42, CommitteeID=1, PersonID=6, KNS_Person=MAN)]
+    if missing:
+        rows += [minister(5, "השר המקשר בין הממשלה לבין הכנסת", ministry=8, name="משרד הקשר בין הממשלה לכנסת", **ron),
+                 minister(6, "שר העלייה", ministry=9, name="משרד העלייה", **ron)]
+    if missing == 2:
+        rows.append(minister(7, "שרת התרבות", ministry=10, name="משרד התרבות", **noa))
+    await in_the_list(client, db, *rows)
+    noa_out, ron_out = {"name": "נועה אור", "titles": ["שרת התרבות"]}, {"name": "רון לוי", "titles": ["שר העלייה", "השר המקשר בין הממשלה לבין הכנסת"]}
+    assert (await client.get("/api/government/without-a-page")).json() == [[], [ron_out], [noa_out, ron_out]][missing]

@@ -39,7 +39,9 @@ const Lines = ({ roles }: { roles: Role[] }) => (
 /** What someone did, by government and by Knesset, the latest first. The server joins and orders the roles. */
 export function RoleHistory({ member }: { member: Legislator }) {
   const { roles, checked_on } = member
-  if (!checked_on && roles.length === 0) return null
+  if (!checked_on && roles.length === 0) {
+    return <section><h2 className="text-heading">תפקידים</h2><p className="mt-3 text-lg">התפקידים עוד לא נטענו.</p></section>
+  }
   const title = (r: Role) => (r.government !== null ? `הממשלה ה־${r.government}` : `הכנסת ה־${r.term}`)
   const latest = (rows: Role[]) => rows.reduce((day, r) => (r.start > day ? r.start : day), '')
   const groups = [...new Set(roles.map(title))].map((name) => ({ name, rows: roles.filter((r) => title(r) === name) }))

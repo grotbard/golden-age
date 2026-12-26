@@ -22,7 +22,7 @@ from .configuration import settings
 from .covered import COVERED
 from .db import DatabaseHandler, get_db_handler
 from .knesset import LawChange, LawChanges, absent, apply_lists, as_utc, read_laws, read_moved, write_laws
-from .models import ALSO_UNCONFIRMED, Decision, FinalVote, SyncOutcome, SyncRun
+from .models import ALSO_UNCONFIRMED, Decision, FinalVote, RoleRead, SyncOutcome, SyncRun
 from .older import DAILY_LIMIT_SECONDS, OlderResult, due_in_a_row, due_today, not_read, read_older
 from .open_questions import missing_laws, what_to_check
 from .repeals import InvalidRepeal
@@ -87,7 +87,6 @@ class _Run:
         self.changed_votes: list[int] = []
         self.older = OlderResult()
         self.roles: RolesRead | None = None
-        self.roles_checked_at: datetime | None = None
 
     async def attempt[T](self, step: str, work: Awaitable[T]) -> T | None:
         try:
@@ -140,8 +139,7 @@ class _Run:
             await self.attempt("counts", self.write(lambda db: write_bill_counts(db, counts)))
         if roles is not None:
             self.roles = roles
-            if await self.attempt("roles", self.write(lambda db: write_roles(db, roles))) is not None:
-                self.roles_checked_at = datetime.now(timezone.utc)
+            await self.attempt("roles", self.write(lambda db: write_roles(db, roles)))
 
     async def _laws(self, db: AsyncSession, bills: list[dict]) -> LawChanges:
         result = await write_laws(db, bills)
@@ -286,7 +284,6 @@ async def run_sync(client: httpx.AsyncClient | None = None) -> SyncRun | None:
                 record = await db.get_one(SyncRun, id_)
                 record.failed = run.failed
                 record.laws_checked_at = run.laws_checked_at
-                record.roles_checked_at = run.roles_checked_at
                 record.new, record.changed, record.missing = (run.counts.get(k) for k in ("new", "changed", "missing"))
                 record.feed_count = run.feed_count
                 record.our_count = await db.scalar(select(func.count()).select_from(Decision).where(
@@ -340,7 +337,7 @@ async def laws_checked_at(db: AsyncSession) -> datetime | None:
 
 
 async def roles_checked_at(db: AsyncSession) -> datetime | None:
-    return as_utc(await db.scalar(select(func.max(SyncRun.roles_checked_at))))
+    return as_utc(await db.scalar(select(func.max(RoleRead.read_at))))
 
 
 async def last_report(db: AsyncSession) -> SyncRun | None:
@@ -385,3 +382,18 @@ async def run_older(client: httpx.AsyncClient | None = None) -> OlderResult | No
             terms = await due_in_a_row(db)
         async with client or feed_client() as feed:
             return await read_older(handler, feed, terms, None)
+
+
+async def run_roles(client: httpx.AsyncClient | None = None) -> tuple[RolesRead, dict[str, int]] | None:
+    """The roles alone. Not a daily check, so `sync_runs` has no row of it and the next check is
+    due as before. None if a sync is running now; if it fails, nothing is saved."""
+    handler = get_db_handler()
+    async with only_one(handler) as alone:
+        if not alone:
+            return None
+        async with asyncio.timeout(STEP_LIMIT_SECONDS), client or feed_client() as feed:
+            read = await read_roles(feed)
+            async with handler.session() as db:
+                counts = await write_roles(db, read)
+                await db.commit()
+            return read, counts

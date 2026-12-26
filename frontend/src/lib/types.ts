@@ -244,6 +244,11 @@ export interface Committee extends Ministry {
   subcommittees: Named[]
 }
 
+/** In the government now, and never a member since the Knesset we begin with. */
+export interface MinisterWithoutPage {
+  name: string
+  titles: string[]
+}
 export interface LegislatorItem {
   id: number
   first_name: string
@@ -251,6 +256,8 @@ export interface LegislatorItem {
   factions: FactionPeriod[]
   /** The first of what they do now, beyond being a member. */
   role: { kind: RoleKind; title: string; at: string | null } | null
+  /** Every title held in the government now, also of a deputy minister. */
+  government_titles: string[]
   /** Ministers and the prime minister, without deputy ministers. */
   in_government: boolean
   /** Those they are on now, by id. */

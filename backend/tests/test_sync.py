@@ -5,20 +5,20 @@ from datetime import date, datetime, timedelta, timezone
 
 import httpx
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 
 from app import knesset, open_questions, repeals, rulings, sync, validity, votes
 from app.configuration import settings
 from app.known_validity import KnownValidity
 from app.main import app, lifespan
 from app.models import (
-    BillCounts, Decision, DecisionAnalysis, FinalVote, KnessetSession, PoliticalProfile, Repeal, Scope, SyncOutcome, SyncRun,
+    BillCounts, Decision, DecisionAnalysis, FinalVote, KnessetSession, PoliticalProfile, Repeal, Role, RoleRead, Scope, SyncOutcome, SyncRun,
     User, Validity, VoteRecord, VoteResult,
 )
 from app.repeals import KnownRepeal
-from app.sync import failing, next_run_at, run_sync
+from app.sync import failing, next_run_at, run_roles, run_sync
 from app.votes import FINAL_VOTE, ROUND_DAYS, StoredVote, must_read
-from scripts.sync import lines
+from scripts.sync import import_roles, lines, role_lines
 
 UTC = timezone.utc
 LAWS = 120  # so that one law is under 1%
@@ -527,7 +527,8 @@ async def test_roles_are_a_step_of_their_own(feed, db, client):
     assert first
     feed.down = {"KNS_Committee": 500}
     run = await feed.sync()
-    assert list(run.failed) == ["roles"] and run.laws_checked_at and run.roles_checked_at is None
+    assert list(run.failed) == ["roles"] and run.laws_checked_at
+    assert await count(db, RoleRead) == 1
     page = (await client.get("/api/legislators/1")).json()
     assert [r["title"] for r in page["roles"]] == ["שרת האוצר"] and page["checked_on"] == first
 
@@ -552,3 +553,59 @@ async def test_a_minister_who_left_the_knesset_stays_a_person_and_is_no_member(f
         assert {(h["name"], h["is_member"]) for h in holders} == {("דנה כהן", True), ("רון לוי", False)}
     vote = (await client.get(f"/api/laws/{(await law(db, 1)).id}/vote")).json()["vote"]
     assert [m["id"] for f in vote["factions"] for m in f["members"]] == [1]
+
+
+async def everything_else(db) -> list:
+    db.expire_all()
+    found = []
+    for model in (Decision, FinalVote, VoteRecord, KnessetSession, BillCounts, SyncRun):
+        found += [[getattr(row, c.key) for c in model.__table__.columns] for row in await db.scalars(
+            select(model).order_by(*model.__table__.primary_key))]
+    return found
+
+
+async def test_the_roles_alone_are_not_a_daily_check(feed, db, client, monkeypatch, capsys):
+    def only_roles():
+        return run_roles(httpx.AsyncClient(transport=httpx.MockTransport(feed.answer)))
+    before, due = await everything_else(db), await next_run_at(db)
+    checked = (await client.get("/api/checked")).json()
+    feed.roles = [feed.role(10, 57, DutyDesc="שרת הבריאות", GovMinistryID=5, GovMinistryName="משרד הבריאות", GovernmentNum=37),
+                  feed.role(11, 999, DutyDesc="תפקיד חדש"),
+                  feed.role(12, 50, DutyDesc="סדן ראש הממשלה", GovMinistryID=6, GovMinistryName="משרד ראש הממשלה", GovernmentNum=37)]
+    feed.bills[500] = feed.bill(500, "חדש")
+    feed.asked.clear()
+    read, counts = await only_roles()
+    assert counts == {"roles": 2, "new": 1, "changed": 1, "gone": 0}
+    text = "\n".join(role_lines(read, counts))
+    assert "2 roles: 1 new, 1 changed, 0 gone." in text and "position 999" in text and "סדן ראש הממשלה" in text
+    assert {asked.split()[0] for asked in feed.asked} == {"KNS_Position", "KNS_Committee", "KNS_PersonToPosition"}
+    assert await count(db, RoleRead) == 2
+    assert await everything_else(db) == before and await next_run_at(db) == due
+    assert (await client.get("/api/checked")).json() == checked
+
+    # A failure saves nothing, not even the day, and the command ends with an error.
+    feed.down = {"KNS_Committee": 500}
+    monkeypatch.setattr("scripts.sync.run_roles", only_roles)
+    async def stay_open(_):
+        pass
+    monkeypatch.setattr("app.db.DatabaseHandler.dispose", stay_open)
+    assert await import_roles() == 1
+    assert "FAILED, and nothing was saved" in capsys.readouterr().out
+    assert await count(db, RoleRead) == 2 and await count(db, Role) == 2
+
+
+async def test_the_roles_alone_on_a_site_that_was_never_checked(feed, db, client):
+    await db.execute(delete(SyncRun))
+    await db.execute(delete(RoleRead))
+    await db.commit()
+    assert (await client.get("/api/legislators/1")).json()["checked_on"] is None
+    assert await run_roles(httpx.AsyncClient(transport=httpx.MockTransport(feed.answer)))
+    assert (await client.get("/api/legislators/1")).json()["checked_on"]
+    assert await next_run_at(db) is None, "the first daily check is still due now"
+
+
+async def test_the_command_says_when_a_sync_is_running(monkeypatch, capsys):
+    async def busy():
+        return None
+    monkeypatch.setattr("scripts.sync.run_roles", busy)
+    assert await import_roles() == 1 and "another sync is running" in capsys.readouterr().out

@@ -251,8 +251,6 @@ class SyncRun(Base):
     outcome: Mapped[SyncOutcome] = mapped_column(Enum(SyncOutcome, native_enum=False, length=16))
     # Set once the laws were read and written, whatever happened to the other steps.
     laws_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # Set once the roles were read and written.
-    roles_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # {step: what went wrong}
     failed: Mapped[dict] = mapped_column(Json, default=dict)
     new: Mapped[int | None] = mapped_column(Integer)
@@ -566,6 +564,15 @@ class Committee(Base):
     parent_id: Mapped[int | None] = mapped_column(ForeignKey("committees.id"))
     # Two, since the way from a role to its committee counts as the first.
     parent: Mapped[Committee | None] = relationship(remote_side=id, lazy="joined", join_depth=2)
+
+
+class RoleRead(Base):
+    """When the roles were read, saved together with them. Not in `sync_runs`, since they can be
+    read without the rest, and that isn't a daily check."""
+
+    __tablename__ = "role_reads"
+
+    read_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
 
 
 class Ministry(Base):

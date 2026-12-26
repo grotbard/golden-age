@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
 from .models import Committee, Ministry, Role, RoleKind
-from .roles import HEADS, IN_COMMITTEE
+from .roles import HEADS, IN_COMMITTEE, MINISTERS
 
 ORDER = {kind: place for place, kind in enumerate(RoleKind)}
 # The feed's types. The arrangements committee is a special one.
@@ -75,7 +75,9 @@ def _without(member: Held, chairs: list[Held]) -> list[Held]:
 
 def order(held: Held) -> tuple:
     rank = COMMITTEE_ORDER.get(held.committee.kind, 4) if held.committee else 0
-    return (ORDER[held.kind], held.acting, rank, -held.start.toordinal(), held.title,
+    # A minister's title without a ministry to show says less than one with it.
+    bare = held.kind is RoleKind.minister and held.ministry is None
+    return (ORDER[held.kind], held.acting, bare, rank, -held.start.toordinal(), held.title,
             held.committee.name if held.committee else "")
 
 
@@ -99,6 +101,11 @@ def history(roles: Iterable[Role]) -> list[Held]:
 def main_role(held: Iterable[Held]) -> Held | None:
     """The first role that runs now. Being on a committee without chairing it isn't one."""
     return next((h for h in held if h.runs and (h.kind not in IN_COMMITTEE or h.kind is RoleKind.committee_chair)), None)
+
+
+def government_titles(held: Iterable[Held]) -> list[str]:
+    """Every title that someone holds in the government now, also as a deputy minister."""
+    return list(dict.fromkeys(h.title for h in held if h.runs and h.kind in HEADS | MINISTERS))
 
 
 def in_government(held: Iterable[Held]) -> bool:

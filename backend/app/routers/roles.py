@@ -7,8 +7,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db import get_db
 from ..models import MEMBERS, Committee, Ministry, MinistryId, Person, Role
-from ..role_history import NOT_A_MINISTRY, Held, history, order
-from ..schemas import CommitteeOut, Holder, MinistryOut, Named
+from ..role_history import NOT_A_MINISTRY, Held, government_titles, history, in_government, order
+from ..schemas import CommitteeOut, Holder, MinisterOutside, MinistryOut, Named
 from ..sync import roles_checked_at
 from ..votes import israeli_day
 
@@ -68,3 +68,14 @@ async def get_ministry(ministry_id: int, db: AsyncSession = Depends(get_db)):
         raise HTTPException(404, "המשרד לא נמצא")
     roles = (await db.scalars(select(Role).join(MinistryId).where(MinistryId.ministry_id == ministry_id))).all()
     return MinistryOut(id=ministry.id, name=ministry.name, holders=await _holders(db, roles), checked_on=await checked_on(db))
+
+
+@router.get("/government/without-a-page", response_model=list[MinisterOutside])
+async def ministers_without_a_page(db: AsyncSession = Depends(get_db)):
+    """Who is in the government now and isn't in the list of members."""
+    by_person: dict[int, list[Role]] = defaultdict(list)
+    for role in await db.scalars(select(Role).join(Person).where(Role.end_date == date.max, ~MEMBERS)):
+        by_person[role.person_id].append(role)
+    found = [(own[0].person, held) for own in by_person.values() if in_government(held := history(own))]
+    return [MinisterOutside(name=f"{p.first_name} {p.last_name}", titles=government_titles(held))
+            for p, held in sorted(found, key=lambda f: (f[0].last_name, f[0].first_name))]
