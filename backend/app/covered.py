@@ -5,12 +5,16 @@ for the 25th on: votes, sessions, bill counts, repeals, end dates, analyses and 
 Nobody has checked whether an older law was changed, repealed or ended since.
 """
 
+from datetime import date
+
 from sqlalchemy import and_
 
 from .models import Decision, DecisionSource
 
 # The browser has the same number: frontend/src/lib/covered.ts.
 FIRST_COVERED_TERM = 25
+# The day it began.
+FIRST_COVERED_DAY = date(2022, 11, 15)
 
 
 def is_covered(term: int | None) -> bool:

@@ -19,7 +19,7 @@ from .configuration import settings
 from .knesset import ISRAEL, as_utc, read_list
 from .covered import COVERED
 from .models import (
-    Decision, FactionMembership, FinalVote, Legislator, ServicePeriod,
+    Decision, FactionMembership, FinalVote, Person, Role, ServicePeriod,
     VoteMethod, VoteRecord, VoteResult,
 )
 
@@ -108,7 +108,7 @@ def service_on(day: date, service: list[ServicePeriod]) -> str | None:
     return None
 
 
-async def _read_members(client: httpx.AsyncClient, terms: list[int]) -> list[Legislator]:
+async def _read_members(client: httpx.AsyncClient, terms: list[int]) -> list[Person]:
     codes: dict[str, int] = {}
     for position in await read_list(client, "KNS_Position"):
         name = position["Description"].strip()
@@ -146,7 +146,7 @@ async def _read_members(client: httpx.AsyncClient, terms: list[int]) -> list[Leg
         belonged = merge(factions[id_])
         check_factions(id_, belonged)
         first, last = names[id_]
-        members.append(Legislator(
+        members.append(Person(
             id=id_, first_name=first, last_name=last,
             service=[ServicePeriod(start_date=p.start, end_date=p.end) for p in merge(service[id_])],
             factions=[
@@ -178,7 +178,7 @@ async def _read_final_votes(
     return votes
 
 
-def _to_final_vote(vote: dict, rows: list[dict], members: dict[int, Legislator]) -> FinalVote:
+def _to_final_vote(vote: dict, rows: list[dict], members: dict[int, Person]) -> FinalVote:
     where = f"vote {vote['Id']} of bill {vote['ItemID']}"
     method = METHODS.get(vote["VoteMethodID"])
     if method is None:
@@ -246,7 +246,7 @@ async def stored_votes(db: AsyncSession) -> dict[int, StoredVote]:
 @dataclass
 class VotesRead:
     bills: set[int]
-    members: dict[int, Legislator]
+    members: dict[int, Person]
     # By bill.
     final: dict[int, FinalVote]
     # Votes whose results changed although the feed gave the vote no new date.
@@ -313,11 +313,18 @@ async def read_votes(
 
 
 async def write_votes(db: AsyncSession, read: VotesRead) -> dict[str, int]:
-    """Replace all members and votes. The caller commits."""
-    for table in (VoteRecord, FinalVote, ServicePeriod, FactionMembership, Legislator):
+    """Replace all votes and periods, and update the members in place, so that what else is
+    stored about them stays. The caller commits."""
+    for table in (VoteRecord, FinalVote, ServicePeriod, FactionMembership):
         await db.execute(delete(table))
-    db.add_all(read.members.values())
+    # Someone with a role stays as a person, but without a service period is no member.
+    await db.execute(delete(Person).where(Person.id.not_in(read.members), Person.id.not_in(select(Role.person_id))))
+    # Loaded at once and kept, so that no merge has to ask for its member.
+    stored = (await db.scalars(select(Person).execution_options(populate_existing=True))).all()
+    for member in read.members.values():
+        await db.merge(member)
     await db.flush()
+    del stored
     now = datetime.now(timezone.utc)
     for law in await db.scalars(select(Decision).where(COVERED)):
         bill = int(law.external_id)

@@ -5,7 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validat
 
 from .axes import AXES_BY_KEY
 from .domains import Domain
-from .models import Basis, Effect, Scope, Step, Validity, VoteMethod, VoteResult
+from .models import Basis, Effect, RoleKind, Scope, Step, Validity, VoteMethod, VoteResult
 
 
 class _Orm(BaseModel):
@@ -233,11 +233,90 @@ class LawVoteOut(BaseModel):
     vote: FinalVoteOut | None
 
 
+class Named(BaseModel):
+    """A committee or a ministry, by the id of its page."""
+
+    id: int
+    name: str
+
+
+class CommitteeRef(Named):
+    # The committee that a subcommittee belongs to.
+    parent: str | None
+
+
+class MainRole(BaseModel):
+    kind: RoleKind
+    title: str
+    # The committee or the ministry.
+    at: str | None
+
+
+class RolePeriod(Period):
+    # The role may have started before `start`, which is only the first day we have.
+    maybe_earlier: bool
+
+
+class RoleOut(RolePeriod):
+    kind: RoleKind
+    title: str
+    acting: bool
+    term: int
+    government: int | None
+    committee: CommitteeRef | None
+    ministry: Named | None
+    faction: str | None
+
+
+class Holder(RolePeriod):
+    """Who held a role in a committee or a ministry."""
+
+    person_id: int
+    name: str
+    # Whether there is a page about them: ministers who were never members have none.
+    is_member: bool
+    kind: RoleKind
+    title: str
+    acting: bool
+    government: int | None
+
+
+class CommitteeOut(BaseModel):
+    id: int
+    name: str
+    term: int
+    parent: Named | None
+    subcommittees: list[Named]
+    holders: list[Holder]
+    checked_on: date | None
+
+
+class MinistryOut(BaseModel):
+    id: int
+    name: str
+    holders: list[Holder]
+    checked_on: date | None
+
+
+class MinisterOutside(BaseModel):
+    """Is in the government now, and has no page."""
+
+    name: str
+    titles: list[str]
+
+
 class LegislatorListItem(BaseModel):
     id: int
     first_name: str
     last_name: str
     factions: list[FactionPeriod]
+    # The first of what they do now, if anything beyond being a member.
+    role: MainRole | None = None
+    # All they hold in the government now, also as a deputy minister.
+    government_titles: list[str] = []
+    in_government: bool = False
+    # Those they are on now, by id.
+    committees: list[int] = []
 
 
 class LawVoteItem(BaseModel):
@@ -248,6 +327,10 @@ class LawVoteItem(BaseModel):
 
 
 class LegislatorOut(LegislatorListItem):
+    # In the order of display.
+    roles: list[RoleOut] = []
+    # The Israeli day on which the roles were last compared with the Knesset's.
+    checked_on: date | None = None
     service: list[Period]
     totals: VoteTotals
     # Every final vote recorded by name while they served, newest first.

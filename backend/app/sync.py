@@ -22,10 +22,11 @@ from .configuration import settings
 from .covered import COVERED
 from .db import DatabaseHandler, get_db_handler
 from .knesset import LawChange, LawChanges, absent, apply_lists, as_utc, read_laws, read_moved, write_laws
-from .models import ALSO_UNCONFIRMED, Decision, FinalVote, SyncOutcome, SyncRun
+from .models import ALSO_UNCONFIRMED, Decision, FinalVote, RoleRead, SyncOutcome, SyncRun
 from .older import DAILY_LIMIT_SECONDS, OlderResult, due_in_a_row, due_today, not_read, read_older
 from .open_questions import missing_laws, what_to_check
 from .repeals import InvalidRepeal
+from .roles import RolesRead, read_roles, write_roles
 from .rulings import apply_rulings
 from .sessions import read_sessions, write_sessions
 from .validity import DISPUTED, InvalidValidity, ValidityResult
@@ -34,7 +35,7 @@ from .votes import Subject, feed_client, israeli_day, read_votes, stored_subject
 log = logging.getLogger("golden-age.sync")
 
 # The steps that read the Knesset. A run succeeds when they all do.
-STEPS = ("laws", "votes", "sessions", "counts")
+STEPS = ("laws", "votes", "sessions", "counts", "roles")
 LOCK = 4_702_518  # any number, but always the same one
 
 DUE_AFTER = timedelta(hours=20)
@@ -85,6 +86,7 @@ class _Run:
         self.other_ends: list[dict] = []
         self.changed_votes: list[int] = []
         self.older = OlderResult()
+        self.roles: RolesRead | None = None
 
     async def attempt[T](self, step: str, work: Awaitable[T]) -> T | None:
         try:
@@ -122,6 +124,7 @@ class _Run:
         votes = await self.attempt("votes", read_votes(self.client, subject, stored))
         sessions = await self.attempt("sessions", read_sessions(self.client, set(subject.terms)))
         counts = await self.attempt("counts", read_bill_counts(self.client, subject.terms))
+        roles = await self.attempt("roles", read_roles(self.client))
 
         if await self.attempt("laws", self.write(lambda db: self._laws(db, bills + moved))) is None:
             # The feed gave something we don't believe, so nothing else from it is written.
@@ -134,6 +137,9 @@ class _Run:
             await self.attempt("sessions", self.write(lambda db: write_sessions(db, sessions)))
         if counts is not None:
             await self.attempt("counts", self.write(lambda db: write_bill_counts(db, counts)))
+        if roles is not None:
+            self.roles = roles
+            await self.attempt("roles", self.write(lambda db: write_roles(db, roles)))
 
     async def _laws(self, db: AsyncSession, bills: list[dict]) -> LawChanges:
         result = await write_laws(db, bills)
@@ -184,6 +190,8 @@ class _Run:
             **{key: self.laws.get(key, []) for key in ("new", "changed", "missing", "returned")},
             "ends_to_read": [{"bill": bill, "why": why} for bill, why in sorted(self.to_read.items())],
             "votes_changed_without_a_date": self.changed_votes,
+            "roles_left_out": self.roles.left_out if self.roles else [],
+            "odd_titles": self.roles.odd_titles if self.roles else [],
             "older": self.older.report(), "older_not_read": {"late": [], "failing": [], "never": []},
             "failing": [], "waiting": [], "still_missing": [], "added_by_hand": [], "no_final_vote": [],
         }
@@ -328,6 +336,10 @@ async def laws_checked_at(db: AsyncSession) -> datetime | None:
     return as_utc(await db.scalar(select(func.max(SyncRun.laws_checked_at))))
 
 
+async def roles_checked_at(db: AsyncSession) -> datetime | None:
+    return as_utc(await db.scalar(select(func.max(RoleRead.read_at))))
+
+
 async def last_report(db: AsyncSession) -> SyncRun | None:
     return await db.scalar(
         select(SyncRun).where(SyncRun.report.is_not(None)).order_by(SyncRun.started_at.desc()).limit(1))
@@ -370,3 +382,18 @@ async def run_older(client: httpx.AsyncClient | None = None) -> OlderResult | No
             terms = await due_in_a_row(db)
         async with client or feed_client() as feed:
             return await read_older(handler, feed, terms, None)
+
+
+async def run_roles(client: httpx.AsyncClient | None = None) -> tuple[RolesRead, dict[str, int]] | None:
+    """The roles alone. Not a daily check, so `sync_runs` has no row of it and the next check is
+    due as before. None if a sync is running now; if it fails, nothing is saved."""
+    handler = get_db_handler()
+    async with only_one(handler) as alone:
+        if not alone:
+            return None
+        async with asyncio.timeout(STEP_LIMIT_SECONDS), client or feed_client() as feed:
+            read = await read_roles(feed)
+            async with handler.session() as db:
+                counts = await write_roles(db, read)
+                await db.commit()
+            return read, counts

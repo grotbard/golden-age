@@ -1,0 +1,81 @@
+from collections import defaultdict
+from datetime import date
+
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..db import get_db
+from ..models import MEMBERS, Committee, Ministry, MinistryId, Person, Role
+from ..role_history import NOT_A_MINISTRY, Held, government_titles, history, in_government, order
+from ..schemas import CommitteeOut, Holder, MinisterOutside, MinistryOut, Named
+from ..sync import roles_checked_at
+from ..votes import israeli_day
+
+router = APIRouter(prefix="/api", tags=["roles"])
+
+
+async def checked_on(db: AsyncSession) -> date | None:
+    at = await roles_checked_at(db)
+    return at and israeli_day(at)
+
+
+async def _holders(db: AsyncSession, roles: list[Role]) -> list[Holder]:
+    """Everyone with these roles: who holds one now first, then the latest."""
+    members = set(await db.scalars(select(Person.id).where(MEMBERS)))
+    by_person: dict[int, list[Role]] = defaultdict(list)
+    for role in roles:
+        by_person[role.person_id].append(role)
+    found: list[tuple[Held, Person]] = [
+        (held, own[0].person) for own in by_person.values() for held in history(own)]
+    found.sort(key=lambda f: (
+        not f[0].runs, *(order(f[0])[:2] if f[0].runs else (-f[0].end.toordinal(), *order(f[0])[:2])),
+        f[1].last_name, f[1].first_name))
+    return [Holder(
+        person_id=person.id, name=f"{person.first_name} {person.last_name}", is_member=person.id in members,
+        kind=held.kind, title=held.title, acting=held.acting, government=held.government,
+        start=held.start, end=None if held.runs else held.end, maybe_earlier=held.maybe_earlier,
+    ) for held, person in found]
+
+
+@router.get("/committees", response_model=list[Named])
+async def list_committees(db: AsyncSession = Depends(get_db)):
+    """The committees that someone is on now, for the filter of the members' list."""
+    now = select(Role.committee_id).where(Role.end_date == date.max, Role.committee_id.is_not(None))
+    return [Named(id=c.id, name=c.name)
+            for c in await db.scalars(select(Committee).where(Committee.id.in_(now)).order_by(Committee.name, Committee.id))]
+
+
+@router.get("/committees/{committee_id}", response_model=CommitteeOut)
+async def get_committee(committee_id: int, db: AsyncSession = Depends(get_db)):
+    committee = await db.get(Committee, committee_id)
+    if committee is None:
+        raise HTTPException(404, "הוועדה לא נמצאה")
+    parts = await db.scalars(select(Committee).where(Committee.parent_id == committee_id).order_by(Committee.name))
+    roles = (await db.scalars(select(Role).where(Role.committee_id == committee_id))).all()
+    return CommitteeOut(
+        id=committee.id, name=committee.name, term=committee.term,
+        parent=committee.parent and Named(id=committee.parent.id, name=committee.parent.name),
+        subcommittees=[Named(id=c.id, name=c.name) for c in parts],
+        holders=await _holders(db, roles), checked_on=await checked_on(db),
+    )
+
+
+@router.get("/ministries/{ministry_id}", response_model=MinistryOut)
+async def get_ministry(ministry_id: int, db: AsyncSession = Depends(get_db)):
+    ministry = await db.get(Ministry, ministry_id)
+    if ministry is None or any(part in ministry.name for part in NOT_A_MINISTRY):
+        raise HTTPException(404, "המשרד לא נמצא")
+    roles = (await db.scalars(select(Role).join(MinistryId).where(MinistryId.ministry_id == ministry_id))).all()
+    return MinistryOut(id=ministry.id, name=ministry.name, holders=await _holders(db, roles), checked_on=await checked_on(db))
+
+
+@router.get("/government/without-a-page", response_model=list[MinisterOutside])
+async def ministers_without_a_page(db: AsyncSession = Depends(get_db)):
+    """Who is in the government now and isn't in the list of members."""
+    by_person: dict[int, list[Role]] = defaultdict(list)
+    for role in await db.scalars(select(Role).join(Person).where(Role.end_date == date.max, ~MEMBERS)):
+        by_person[role.person_id].append(role)
+    found = [(own[0].person, held) for own in by_person.values() if in_government(held := history(own))]
+    return [MinisterOutside(name=f"{p.first_name} {p.last_name}", titles=government_titles(held))
+            for p, held in sorted(found, key=lambda f: (f[0].last_name, f[0].first_name))]

@@ -1,0 +1,129 @@
+import { Route, Routes } from 'react-router'
+import { expect, it } from 'vitest'
+import { MAY_LEAVE, NOT_ACTIVITY } from '../components/Roles'
+import type { Committee, Holder, Legislator, Ministry, Role } from '../lib/types'
+import { render } from '../test/render'
+import { CommitteePage, MinistryPage } from './HoldersPage'
+import { LegislatorPage } from './LegislatorPage'
+import { LegislatorsPage } from './LegislatorsPage'
+
+const role = (title: string, more: Partial<Role> = {}): Role => ({
+  kind: 'minister', title, acting: false, term: 25, government: 37, committee: null, ministry: null, faction: null, start: '2023-01-01', end: null, maybe_earlier: false, ...more,
+})
+const on = (name: string, more: Partial<Role> = {}) =>
+  role('חברת ועדה', { kind: 'committee_member', government: null, committee: { id: 3, name, parent: null }, ...more })
+const MEMBER: Legislator = {
+  id: 1, first_name: 'דנה', last_name: 'לוי', factions: [{ id: 5, term: 25, name: 'סיעה א', start: '2022-11-15', end: null }],
+  service: [{ start: '2022-11-15', end: null }], totals: { for: 0, against: 0, abstained: 0, present: 0, recorded: 0 }, votes: [], replaced: [],
+  roles: [], checked_on: '2026-12-26', role: null, in_government: false, government_titles: [], committees: [],
+}
+const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
+const page = (more: Partial<Legislator>, positions: { economy: { position: number; importance: number } } | null = null) =>
+  render(<Routes><Route path="/legislators/:id" element={<LegislatorPage />} /></Routes>, '/legislators/1', positions, [
+    [['legislator', '1'], { ...MEMBER, ...more }], [['laws'], []], [['axes'], []]])
+
+it('shows roles by government and by Knesset, the latest first, above the votes', () => {
+  const html = page({ roles: [
+    role('שרת החוץ', { government: 38, start: '2026-12-10', ministry: { id: 4, name: 'משרד החוץ' } }), role('שרת האוצר', { end: '2024-01-01' }),
+    on('ועדת הכספים', { end: '2023-05-01' }), role('יו"ר ועדה', { kind: 'committee_chair', government: null, committee: { id: 9, name: 'ועדת מים', parent: 'ועדת הכלכלה' } }),
+  ] })
+  const order = ['הממשלה ה־38', 'הממשלה ה־37', 'הכנסת ה־25<', 'ההצבעות הסופיות'].map((t) => html.lastIndexOf(t))
+  expect(order.every((at) => at > -1)).toBe(true)
+  expect(order).toEqual([...order].sort((a, b) => a - b))
+  expect(html).toContain('href="/ministries/4"')
+  expect(text(html)).toContain('(ועדת משנה של ועדת הכלכלה)')
+  expect(text(html)).toContain('חברות בוועדות (1)')
+  expect(html).toContain(NOT_ACTIVITY)
+  expect(html).toContain('נבדק ב־')
+})
+
+it('says apart that a minister is not in the Knesset now', () => {
+  const left = page({ service: [{ start: '2022-11-15', end: '2026-12-15' }], roles: [role('שר החוץ', { government: 38 })] })
+  expect(text(left)).toMatch(/שר החוץ .*כעת לא בין חברי הכנסת\. שרים וסגני שרים יכולים/)
+  expect(page({ roles: [role('שר החוץ')] })).not.toContain('כעת לא בין')
+  expect(page({ service: [{ start: '2022-11-15', end: '2023-01-01' }] })).not.toContain(MAY_LEAVE)
+})
+
+it('says that there are no roles only once they were read', () => {
+  expect(page({})).toContain('לא רשומים במאגר תפקידים')
+  expect(page({ checked_on: null })).not.toContain('תפקידים נוספים')
+  expect(page({ checked_on: null })).toContain('התפקידים עוד לא נטענו.')
+  expect(page({})).not.toContain('עוד לא נטענו')
+})
+
+it('is the same for every visitor', () => {
+  const roles = [role('שר החוץ'), on('ועדת הכספים')]
+  expect(page({ roles }, { economy: { position: 2, importance: 1 } })).toBe(page({ roles }))
+})
+
+it('filters the list by the government and by a committee, and shows a deputy minister', () => {
+  const others = [
+    { ...MEMBER, role: { kind: 'minister', title: 'שרת האוצר', at: 'משרד האוצר' }, in_government: true },
+    { ...MEMBER, id: 2, first_name: 'רון', role: { kind: 'deputy_minister', title: 'סגן שר במשרד האוצר', at: 'משרד האוצר' } },
+    { ...MEMBER, id: 3, first_name: 'גיל', role: { kind: 'committee_chair', title: 'יו"ר ועדה', at: 'ועדת הכספים' }, committees: [7] },
+  ]
+  const list = (query: string) => text(render(<LegislatorsPage />, `/legislators${query}`, null, [
+    [['legislators'], others], [['committees'], [{ id: 7, name: 'ועדת הכספים' }]]]))
+  expect(list('')).toContain('סגן שר במשרד האוצר')
+  expect(list('')).toMatch(/יו(&quot;|")ר ועדה, ועדת הכספים/)
+  expect(list('?government=members')).toMatch(/תוצאה אחת.*דנה לוי/)
+  expect(list('?government=members')).not.toContain('רון')
+  expect(list('?government=deputies')).toMatch(/תוצאה אחת.*רון לוי/)
+  expect(list('')).toContain('סגני שרים אינם חברי הממשלה.')
+  expect(list('?committee=7')).toMatch(/תוצאה אחת.*גיל לוי/)
+})
+
+const holder = (name: string, more: Partial<Holder> = {}): Holder => ({
+  person_id: 1, name, is_member: true, kind: 'minister', title: 'שר האוצר', acting: false, government: 38, start: '2026-12-10', end: null, maybe_earlier: false, ...more,
+})
+it('links a holder only to a page that exists', () => {
+  const data: Ministry = { id: 4, name: 'משרד האוצר', checked_on: null, holders: [
+    holder('דנה לוי'), holder('תמר בר', { person_id: 2, is_member: false, end: '2026-12-20' })] }
+  const html = render(<Routes><Route path="/ministries/:id" element={<MinistryPage />} /></Routes>, '/ministries/4', null, [[['ministry', '4'], data]])
+  expect(html).toContain('href="/legislators/1"')
+  expect(html).not.toContain('href="/legislators/2"')
+  expect(text(html)).toMatch(/כעת .*דנה לוי.*בעבר .*תמר בר/)
+  expect(html).toContain(MAY_LEAVE)
+})
+
+it('names the committee that a subcommittee belongs to', () => {
+  const data: Committee = { id: 3, name: 'ועדת מים', term: 25, parent: { id: 1, name: 'ועדת הכלכלה' }, subcommittees: [], holders: [], checked_on: null }
+  const html = render(<Routes><Route path="/committees/:id" element={<CommitteePage />} /></Routes>, '/committees/3', null, [[['committee', '3'], data]])
+  expect(text(html)).toContain('הכנסת ה־25 · ועדת משנה של ועדת הכלכלה')
+  expect(html).toContain('href="/committees/1"')
+})
+
+const listed = (query: string, member: Partial<Legislator>, missing: { name: string; titles: string[] }[] = []) =>
+  text(render(<LegislatorsPage />, `/legislators${query}`, null, [
+    [['legislators'], [{ ...MEMBER, ...member }]], [['committees'], []], [['ministers-without-page'], missing]]))
+const MINISTER = { in_government: true, role: { kind: 'minister' as const, title: 'שרת התיירות', at: 'משרד התיירות' } }
+
+it('shows every government title in the list, in the order given', () => {
+  expect(listed('', { ...MINISTER, government_titles: ['שרת התיירות', 'השרה המקשרת בין הממשלה לבין הכנסת'] }))
+    .toContain('שרת התיירות · השרה המקשרת בין הממשלה לבין הכנסת')
+  expect(listed('', { ...MINISTER, government_titles: ['ראש הממשלה', 'השר לשירותי דת', 'שר הפנים'] })).toContain('ראש הממשלה · השר לשירותי דת · שר הפנים')
+})
+
+it('names the ministers who have no page, only under the government', () => {
+  const line = 'בממשלה גם, בלי פרופיל באתר כי לא כיהנו בכנסת מאז הכנסת ה־25: '
+  const ron = { name: 'רון לוי', titles: ['שר העלייה'] }
+  const noa = { name: 'נועה אור', titles: ['שרת התרבות', 'שרת הספורט'] }
+  const show = (query: string, missing: typeof ron[]) => listed(query, { ...MINISTER, government_titles: ['שרת התיירות'] }, missing)
+  expect(show('?government=members', [ron])).toContain(`${line}רון לוי (שר העלייה).`)
+  expect(show('?government=members', [noa, ron])).toContain(`${line}נועה אור (שרת התרבות · שרת הספורט), רון לוי (שר העלייה).`)
+  expect(show('?government=members', [ron])).toContain('בממשלה 1')
+  for (const html of [show('?government=members', []), show('', [ron]), show('?government=deputies', [ron])]) expect(html).not.toContain('בממשלה גם')
+})
+
+it('does not give the first day we have as the start of a role that may be older', () => {
+  const early = { start: '2022-11-15', end: '2022-12-29', maybe_earlier: true }
+  const says = 'מתחילת הכנסת ה־25 או לפני כן, עד 29 בדצמ׳ 2022'
+  const profile = text(page({ service: [], roles: [role('ראש הממשלה', early)] }))
+  const ministry = text(render(<Routes><Route path="/ministries/:id" element={<MinistryPage />} /></Routes>, '/ministries/4', null, [
+    [['ministry', '4'], { id: 4, name: 'משרד', checked_on: null, holders: [holder('דנה לוי', early)] }]]))
+  for (const html of [profile, ministry]) {
+    expect(html).toContain(says)
+    expect(html).not.toContain('15 בנוב׳ 2022 עד')
+  }
+  expect(text(page({ service: [], roles: [role('שר האוצר', { start: '2022-12-29', end: '2023-01-05' })] }))).toContain('29 בדצמ׳ 2022 עד 5 בינו׳ 2023')
+})

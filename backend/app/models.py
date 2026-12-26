@@ -475,15 +475,18 @@ class Validity(Base):
         return "law" if self.law_url else "summary" if self.quote else "title"
 
 
-class Legislator(Base):
-    """A member of the Knesset, now or in the past."""
+class Person(Base):
+    """Someone in the Knesset or the government, now or in the past. A member of the Knesset is
+    a person with a service period (`MEMBERS`): ministers who were never members have none."""
 
-    __tablename__ = "legislators"
+    __tablename__ = "people"
 
     # The feed's person id.
     id: Mapped[int] = mapped_column(BigIntPK, primary_key=True, autoincrement=False)
     first_name: Mapped[str] = mapped_column(String(128))
     last_name: Mapped[str] = mapped_column(String(128))
+    # The feed's word. Null until the roles were read.
+    gender: Mapped[str | None] = mapped_column(String(16))
 
     # Both in order of time.
     service: Mapped[list[ServicePeriod]] = relationship(
@@ -503,7 +506,7 @@ class ServicePeriod(Base):
 
     id: Mapped[int] = mapped_column(BigIntPK, primary_key=True)
     legislator_id: Mapped[int] = mapped_column(
-        ForeignKey("legislators.id", ondelete="CASCADE"), index=True
+        ForeignKey("people.id", ondelete="CASCADE"), index=True
     )
     start_date: Mapped[date] = mapped_column(Date)
     end_date: Mapped[date] = mapped_column(Date)
@@ -516,7 +519,7 @@ class FactionMembership(Base):
 
     id: Mapped[int] = mapped_column(BigIntPK, primary_key=True)
     legislator_id: Mapped[int] = mapped_column(
-        ForeignKey("legislators.id", ondelete="CASCADE"), index=True
+        ForeignKey("people.id", ondelete="CASCADE"), index=True
     )
     # The Knesset. Each one gives its factions new ids.
     term: Mapped[int] = mapped_column(Integer)
@@ -525,6 +528,111 @@ class FactionMembership(Base):
     faction_name: Mapped[str] = mapped_column(String(255))
     start_date: Mapped[date] = mapped_column(Date)
     end_date: Mapped[date] = mapped_column(Date)
+
+
+class RoleKind(str, enum.Enum):
+    """In the order of display."""
+
+    prime_minister = "prime_minister"
+    alternate_prime_minister = "alternate_prime_minister"
+    acting_prime_minister = "acting_prime_minister"
+    deputy_prime_minister = "deputy_prime_minister"
+    minister = "minister"
+    deputy_minister = "deputy_minister"
+    speaker = "speaker"
+    acting_speaker = "acting_speaker"
+    deputy_speaker = "deputy_speaker"
+    opposition_head = "opposition_head"
+    coalition_chair = "coalition_chair"
+    faction_chair = "faction_chair"
+    committee_chair = "committee_chair"
+    committee_member = "committee_member"
+    committee_substitute = "committee_substitute"
+    committee_observer = "committee_observer"
+
+
+class Committee(Base):
+    __tablename__ = "committees"
+
+    # The feed's id. Each Knesset has new ones.
+    id: Mapped[int] = mapped_column(BigIntPK, primary_key=True, autoincrement=False)
+    name: Mapped[str] = mapped_column(Text)
+    term: Mapped[int] = mapped_column(SmallInteger)
+    # The feed's words for its type.
+    kind: Mapped[str] = mapped_column(String(64))
+    # The committee that a subcommittee belongs to.
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey("committees.id"))
+    # Two, since the way from a role to its committee counts as the first.
+    parent: Mapped[Committee | None] = relationship(remote_side=id, lazy="joined", join_depth=2)
+
+
+class RoleRead(Base):
+    """When the roles were read, saved together with them. Not in `sync_runs`, since they can be
+    read without the rest, and that isn't a daily check."""
+
+    __tablename__ = "role_reads"
+
+    read_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+
+
+class Ministry(Base):
+    """One of ours, across governments. The feed gives a ministry a new id in each."""
+
+    __tablename__ = "ministries"
+
+    id: Mapped[int] = mapped_column(BigIntPK, primary_key=True)
+    # Its latest name.
+    name: Mapped[str] = mapped_column(Text)
+
+
+class MinistryId(Base):
+    """The feed's id of a ministry in one government."""
+
+    __tablename__ = "ministry_ids"
+
+    id: Mapped[int] = mapped_column(BigIntPK, primary_key=True, autoincrement=False)
+    ministry_id: Mapped[int] = mapped_column(ForeignKey("ministries.id"), index=True)
+    name: Mapped[str] = mapped_column(Text)
+    ministry: Mapped[Ministry] = relationship(lazy="joined")
+
+
+_IN_GOVERNMENT = "kind IN ('minister', 'deputy_minister') OR kind LIKE '%prime_minister'"
+
+
+class Role(Base):
+    """One role that someone held, as the feed's row says. See app/roles.py."""
+
+    __tablename__ = "roles"
+    __table_args__ = (
+        CheckConstraint("start_date <= end_date", name="in_order"),
+        CheckConstraint("(kind LIKE 'committee_%') = (committee_id IS NOT NULL)", name="committee_of_its_roles"),
+        CheckConstraint(f"ministry_id IS NULL OR {_IN_GOVERNMENT}", name="ministry_of_its_roles"),
+        # A minister without portfolio has none.
+        CheckConstraint(f"NOT ({_IN_GOVERNMENT}) OR ministry_id IS NOT NULL OR title LIKE '%בלי תיק%'",
+                        name="minister_has_ministry"),
+        CheckConstraint("faction_id IS NULL OR kind = 'faction_chair'", name="faction_of_its_chair"),
+    )
+
+    # The feed's row id.
+    id: Mapped[int] = mapped_column(BigIntPK, primary_key=True, autoincrement=False)
+    person_id: Mapped[int] = mapped_column(ForeignKey("people.id"), index=True)
+    kind: Mapped[RoleKind] = mapped_column(
+        Enum(RoleKind, native_enum=False, length=32, create_constraint=True, name="known_kind"))
+    title: Mapped[str] = mapped_column(Text)
+    term: Mapped[int] = mapped_column(SmallInteger)
+    government: Mapped[int | None] = mapped_column(SmallInteger)
+    committee_id: Mapped[int | None] = mapped_column(ForeignKey("committees.id"), index=True)
+    ministry_id: Mapped[int | None] = mapped_column(ForeignKey("ministry_ids.id"), index=True)
+    # Standing in for a minister, which is never shown as being the minister.
+    acting: Mapped[bool] = mapped_column()
+    faction_id: Mapped[int | None] = mapped_column(Integer)
+    # Israeli days, both ends included. date.max while it runs.
+    start_date: Mapped[date] = mapped_column(Date)
+    end_date: Mapped[date] = mapped_column(Date)
+
+    person: Mapped[Person] = relationship(lazy="joined")
+    committee: Mapped[Committee | None] = relationship(lazy="joined")
+    feed_ministry: Mapped[MinistryId | None] = relationship(lazy="joined")
 
 
 class VoteMethod(str, enum.Enum):
@@ -575,7 +683,7 @@ class VoteRecord(Base):
         ForeignKey("final_votes.id", ondelete="CASCADE"), primary_key=True
     )
     legislator_id: Mapped[int] = mapped_column(
-        ForeignKey("legislators.id", ondelete="CASCADE"), primary_key=True, index=True
+        ForeignKey("people.id", ondelete="CASCADE"), primary_key=True, index=True
     )
     result: Mapped[VoteResult] = mapped_column(
         Enum(VoteResult, native_enum=False, length=16, values_callable=_values)
@@ -616,3 +724,7 @@ class BillCounts(Base):
     merged_into_passed: Mapped[int] = mapped_column(Integer)
     source_url: Mapped[str] = mapped_column(Text)
     checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+# Whoever is or was a member of the Knesset. Last, since it needs every class above.
+MEMBERS = Person.service.any()

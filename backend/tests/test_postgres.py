@@ -22,6 +22,7 @@ from app.configuration import DatabaseSettings, settings
 from app.db import DatabaseHandler, set_db_handler
 from app.knesset import write_laws
 from app.main import app
+from app.sync import only_one, run_roles
 
 from .test_admin import KEY, LAW
 from .test_sync import Feed
@@ -154,3 +155,16 @@ async def test_the_migration(owner, handler, name):
     assert alembic(name, "upgrade", "head").returncode == 0
     check = alembic(name, "check")
     assert "decision_domains" not in check.stdout + check.stderr and "confirmed" not in check.stdout + check.stderr
+
+
+async def test_the_roles_alone_wait_for_no_one(handler):
+    """They take the same lock as the sync, so nothing is read or saved while it is held."""
+    feed = Feed()
+
+    def only_roles():
+        return run_roles(httpx.AsyncClient(transport=httpx.MockTransport(feed.answer)))
+    async with only_one(handler) as alone:
+        assert alone and await only_roles() is None
+    assert feed.asked == [] and await rows(handler, "SELECT count(*) FROM role_reads") == [(0,)]
+    assert (await only_roles())[1]["new"] == 1
+    assert await rows(handler, "SELECT count(*) FROM role_reads") == [(1,)]

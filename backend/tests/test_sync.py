@@ -5,20 +5,20 @@ from datetime import date, datetime, timedelta, timezone
 
 import httpx
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 
 from app import knesset, open_questions, repeals, rulings, sync, validity, votes
 from app.configuration import settings
 from app.known_validity import KnownValidity
 from app.main import app, lifespan
 from app.models import (
-    BillCounts, Decision, DecisionAnalysis, FinalVote, KnessetSession, PoliticalProfile, Repeal, Scope, SyncOutcome, SyncRun,
+    BillCounts, Decision, DecisionAnalysis, FinalVote, KnessetSession, PoliticalProfile, Repeal, Role, RoleRead, Scope, SyncOutcome, SyncRun,
     User, Validity, VoteRecord, VoteResult,
 )
 from app.repeals import KnownRepeal
-from app.sync import failing, next_run_at, run_sync
+from app.sync import failing, next_run_at, run_roles, run_sync
 from app.votes import FINAL_VOTE, ROUND_DAYS, StoredVote, must_read
-from scripts.sync import lines
+from scripts.sync import import_roles, lines, role_lines
 
 UTC = timezone.utc
 LAWS = 120  # so that one law is under 1%
@@ -32,6 +32,14 @@ class Feed:
         # {list: the error status it answers with}
         self.down: dict[str, int] = {}
         self.asked: list[str] = []
+        self.roles = [self.role(10, 57, DutyDesc="שרת האוצר", GovMinistryID=5, GovMinistryName="משרד האוצר", GovernmentNum=37)]
+
+    @staticmethod
+    def role(id_, position, **more):
+        return {"Id": id_, "PersonID": 1, "PositionID": position, "KnessetNum": 25, "StartDate": "2022-12-29T00:00:00+02:00",
+                "FinishDate": None, "GovMinistryID": None, "GovMinistryName": None, "DutyDesc": None, "FactionID": None,
+                "GovernmentNum": None, "CommitteeID": None, "CommitteeName": None,
+                "KNS_Person": {"FirstName": "דנה", "LastName": "כהן", "GenderDesc": "נקבה"}} | more
 
     @staticmethod
     def bill(id_, name, summary="תקציר", term=25):
@@ -51,13 +59,16 @@ class Feed:
         return [b for b in self.bills.values() if b["Id"] in ids]
 
     def rows(self, name, filter_):
-        period = {"PersonID": 1, "KNS_Person": {"FirstName": "דנה", "LastName": "כהן"}, "StartDate": "2022-11-15T00:00:00+02:00",
+        period = {"PersonID": 1, "KNS_Person": {"FirstName": "דנה", "LastName": "כהן", "GenderDesc": "נקבה"}, "StartDate": "2022-11-15T00:00:00+02:00",
                   "FinishDate": None, "KnessetNum": 25, "FactionID": 1, "FactionName": "סיעה"}
         return {
             "KNS_Bill": [{"Id": 900, "SubTypeDesc": "פרטית"}] if "SubTypeID" in filter_ else self.passed(filter_),
             "KNS_Position": [{"Id": 43, "Description": "חבר הכנסת"}, {"Id": 61, "Description": "חברת הכנסת"},
                              {"Id": 54, "Description": "חבר/ת סיעה"}],
-            "KNS_PersonToPosition": [period | {"Id": 1, "PositionID": 43}, period | {"Id": 2, "PositionID": 54}],
+            "KNS_PersonToPosition": [
+                period | {"Id": 1, "PositionID": 43}, period | {"Id": 2, "PositionID": 54},
+                *([] if "PositionID" in filter_ else self.roles)],
+            "KNS_Committee": [{"Id": 1, "Name": "ועדת הכספים", "KnessetNum": 25, "CommitteeTypeDesc": "ועדה ראשית", "ParentCommitteeID": None}],
             "KNS_PlenumVote": list(self.votes.values()),
             "KNS_PlenumVoteResult": [
                 {"Id": i, "MkId": member, "ResultCode": code, "ResultDesc": ""}
@@ -218,18 +229,20 @@ async def test_nothing_personal_is_ever_deleted(feed, db):
 
 @pytest.mark.parametrize("name,step", [
     ("KNS_Bill", "laws"), ("KNS_PersonToPosition", "votes"), ("KNS_PlenumVoteResult", "votes"),
-    ("KNS_KnessetDates", "sessions"), ("KNS_BillUnion", "counts"),
+    ("KNS_KnessetDates", "sessions"), ("KNS_BillUnion", "counts"), ("KNS_Committee", "roles"),
 ])
 async def test_a_step_that_cant_be_read_leaves_what_was_there(feed, db, client, name, step):
     feed.down[name] = 500
+    # The roles are read from the same list as the members.
+    extra = ["roles"] if name == "KNS_PersonToPosition" else []
     feed.bills[500] = feed.bill(500, "חדש")
     feed.votes[9], feed.results[9] = feed.vote(9, 3), {1: 7}
     before = (await client.get("/api/checked")).json()["at"]
     run = await feed.sync()
-    assert run.outcome is SyncOutcome.failed and list(run.failed) == [step]
-    assert run.retried == (4 if step == "laws" else 2), "the list of laws is tried longer"
+    assert run.outcome is SyncOutcome.failed and list(run.failed) == [step, *extra]
+    assert run.retried == (4 if step == "laws" else 2 + 2 * len(extra)), "the list of laws is tried longer"
     assert await count(db, KnessetSession) == 2 and await count(db, BillCounts) == 1
-    assert await count(db, FinalVote) == (3 if step in ("sessions", "counts") else 2)
+    assert await count(db, FinalVote) == (3 if step in ("sessions", "counts", "roles") else 2)
     # The site speaks of the laws alone.
     assert await count(db, Decision) == LAWS + (step != "laws")
     after = (await client.get("/api/checked")).json()
@@ -506,3 +519,93 @@ async def test_the_other_results_are_not_asked_for_once_one_failed(feed, monkeyp
         feed.votes[n] = feed.vote(n, n)
     assert list((await feed.sync()).failed) == ["votes"]
     assert 0 < len(stopped) <= votes.PARALLEL_REQUESTS
+
+
+async def test_roles_are_a_step_of_their_own(feed, db, client):
+    assert (await client.get("/api/legislators/1")).json()["roles"][0]["title"] == "שרת האוצר"
+    first = (await client.get("/api/legislators/1")).json()["checked_on"]
+    assert first
+    feed.down = {"KNS_Committee": 500}
+    run = await feed.sync()
+    assert list(run.failed) == ["roles"] and run.laws_checked_at
+    assert await count(db, RoleRead) == 1
+    page = (await client.get("/api/legislators/1")).json()
+    assert [r["title"] for r in page["roles"]] == ["שרת האוצר"] and page["checked_on"] == first
+
+    # What can't be placed is named, and the rest is saved.
+    feed.down = {}
+    feed.roles += [feed.role(11, 999, DutyDesc="תפקיד חדש"), feed.role(12, 66, CommitteeID=1)]
+    run = await feed.sync()
+    assert not run.failed and len((await client.get("/api/legislators/1")).json()["roles"]) == 2
+    assert "unknown position 999, תפקיד חדש" in "\n".join(lines(run))
+
+
+async def test_a_minister_who_left_the_knesset_stays_a_person_and_is_no_member(feed, db, client):
+    ministry = (await client.get("/api/legislators/1")).json()["roles"][0]["ministry"]["id"]
+    feed.roles += [feed.role(20, 39, PersonID=2, DutyDesc="שר בלי תיק", GovMinistryName="בלי תיק", GovMinistryID=9),
+                   feed.role(21, 39, PersonID=2, DutyDesc="שר נוסף במשרד האוצר", GovMinistryID=5, GovMinistryName="משרד האוצר",
+                             KNS_Person={"FirstName": "רון", "LastName": "לוי", "GenderDesc": "זכר"})]
+    for _ in range(2):  # the votes are written again before the roles
+        assert not (await feed.sync()).failed
+        assert [m["id"] for m in (await client.get("/api/legislators")).json()] == [1]
+        assert (await client.get("/api/legislators/2")).status_code == 404
+        holders = (await client.get(f"/api/ministries/{ministry}")).json()["holders"]
+        assert {(h["name"], h["is_member"]) for h in holders} == {("דנה כהן", True), ("רון לוי", False)}
+    vote = (await client.get(f"/api/laws/{(await law(db, 1)).id}/vote")).json()["vote"]
+    assert [m["id"] for f in vote["factions"] for m in f["members"]] == [1]
+
+
+async def everything_else(db) -> list:
+    db.expire_all()
+    found = []
+    for model in (Decision, FinalVote, VoteRecord, KnessetSession, BillCounts, SyncRun):
+        found += [[getattr(row, c.key) for c in model.__table__.columns] for row in await db.scalars(
+            select(model).order_by(*model.__table__.primary_key))]
+    return found
+
+
+async def test_the_roles_alone_are_not_a_daily_check(feed, db, client, monkeypatch, capsys):
+    def only_roles():
+        return run_roles(httpx.AsyncClient(transport=httpx.MockTransport(feed.answer)))
+    before, due = await everything_else(db), await next_run_at(db)
+    checked = (await client.get("/api/checked")).json()
+    feed.roles = [feed.role(10, 57, DutyDesc="שרת הבריאות", GovMinistryID=5, GovMinistryName="משרד הבריאות", GovernmentNum=37),
+                  feed.role(11, 999, DutyDesc="תפקיד חדש"),
+                  feed.role(12, 50, DutyDesc="סדן ראש הממשלה", GovMinistryID=6, GovMinistryName="משרד ראש הממשלה", GovernmentNum=37)]
+    feed.bills[500] = feed.bill(500, "חדש")
+    feed.asked.clear()
+    read, counts = await only_roles()
+    assert counts == {"roles": 2, "new": 1, "changed": 1, "gone": 0}
+    text = "\n".join(role_lines(read, counts))
+    assert "2 roles: 1 new, 1 changed, 0 gone." in text and "position 999" in text and "סדן ראש הממשלה" in text
+    assert {asked.split()[0] for asked in feed.asked} == {"KNS_Position", "KNS_Committee", "KNS_PersonToPosition"}
+    assert await count(db, RoleRead) == 2
+    assert await everything_else(db) == before and await next_run_at(db) == due
+    assert (await client.get("/api/checked")).json() == checked
+
+    # A failure saves nothing, not even the day, and the command ends with an error.
+    feed.down = {"KNS_Committee": 500}
+    monkeypatch.setattr("scripts.sync.run_roles", only_roles)
+    async def stay_open(_):
+        pass
+    monkeypatch.setattr("app.db.DatabaseHandler.dispose", stay_open)
+    assert await import_roles() == 1
+    assert "FAILED, and nothing was saved" in capsys.readouterr().out
+    assert await count(db, RoleRead) == 2 and await count(db, Role) == 2
+
+
+async def test_the_roles_alone_on_a_site_that_was_never_checked(feed, db, client):
+    await db.execute(delete(SyncRun))
+    await db.execute(delete(RoleRead))
+    await db.commit()
+    assert (await client.get("/api/legislators/1")).json()["checked_on"] is None
+    assert await run_roles(httpx.AsyncClient(transport=httpx.MockTransport(feed.answer)))
+    assert (await client.get("/api/legislators/1")).json()["checked_on"]
+    assert await next_run_at(db) is None, "the first daily check is still due now"
+
+
+async def test_the_command_says_when_a_sync_is_running(monkeypatch, capsys):
+    async def busy():
+        return None
+    monkeypatch.setattr("scripts.sync.run_roles", busy)
+    assert await import_roles() == 1 and "another sync is running" in capsys.readouterr().out
