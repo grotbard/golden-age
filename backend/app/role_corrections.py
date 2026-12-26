@@ -52,8 +52,9 @@ def _acting(person_id: int, title: str, end: date, ends_on: date) -> Correction:
     return Correction(
         person_id, title, date(2025, 7, 29), end, ends_on,
         "government decision 3290 of 29 July 2025 limits it to three months from the day the previous minister left",
-        "Not confirmed: AI didn't find the text of the decision. In a tool's reading of the article, the acting terms had expired.",
-        "https://www.haaretz.co.il/news/politi/2025-10-23/ty-article/.premium/0000019a-1177-d77b-a3ff-37f794900000", True)
+        "AI read the decision in a copy, not on gov.il. The day is our own calculation, from the end of the previous "
+        "minister's role in the feed. Haaretz reported on 23 October 2025 that the acting terms had expired.",
+        "https://next.obudget.org/i/gov_decisions/c91aff25-2ea9-4d4c-a688-0668c5ecd065", True)
 
 
 _NOVEMBER, _DECEMBER = date(2025, 11, 24), date(2025, 12, 24)
