@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .covered import FIRST_COVERED_TERM
 from .knesset import read_list
 from .models import MEMBERS, Committee, EarlierService, Ministry, MinistryId, Person, Role, RoleKind, RoleRead
+from .role_corrections import correct, missing
 from .votes import israeli_day
 
 # The feed's ids of its positions.
@@ -48,20 +49,38 @@ MINISTERS = {RoleKind.minister, RoleKind.deputy_minister}
 IN_COMMITTEE = {RoleKind.committee_chair, RoleKind.committee_member, RoleKind.committee_substitute,
                 RoleKind.committee_observer}
 
-# Ministries that go on under another name, without "משרד". Only these are joined, and none of
-# the joins is confirmed by an official decision yet.
-SAME_MINISTRY = (
-    ("ביטחון הפנים", "ביטחון לאומי", "ביטחון פנים"),
-    ("התפוצות", "התפוצות והמאבק באנטישמיות"),
-    ("פיתוח הפריפריה, הנגב והגליל", "הנגב, הגליל והחוסן הלאומי"),
-    ("החקלאות ופיתוח הכפר", "החקלאות וביטחון המזון"),
-    ("האנרגיה", "האנרגיה והתשתיות"),
-    ("העלייה והקליטה", "העלייה, הקליטה והתפוצות"),
-    ("ירושלים ומורשת", "המורשת", "המורשת, החוסן הלאומי והלכידות החברתית"),
-    ("הרווחה והביטחון החברתי", "העבודה והרווחה"),
-    ("שוויון חברתי", "שוויון חברתי וקידום מעמד האישה"),
-)
-FIRST_NAME = {name: names[0] for names in SAME_MINISTRY for name in names}
+# Ministries that go on under another name, without "משרד". Only these are joined: one name of the
+# ministry, and its other names. Beside each is the government's decision that AI read in a copy,
+# or None if nobody checked the join against a decision.
+SAME_MINISTRY: dict[str, dict[str, str | None]] = {
+    "ביטחון הפנים": {"ביטחון לאומי": None, "ביטחון פנים": None},
+    "התפוצות": {"התפוצות והמאבק באנטישמיות": None, "ירושלים והתפוצות": "6, May 2015", "ההסברה והתפוצות": None},
+    "פיתוח הפריפריה, הנגב והגליל": {"הנגב, הגליל והחוסן הלאומי": None},
+    "החקלאות ופיתוח הכפר": {"החקלאות וביטחון המזון": None},
+    # In part also decisions 2732 and 130.
+    "האנרגיה": {"האנרגיה והתשתיות": None, "התשתיות הלאומיות": None},
+    "העלייה והקליטה": {"העלייה, הקליטה והתפוצות": None, "קליטת עלייה": None},
+    "ירושלים ומורשת": {"המורשת": None, "המורשת, החוסן הלאומי והלכידות החברתית": None},
+    # Not משרד העבודה of the 37th government.
+    "הרווחה והביטחון החברתי": {
+        "העבודה והרווחה": None,
+        "הרווחה והשירותים החברתיים": "1754, 31 July 2016; 133, 19 July 2021; 349, 22 August 2021",
+        "העבודה, הרווחה והשירותים החברתיים": "1754, 31 July 2016; 133, 19 July 2021; 349, 22 August 2021",
+    },
+    "שוויון חברתי": {"שוויון חברתי וקידום מעמד האישה": None, "אזרחים ותיקים": "335, 4 August 2015"},
+    "ההתיישבות והמשימות הלאומיות": {"ההתיישבות": "137, 19 February 2023"},
+    "הכלכלה והתעשייה": {"הכלכלה": "783, 29 November 2015"},
+    "החדשנות, המדע והטכנולוגיה": {
+        "המדע": None,
+        "המדע והטכנולוגיה": "2590, 2 April 2017; 129, 19 July 2021",
+        "המדע, הטכנולוגיה והחלל": "2590, 2 April 2017; 129, 19 July 2021",
+    },
+    "החינוך": {"החינוך והתרבות": None, "החינוך, התרבות והספורט": None},
+    "התחבורה והבטיחות בדרכים": {"התחבורה": None, "התחבורה, התשתיות הלאומיות והבטיחות בדרכים": None},
+}
+FIRST_NAME = {other: name for name, others in SAME_MINISTRY.items() for other in others}
+# Names that different ministries had, so rows are never joined by them.
+SHARED_NAMES = {"נושאים אסטרטגיים", "ההסברה"}
 WITHOUT_PORTFOLIO = "בלי תיק"
 # Ministries without a minister now whose field another one has, by their latest names. Kept by hand.
 FIELD_MOVED_TO = {"משרד העבודה": "משרד העבודה והרווחה"}
@@ -83,10 +102,10 @@ class TooManyGone(Exception):
     """The feed suddenly lacks many roles that it had."""
 
 
-def ministry_key(name: str) -> str:
-    """The same for every name of one ministry."""
+def ministry_key(id_: int, name: str) -> str:
+    """The same for every name of one ministry. The feed's id counts only where a name isn't enough."""
     bare = re.sub(r"^(?:המשרד ל|משרד )", "", " ".join(name.split()))
-    return FIRST_NAME.get(bare, bare)
+    return f"{bare} {id_}" if bare in SHARED_NAMES else FIRST_NAME.get(bare, bare)
 
 
 @dataclass
@@ -103,6 +122,8 @@ class RolesRead:
     # Rows that were left out, and titles that we didn't take. For the report.
     left_out: list[str] = field(default_factory=list)
     odd_titles: list[str] = field(default_factory=list)
+    # What we know to be wrong in the feed, by role_corrections.
+    corrections: list[str] = field(default_factory=list)
 
 
 def _same_words(text: str) -> str:
@@ -167,6 +188,11 @@ def place(rows: list[dict], positions: list[dict], committees: list[dict]) -> Ro
         if kind is None:
             read.service[id_] = {"person_id": row["PersonID"], "start_date": start, "end_date": end}
             continue
+        if corrected := correct(id_, row["PersonID"], " ".join((row["DutyDesc"] or "").split()), start, end):
+            end, said = corrected
+            read.corrections.append(f"{who}: {said}")
+            if end is None:
+                continue
         committee = row["CommitteeID"] if kind in IN_COMMITTEE else None
         if kind in IN_COMMITTEE and committee not in read.committees:
             read.left_out.append(f"{who}: unknown committee {committee}, {row['CommitteeName']}")
@@ -201,7 +227,9 @@ async def read_roles(client: httpx.AsyncClient) -> RolesRead:
     positions = await read_list(client, "KNS_Position")
     committees = await read_list(client, "KNS_Committee", filter=since)
     rows = await read_list(client, "KNS_PersonToPosition", filter=since, expand="KNS_Person")
-    return place(rows, positions, committees)
+    read = place(rows, positions, committees)
+    read.corrections += missing({row["Id"] for row in rows}, older=False)
+    return read
 
 
 async def read_older_roles(client: httpx.AsyncClient, members: list[int]) -> RolesRead:
@@ -216,6 +244,7 @@ async def read_older_roles(client: httpx.AsyncClient, members: list[int]) -> Rol
     committees = await read_list(client, "KNS_Committee", filter=f"KnessetNum ge {first} and {before}")
     read = place(rows, positions, committees)
     read.older = True
+    read.corrections += missing({row["Id"] for row in rows}, older=True)
     # Most committees had none of our members.
     used = {role["committee_id"] for role in read.roles.values()}
     used |= {read.committees[id_]["parent_id"] for id_ in used if id_}
@@ -236,13 +265,15 @@ async def _write_ministries(db: AsyncSession, read: RolesRead) -> None:
     # Ours keep their ids, since those are in the addresses of their pages.
     ours: dict[str, Ministry] = {}
     taken: set[int] = set()
-    for row in sorted(ids.values(), key=lambda row: row.id):
-        if row.ministry_id not in taken and ministry_key(row.name) not in ours:
-            ours[ministry_key(row.name)] = row.ministry
+    # When two become one, the older of ours stays: it is the one that has a page.
+    for row in sorted(ids.values(), key=lambda row: (row.ministry_id, row.id)):
+        if row.ministry_id not in taken and ministry_key(row.id, row.name) not in ours:
+            ours[ministry_key(row.id, row.name)] = row.ministry
             taken.add(row.ministry_id)
     latest: dict[str, tuple[tuple[int, date], str]] = {}
-    for name, last in read.ministries.values():
-        latest[ministry_key(name)] = max(latest.get(ministry_key(name), ((0, date.min), "")), (last, name))
+    for id_, (name, last) in read.ministries.items():
+        key = ministry_key(id_, name)
+        latest[key] = max(latest.get(key, ((0, date.min), "")), (last, name))
     for key, (_, name) in sorted(latest.items()):
         if key not in ours:
             ours[key] = Ministry(name=name)
@@ -255,7 +286,7 @@ async def _write_ministries(db: AsyncSession, read: RolesRead) -> None:
         if id_ not in ids:
             ids[id_] = MinistryId(id=id_, name=name)
             db.add(ids[id_])
-        ids[id_].name, ids[id_].ministry = name, ours[ministry_key(name)]
+        ids[id_].name, ids[id_].ministry = name, ours[ministry_key(id_, name)]
     await db.flush()
 
 

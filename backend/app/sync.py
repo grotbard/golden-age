@@ -154,7 +154,7 @@ class _Run:
         try:
             async with asyncio.timeout(STEP_LIMIT_SECONDS):
                 read, counts = await older_roles(self.handler, self.client)
-            self.older_roles = counts | {"left_out": read.left_out, "odd_titles": read.odd_titles}
+            self.older_roles = counts | {"left_out": read.left_out, "odd_titles": read.odd_titles, "corrections": read.corrections}
         except Exception as exc:  # noqa: BLE001
             log.warning("Sync: the older roles failed: %s", _said(exc))
             self.older_roles = {"failed": _said(exc), "last": last and israeli_day(last).isoformat()}
@@ -210,6 +210,7 @@ class _Run:
             "votes_changed_without_a_date": self.changed_votes,
             "roles_left_out": self.roles.left_out if self.roles else [],
             "odd_titles": self.roles.odd_titles if self.roles else [],
+            "role_corrections": self.roles.corrections if self.roles else [],
             "older_roles": self.older_roles,
             "older": self.older.report(), "older_not_read": {"late": [], "failing": [], "never": []},
             "failing": [], "waiting": [], "still_missing": [], "added_by_hand": [], "no_final_vote": [],
