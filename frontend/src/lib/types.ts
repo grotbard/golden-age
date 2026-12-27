@@ -1,8 +1,42 @@
 import type { Topic } from './labels'
 export interface User {
   id: number
-  email: string
+  email: string | null
   full_name: string
+}
+
+/** What the server has for joining and for keeping answers. */
+export interface Config {
+  google_enabled: boolean
+  methods: 'google'[]
+  storing: boolean
+  /** What to read before joining. */
+  notice: string[]
+  /** Every account was removed then. */
+  emptied_at: string | null
+}
+/** What the account holds. Null positions: they can't be read any more. */
+export interface Profile {
+  positions: Positions | null
+  revision: string
+  updated_at: string
+  /** The text its owner agreed to. */
+  consent_version: string | null
+  ask_again: boolean
+}
+export interface ConsentText {
+  version: string
+  statement: string
+  notice: string[]
+}
+export interface Everything {
+  email: string | null
+  full_name: string
+  phone: string | null
+  joined_at: string
+  signs_in_with_google: boolean
+  answers: Profile | null
+  consents: { kind: 'answers'; version: string; given_at: string; withdrawn_at: string | null }[]
 }
 
 export interface Axis {

@@ -44,15 +44,15 @@ export function Layout() {
           <div className="ms-auto text-sm">
             {user ? (
               <span className="flex items-center gap-3">
-                <span className="max-w-32 truncate">{user.full_name || user.email}</span>
+                <Link to="/account" className="link max-w-32 content-center truncate min-h-11" title="החשבון שלי">{user.full_name || user.email || 'החשבון שלי'}</Link>
                 <button className="link min-h-11" onClick={() => void logout()}>יציאה</button>
               </span>
             ) : loading ? (
               // Its place, until we know who is here.
-              <span aria-hidden className="btn-quiet invisible">כניסה</span>
+              <span aria-hidden className="btn-quiet invisible">הצטרפות או כניסה</span>
             ) : googleEnabled !== false && (
               // Not offered where the server has no sign-in.
-              <SignInLink className="btn-quiet">כניסה</SignInLink>
+              <SignInLink className="btn-quiet">הצטרפות או כניסה</SignInLink>
             )}
           </div>
         </div>

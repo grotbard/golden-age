@@ -1,9 +1,9 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, ApiError } from './api'
-import { ASKING, isBrowserKey, readBrowser, same, whoseViews, writeBrowser, type Account, type BrowserViews, type Shown } from './browserViews'
+import { ASKING, goWithout, isBrowserKey, readBrowser, same, whoseViews, writeBrowser, type Account, type BrowserViews, type Shown } from './browserViews'
 import { clearListState } from './listState'
 import { onOtherTab, tellOtherTabs } from './tabs'
-import type { Positions, User } from './types'
+import type { Config, Positions, Profile, User } from './types'
 
 /**
  * Who is signed in, and their views. Without an account the views live only
@@ -14,6 +14,9 @@ interface Session extends Shown {
   user: User | null
   /** null when we couldn't find out. */
   googleEnabled: boolean | null
+  config: Config | null
+  /** What the account holds, also when it can't be read. */
+  kept: Profile | null
   /** The views saved in the account couldn't be loaded. */
   accountFailed: boolean
   /** Someone just signed out, and answers that were never saved stayed in the browser. */
@@ -23,12 +26,21 @@ interface Session extends Shown {
   /** Changes when the views on the screen may belong to someone else, so no form keeps them. */
   epoch: number
   reload: () => Promise<void>
-  savePositions: (positions: Positions, toAccount: boolean) => Promise<void>
+  /** To the account, with the version of the text that was agreed to, or only to this browser: null.
+   * `replacing` is for answers that the account got meanwhile, once their owner chose to replace them. */
+  savePositions: (positions: Positions, consentVersion: string | null, replacing?: Profile | null) => Promise<void>
+  /** The browser's answers instead of the account's. */
+  useBrowserViews: () => Promise<void>
+  /** The account's answers now, without showing them anywhere yet. */
+  accountNow: () => Promise<Profile | null>
   clearPositions: () => Promise<void>
   claimBrowserViews: () => void
   deleteBrowserViews: () => void
   dismissLeftBehind: () => void
   logout: () => Promise<void>
+  logoutEverywhere: () => Promise<void>
+  /** The one that failed. */
+  logoutAgain: () => Promise<void>
   deleteAccount: () => Promise<void>
 }
 
@@ -37,7 +49,7 @@ const Ctx = createContext<Session | null>(null)
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true)
   const [user, setUser] = useState<User | null>(null)
-  const [googleEnabled, setGoogleEnabled] = useState<boolean | null>(null)
+  const [config, setConfig] = useState<Config | null>(null)
   const [account, setAccount] = useState<Account>({ state: 'loading' })
   const [browser, setBrowser] = useState<BrowserViews>(readBrowser)
   const [leftBehind, setLeftBehind] = useState(false)
@@ -87,8 +99,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     let loaded: Account = { state: 'failed' }
     try {
       who = await api.get<User>('/api/auth/me')
-      const profile = await api.get<{ positions: Positions } | null>('/api/profile')
-      loaded = { state: 'ready', positions: profile?.positions ?? null }
+      const kept = await api.get<Profile | null>('/api/profile')
+      loaded = { state: 'ready', positions: kept?.positions ?? null, kept }
     } catch (err) {
       const signedOut = err instanceof ApiError && err.status === 401
       if (signedOut) who = null
@@ -101,7 +113,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   async function reload() {
     await Promise.all([
-      api.get<{ google_enabled: boolean }>('/api/auth/config').then((c) => setGoogleEnabled(c.google_enabled), () => setGoogleEnabled(null)),
+      api.get<Config>('/api/auth/config').then(setConfig, () => setConfig(null)),
       whoIsHere(false),
     ])
     setLoading(false)
@@ -148,12 +160,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     throw new Error('Another person is signed in')
   }
 
-  async function savePositions(next: Positions, toAccount: boolean) {
+  const kept = account.state === 'ready' ? account.kept ?? null : null
+
+  async function savePositions(next: Positions, consentVersion: string | null, replacing: Profile | null = kept) {
     await stillMine()
     const mine = !user || browser.owner === String(user.id)
-    if (toAccount) {
-      await api.put('/api/profile', { positions: next, consent: true })
-      setAccount({ state: 'ready', positions: next })
+    if (consentVersion !== null) {
+      // The server refuses if the account holds others than those we know of.
+      const saved = await api.put<Profile>('/api/profile', {
+        positions: next, consent: true, consent_version: consentVersion, revision: replacing?.revision ?? null,
+      })
+      setAccount({ state: 'ready', positions: next, kept: saved })
       if (mine) keep({ positions: null, owner: null })
     } else {
       // Without consent no server copy may remain.
@@ -162,6 +179,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       keep({ positions: next, owner: user && String(user.id) })
     }
     if (user) tellOtherTabs('changed')
+  }
+
+  async function accountNow() {
+    await stillMine()
+    return api.get<Profile | null>('/api/profile')
+  }
+
+  async function useBrowserViews() {
+    if (!browser.positions || !kept?.consent_version || kept.ask_again) return
+    await savePositions(browser.positions, kept.consent_version)
+    deleteBrowserViews()
   }
 
   async function clearPositions() {
@@ -188,15 +216,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     clearListState()
     setLogoutFailed(false)
     keep(kept)
+    // Whoever comes next on this computer chooses for themselves.
+    goWithout(false)
     setUser(null)
     setAccount({ state: 'ready', positions: null })
     setLeftBehind(Boolean(kept.positions))
     setEpoch((n) => n + 1)
   }
 
-  async function logout() {
+  const lastLogout = useRef('/api/auth/logout')
+  async function logout(path: string) {
+    lastLogout.current = path
     try {
-      await api.post('/api/auth/logout')
+      await api.post(path)
     } catch (err) {
       console.error(err)
       setLogoutFailed(true)
@@ -217,8 +249,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   return (
     <Ctx.Provider
       value={{
-        ...shown, loading, user, googleEnabled, accountFailed: Boolean(user) && account.state === 'failed', leftBehind, logoutFailed, epoch,
-        reload, savePositions, clearPositions, deleteBrowserViews, logout, deleteAccount,
+        ...shown, loading, user, config, googleEnabled: config && config.google_enabled, kept, accountFailed: Boolean(user) && account.state === 'failed', leftBehind, logoutFailed, epoch,
+        reload, savePositions, useBrowserViews, accountNow, clearPositions, deleteBrowserViews, deleteAccount,
+        logout: () => logout('/api/auth/logout'), logoutAgain: () => logout(lastLogout.current), logoutEverywhere: () => logout('/api/auth/logout-everywhere'),
         claimBrowserViews: () => user && keep({ ...browser, owner: String(user.id) }),
         dismissLeftBehind: () => setLeftBehind(false),
       }}

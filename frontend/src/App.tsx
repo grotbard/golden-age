@@ -1,5 +1,6 @@
 import { Route, Routes } from 'react-router'
 import { Layout } from './components/Layout'
+import { AccountPage } from './pages/AccountPage'
 import { CommitteePage, MinistryPage } from './pages/HoldersPage'
 import { HomePage } from './pages/HomePage'
 import { LawPage } from './pages/LawPage'
@@ -27,6 +28,7 @@ export function App() {
         <Route path="/trends" element={<TrendsPage />} />
         <Route path="/trends/:chart/:measure" element={<TrendListPage />} />
         <Route path="/views" element={<ViewsPage />} />
+        <Route path="/account" element={<AccountPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/method" element={<MethodPage />} />
         <Route path="*" element={<NotFoundPage />} />

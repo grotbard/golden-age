@@ -6,12 +6,13 @@ import { LoadError } from './Notes'
 export function BrowserViewsNotice() {
   const session = useSession()
   const [closed, setClosed] = useState(false)
+  const [failed, setFailed] = useState(false)
   const remove = session.deleteBrowserViews
 
   if (session.logoutFailed) {
     return (
       <div className="wrap">
-        <LoadError text="היציאה לא הצליחה, והחשבון עדיין פתוח בדפדפן הזה. כדאי לנסות שוב." onRetry={session.logout} byHand />
+        <LoadError text="היציאה לא הצליחה, והחשבון עדיין פתוח בדפדפן הזה. כדאי לנסות שוב." onRetry={session.logoutAgain} byHand />
       </div>
     )
   }
@@ -28,9 +29,15 @@ export function BrowserViewsNotice() {
   }
   if (session.question === 'differ' && !closed) {
     return (
-      <Band label="תשובות בדפדפן" text="מוצגות העמדות השמורות בחשבון. בדפדפן הזה יש גם תשובות אחרות, שלא נשמרו בחשבון.">
-        <button className="btn-quiet" onClick={remove}>למחוק אותן מהדפדפן</button>
-        <button className="link min-h-11 font-medium" onClick={() => setClosed(true)}>להשאיר אותן</button>
+      <Band label="תשובות בדפדפן" text={failed ? 'ההחלפה לא הצליחה, והתשובות שבחשבון נשארו. כדאי לנסות שוב.' : 'מוצגות העמדות השמורות בחשבון. בדפדפן הזה יש תשובות אחרות. אילו לשמור?'}>
+        {session.config?.storing && !session.kept?.ask_again && (
+          <button className="btn-quiet" onClick={() => {
+            setFailed(false)
+            session.useBrowserViews().catch(() => setFailed(true))
+          }}>את אלה שבדפדפן, במקום אלה שבחשבון</button>
+        )}
+        <button className="btn-quiet" onClick={remove}>את אלה שבחשבון, ולמחוק את אלה שבדפדפן</button>
+        <button className="link min-h-11 font-medium" onClick={() => setClosed(true)}>להחליט אחר כך</button>
       </Band>
     )
   }
