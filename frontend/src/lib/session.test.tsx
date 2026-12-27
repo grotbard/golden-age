@@ -17,26 +17,40 @@ const OTHER: Positions = { economy: { position: -2, importance: 1 } }
 /** The server: who the cookie belongs to, and what every account holds. */
 let cookie: typeof DANA | null
 let saved: Record<number, Positions>
+/** Counts the saves, as the server's revision does. */
+let revision: Record<number, number>
+/** The text of consent that holds now. */
+let text: string
+let asked: string[]
 /** Requests that fail: an error status, or 0 for no connection. */
 let broken: Record<string, number>
 let tabs: Root[]
 
 async function server(url: string, init?: RequestInit) {
   const call = `${init?.method ?? 'GET'} ${url}`
+  asked.push(call)
   const answer = (status: number, body: unknown = null) => new Response(status === 204 ? null : JSON.stringify(body), { status })
   if (broken[call] === 0) throw new TypeError('Failed to fetch')
   if (broken[call]) return answer(broken[call], {})
-  if (url === '/api/auth/config') return answer(200, { google_enabled: true })
-  if (call === 'POST /api/auth/logout') {
+  if (url === '/api/auth/config') return answer(200, { google_enabled: true, methods: ['google'], storing: true, notice: [], emptied_at: null })
+  if (call === 'POST /api/auth/logout' || call === 'POST /api/auth/logout-everywhere') {
     cookie = null
     return answer(204)
   }
   if (!cookie) return answer(401, { detail: 'Not authenticated' })
   const { id } = cookie
+  const profile = () => (saved[id] ? { positions: saved[id], revision: String(revision[id] ?? 0), updated_at: '', consent_version: 'v1', ask_again: text !== 'v1' } : null)
   switch (call) {
     case 'GET /api/auth/me': return answer(200, cookie)
-    case 'GET /api/profile': return answer(200, saved[id] ? { positions: saved[id] } : null)
-    case 'PUT /api/profile': saved[id] = JSON.parse(String(init?.body)).positions; return answer(200, {})
+    case 'GET /api/profile': return answer(200, profile())
+    case 'PUT /api/profile': {
+      const body = JSON.parse(String(init?.body))
+      if (body.consent_version !== text) return answer(409, { detail: { code: 'consent_changed' } })
+      if (body.revision !== (profile()?.revision ?? null)) return answer(409, { detail: { code: 'other_answers' } })
+      saved[id] = body.positions
+      revision[id] = (revision[id] ?? 0) + 1
+      return answer(200, profile())
+    }
     case 'DELETE /api/profile': delete saved[id]; return answer(204)
     case 'DELETE /api/auth/me': delete saved[id]; cookie = null; return answer(204)
   }
@@ -90,6 +104,9 @@ beforeEach(() => {
   sessionStorage.clear()
   cookie = DANA
   saved = { 1: MINE }
+  revision = {}
+  text = 'v1'
+  asked = []
   broken = {}
   tabs = []
 })
@@ -161,7 +178,7 @@ it("never changes another person's account from an old tab", async () => {
     const a = await openTab()
     cookie = NOAM
     saved[2] = OTHER
-    const error = await a.does((s) => (change === 'save' ? s.savePositions(MINE, true) : change === 'clear' ? s.clearPositions() : s.deleteAccount()))
+    const error = await a.does((s) => (change === 'save' ? s.savePositions(MINE, 'v1') : change === 'clear' ? s.clearPositions() : s.deleteAccount()))
     expect(error, change).toBeInstanceOf(Error)
     expect([saved[2], cookie, a.who], change).toEqual([OTHER, NOAM, 'Noam'])
   }
@@ -169,7 +186,7 @@ it("never changes another person's account from an old tab", async () => {
 
 it('updates the other tab when views are saved or deleted', async () => {
   const [a, b] = [await openTab(), await openTab()]
-  await a.does((s) => s.savePositions(OTHER, true))
+  await a.does((s) => s.savePositions(OTHER, 'v1'))
   expect(b.now.positions).toEqual(OTHER)
   const form = b.now.epoch
   await a.does((s) => s.clearPositions())
@@ -186,4 +203,44 @@ it("forgets the browser's answers when another tab deletes them", async () => {
   window.dispatchEvent(new StorageEvent('storage', { key: 'golden_positions' }))
   await settle()
   expect(a.now.positions).toBeNull()
+})
+
+it("replaces the account's answers with the browser's only when asked, and only with the consent that was given", async () => {
+  localStorage.setItem('golden_positions', JSON.stringify(OTHER))
+  const a = await openTab()
+  expect([a.now.question, a.now.positions]).toEqual(['differ', MINE])
+  text = 'v2'
+  expect(await a.does((s) => s.useBrowserViews())).toMatchObject({ code: 'consent_changed' })
+  expect([saved[1], localStorage.getItem('golden_positions')]).toEqual([MINE, JSON.stringify(OTHER)])
+  text = 'v1'
+  await a.does((s) => s.useBrowserViews())
+  expect([saved[1], a.now.positions, a.now.question, localStorage.getItem('golden_positions')]).toEqual([OTHER, OTHER, null, null])
+})
+
+it('keeps what another device saved meanwhile', async () => {
+  const a = await openTab()
+  saved[1] = OTHER
+  revision[1] = 7
+  expect(await a.does((s) => s.savePositions(MINE, 'v1'))).toMatchObject({ code: 'other_answers' })
+  expect(saved[1]).toEqual(OTHER)
+  let now: Awaited<ReturnType<typeof a.now.accountNow>> = null
+  await a.does(async (s) => { now = await s.accountNow() })
+  await a.does((s) => s.savePositions(MINE, 'v1', now))
+  expect(saved[1]).toEqual(MINE)
+})
+
+it('withdrawing deletes from the account and leaves the answers in the browser', async () => {
+  const a = await openTab()
+  await a.does((s) => s.savePositions(MINE, null))
+  expect([saved, JSON.parse(localStorage.getItem('golden_positions')!), a.now.savedToAccount]).toEqual([{}, MINE, false])
+})
+
+it('tries again to leave every device, not only this one', async () => {
+  const a = await openTab()
+  broken['POST /api/auth/logout-everywhere'] = 500
+  await a.does((s) => s.logoutEverywhere())
+  expect([a.now.logoutFailed, a.who]).toEqual([true, 'Dana'])
+  broken = {}
+  await a.does((s) => s.logoutAgain())
+  expect([a.who, asked.filter((c) => c.startsWith('POST'))]).toEqual([null, Array(2).fill('POST /api/auth/logout-everywhere')])
 })

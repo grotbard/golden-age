@@ -49,6 +49,8 @@ class ProfileOut(_Orm):
     positions: dict[str, Position] | None
     revision: UUID
     updated_at: datetime
+    # The text they agreed to. A save sends it again, so a text that changed meanwhile is refused.
+    consent_version: str | None
     # The text has changed since they agreed.
     ask_again: bool
 

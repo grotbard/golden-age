@@ -1,4 +1,4 @@
-import type { Positions, User } from './types'
+import type { Positions, Profile, User } from './types'
 
 /**
  * The answers kept in this browser. Several people may share a computer, so an
@@ -27,6 +27,16 @@ function write(key: string, value: string | null) {
   }
 }
 
+/** Someone chose to go on without an account, so the way to the questionnaire doesn't offer one again. */
+const WITHOUT = 'golden_without_account'
+// Also here, or a browser without storage would be led back to the choice forever.
+let without = false
+export const goesWithout = () => without || read(WITHOUT) !== null
+export function goWithout(yes: boolean) {
+  without = yes
+  write(WITHOUT, yes ? '1' : null)
+}
+
 export interface BrowserViews {
   positions: Positions | null
   owner: string | null
@@ -44,7 +54,7 @@ export function writeBrowser({ positions, owner }: BrowserViews) {
 }
 
 /** 'loading' and 'failed' are about the views saved in the account. */
-export type Account = { state: 'loading' | 'failed' } | { state: 'ready'; positions: Positions | null }
+export type Account = { state: 'loading' | 'failed' } | { state: 'ready'; positions: Positions | null; kept?: Profile | null }
 
 export interface Shown {
   /** The views the site works with. */

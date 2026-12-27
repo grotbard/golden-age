@@ -38,7 +38,7 @@ async def shown(db: AsyncSession, row: CitizenAnswers) -> ProfileOut:
     consent = await _agreed_to(db, row.citizen_id)
     return ProfileOut(
         positions=positions, revision=row.revision, updated_at=row.updated_at,
-        ask_again=consent is None or consent.version != consent_version(),
+        consent_version=consent and consent.version, ask_again=consent is None or consent.version != consent_version(),
     )
 
 

@@ -1,12 +1,14 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router'
+import { Link, Navigate, useNavigate } from 'react-router'
+import { Consent, useConsentText } from '../components/Consent'
 import { LoadError } from '../components/Notes'
 import { SignInLink } from '../components/SignInLink'
-import { ApiError, googleLoginUrl } from '../lib/api'
+import { ApiError } from '../lib/api'
+import { goesWithout } from '../lib/browserViews'
 import { useAxes } from '../lib/queries'
 import { rememberReturn } from '../lib/returnTo'
 import { useSession } from '../lib/session'
-import type { Axis, Position, Positions } from '../lib/types'
+import type { Axis, Position, Positions, Profile } from '../lib/types'
 import { useTitle } from '../lib/useTitle'
 
 const ANSWERS = [
@@ -19,8 +21,12 @@ const ANSWERS = [
 
 export function ViewsPage() {
   useTitle('העמדות שלי')
-  const { loading, user, question, accountFailed, epoch } = useSession()
+  const { loading, user, positions, googleEnabled, question, accountFailed, epoch } = useSession()
   const axes = useAxes()
+  // Decided once, on the way in: deleting the answers here mustn't lead away.
+  const [offered, setOffered] = useState<boolean | null>(null)
+  if (!loading && offered === null) setOffered(Boolean(googleEnabled) && !user && !positions && !goesWithout())
+  if (offered) return <Offer />
   return (
     <div className="wrap max-w-3xl py-10">
       <h1 className="text-title">העמדות שלי</h1>
@@ -35,15 +41,39 @@ export function ViewsPage() {
   )
 }
 
+/** Whoever has neither an account nor answers is first asked how to go on. */
+function Offer() {
+  useState(() => rememberReturn('/views'))
+  return <Navigate to="/login" replace />
+}
+
+/** What someone chose, in the words of the questionnaire. */
+export function answerLabel(axis: Axis, view: Position | undefined) {
+  if (!view) return 'בלי תשובה'
+  const label = ANSWERS.find((a) => (a.value * axis.statement_sign || 0) === view.position)?.label ?? ''
+  return view.importance === 2 ? `${label}, חשוב במיוחד` : label
+}
+
 function Questionnaire({ axes }: { axes: Axis[] }) {
   const session = useSession()
+  const { user, kept } = session
   const navigate = useNavigate()
+  const storing = Boolean(user && session.config?.storing)
   const [draft, setDraft] = useState<Positions>(session.positions ?? {})
-  const [consent, setConsent] = useState(session.savedToAccount)
+  /** The answers in the account that a save replaces. */
+  const [replaces, setReplaces] = useState(kept)
+  // Whoever agreed to the present text isn't asked again.
+  const [agreed, setAgreed] = useState(session.savedToAccount && !kept?.ask_again)
+  const [ticked, setTicked] = useState(false)
+  const consent = useConsentText(storing)
+  /** Another device saved others meanwhile. */
+  const [newer, setNewer] = useState<Profile | null>(null)
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
-  const [signInAgain, setSignInAgain] = useState(false)
   const answered = axes.filter((a) => draft[a.key]).length
+  const toAccount = storing && (agreed || ticked)
+  // Saving in the browser alone would delete what the account holds, and it couldn't be put back.
+  const stuck = Boolean(user && kept && !storing)
 
   async function run(action: () => Promise<void>, then?: () => void) {
     setError('')
@@ -51,11 +81,42 @@ function Questionnaire({ axes }: { axes: Axis[] }) {
     try {
       await action()
       then?.()
-    } catch (err) {
-      // From deleting the account, which can't be undone.
-      if (err instanceof ApiError && err.message === 'Sign in again') setSignInAgain(true)
-      else setError('הפעולה לא הושלמה. כדאי לנסות שוב.')
+    } catch {
+      setError('הפעולה לא הושלמה. כדאי לנסות שוב.')
     }
+  }
+
+  async function save(over: Profile | null) {
+    // The text that they agreed to, not the one that holds now: the server refuses if it changed.
+    const version = agreed ? over?.consent_version : consent.text?.version
+    if (toAccount && !version) throw new Error('No text to agree to')
+    try {
+      await session.savePositions(draft, toAccount ? version! : null, over)
+    } catch (err) {
+      if (!(err instanceof ApiError)) throw err
+      if (err.status === 401) await session.reload()
+      if (err.code === 'consent_changed') {
+        await consent.load()
+        setAgreed(false)
+        setTicked(false)
+        setError('פרטי השמירה השתנו, והתשובות עוד לא נשמרו. צריך לקרוא ולאשר שוב.')
+        return
+      }
+      if (err.code !== 'other_answers') throw err
+      // Asked only now, so whoever isn't signed in any more never sees them.
+      const now = await session.accountNow()
+      setReplaces(now)
+      if (now) {
+        setNewer(now)
+        return
+      }
+      // Deleted from another device, and the consent with them.
+      setAgreed(false)
+      setTicked(false)
+      setError('התשובות נמחקו מהחשבון ממכשיר אחר. כדי לשמור בו שוב, צריך לאשר שוב.')
+      return
+    }
+    navigate('/')
   }
   function answer(axis: string, view: Position | undefined) {
     const { [axis]: _, ...rest } = draft
@@ -65,11 +126,15 @@ function Questionnaire({ axes }: { axes: Axis[] }) {
   return (
     <form onSubmit={(e) => {
       e.preventDefault()
-      if (session.question === 'differ' && !consent && !confirm('בדפדפן הזה יש תשובות אחרות. השמירה תחליף אותן. להמשיך?')) return
-      void run(() => session.savePositions(draft, Boolean(session.user) && consent), () => navigate('/'))
+      if (!toAccount && session.question === 'differ' && !confirm('בדפדפן הזה יש תשובות אחרות. השמירה תחליף אותן. להמשיך?')) return
+      if (!toAccount && replaces && !confirm('בלי האישור, התשובות יימחקו מהחשבון ויישמרו רק בדפדפן הזה. להמשיך?')) return
+      void run(() => save(replaces))
     }}>
-      {!session.user && session.googleEnabled && (
-        <p className="mt-2">כבר שמרת עמדות בחשבון? <SignInLink className="link">כניסה</SignInLink></p>
+      {!user && session.googleEnabled && (
+        <p className="mt-2 text-sm text-ink-soft">בלי חשבון, התשובות נשמרות רק בדפדפן הזה. <SignInLink className="link">אפשר לשמור אותן גם בחשבון</SignInLink></p>
+      )}
+      {kept && !kept.positions && (
+        <p role="alert" className="mt-4 rounded bg-wash p-4 font-medium">את התשובות ששמרת בחשבון אי אפשר לקרוא יותר, גם לא אצלנו. אפשר לענות שוב.</p>
       )}
 
       <div className="sticky top-0 z-10 -mx-4 mt-6 border-b border-line bg-white px-4 py-3">
@@ -84,42 +149,64 @@ function Questionnaire({ axes }: { axes: Axis[] }) {
       </div>
 
       <div className="mt-4 rounded bg-wash p-5 sm:p-6">
-        {session.user ? (
-          <label className="flex items-start gap-3">
-            <input type="checkbox" className="mt-1 h-5 w-5 shrink-0 accent-ink" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-            <span>אני מאשר/ת לשמור בחשבון את העמדות הפוליטיות שלי. בלי אישור הן יישמרו רק בדפדפן הזה.</span>
-          </label>
-        ) : (
-          <p>התשובות נשמרות רק בדפדפן הזה ולא נשלחות אלינו.</p>
+        {!user ? <p>התשובות נשמרות רק בדפדפן הזה ולא נשלחות אלינו.</p>
+          : stuck ? <p className="font-medium">כרגע אי אפשר לשמור שינויים בחשבון. התשובות שכבר שמורות בו נשארו כמו שהן.</p>
+          : !storing ? <p>כרגע אי אפשר לשמור תשובות בחשבון. הן יישמרו רק בדפדפן הזה ולא יישלחו אלינו.</p>
+          : agreed ? <p>התשובות נשמרות בחשבון, מוצפנות, לפי ההסכמה שנתת. <Link to="/account" className="link">לביטול ההסכמה</Link></p>
+          : consent.text === null ? <LoadError text="לא הצלחנו לטעון את פרטי השמירה בחשבון. אפשר לשמור רק בדפדפן הזה." onRetry={consent.load} byHand />
+          : consent.text && (
+            <>
+              <Consent text={consent.text} checked={ticked} onChange={setTicked} changed={Boolean(kept?.positions && kept.ask_again)} />
+              <p className="mt-3">בלי האישור, התשובות נשמרות רק בדפדפן הזה.</p>
+            </>
+          )}
+        {newer ? <Which axes={axes} here={draft} there={newer.positions}
+          onHere={() => void run(async () => { setNewer(null); await save(newer) })} onThere={() => void run(session.reload)} /> : (
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <button className="btn-primary" disabled={answered === 0 || stuck}>שמירה והצגת התוצאות</button>
+            {(session.positions || kept) && (
+              <button type="button" className="btn-quiet" onClick={() => void run(session.clearPositions, () => {
+                setDraft({})
+                setAgreed(false)
+                setTicked(false)
+                setReplaces(null)
+                setStatus('העמדות נמחקו.')
+              })}>
+                מחיקת העמדות שלי
+              </button>
+            )}
+          </div>
         )}
-        <div className="mt-4 flex flex-wrap items-center gap-3">
-          <button className="btn-primary" disabled={answered === 0}>שמירה והצגת התוצאות</button>
-          {session.positions && (
-            <button type="button" className="btn-quiet" onClick={() => void run(session.clearPositions, () => {
-              setDraft({})
-              setConsent(false)
-              setStatus('העמדות נמחקו.')
-            })}>
-              מחיקת העמדות שלי
-            </button>
-          )}
-          {session.user && (
-            <button type="button" className="link min-h-11" onClick={() => {
-              if (confirm(`למחוק את החשבון של ${session.user!.email} ואת כל העמדות השמורות בו? אי אפשר לבטל את המחיקה.`)) void run(session.deleteAccount, () => navigate('/'))
-            }}>מחיקת החשבון</button>
-          )}
-        </div>
         {answered === 0 && <p className="mt-3 text-sm text-ink-soft">כדי לראות תוצאות צריך לענות על שאלה אחת לפחות.</p>}
         <p role="status" className="mt-3 empty:hidden">{status}</p>
-        {signInAgain && (
-          <p role="alert" className="mt-3 font-medium">
-            החשבון עוד לא נמחק. אי אפשר לבטל מחיקה, ולכן צריך להיכנס שוב ואז ללחוץ על „מחיקת החשבון” תוך 10 דקות.{' '}
-            <a className="link" href={googleLoginUrl} onClick={() => rememberReturn('/views')}>כניסה עם Google</a>
-          </p>
-        )}
         {error && <p role="alert" className="mt-3 font-medium">{error}</p>}
       </div>
     </form>
+  )
+}
+
+/** The account got other answers from another device. Nothing is merged, and nothing is replaced unasked. */
+function Which({ axes, here, there, onHere, onThere }: {
+  axes: Axis[]; here: Positions; there: Positions | null; onHere: () => void; onThere: () => void
+}) {
+  const differ = axes.filter((a) => answerLabel(a, here[a.key]) !== answerLabel(a, there?.[a.key]))
+  return (
+    <div role="alert" className="mt-5 border-t border-line pt-5">
+      <p className="font-semibold">בחשבון נשמרו בינתיים תשובות אחרות, ממכשיר אחר. אילו לשמור?</p>
+      <ul className="mt-3 space-y-2">
+        {differ.map((a) => (
+          <li key={a.key}>
+            <span className="font-medium">{a.name}</span>
+            <span className="block text-sm">כאן: {answerLabel(a, here[a.key])}</span>
+            <span className="block text-sm">בחשבון: {there ? answerLabel(a, there[a.key]) : 'אי אפשר לקרוא'}</span>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-4 flex flex-wrap gap-3">
+        <button type="button" className="btn-primary" onClick={onHere}>את אלה שכאן</button>
+        <button type="button" className="btn-quiet" onClick={onThere}>את אלה שבחשבון</button>
+      </div>
+    </div>
   )
 }
 
