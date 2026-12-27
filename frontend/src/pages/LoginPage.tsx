@@ -44,7 +44,8 @@ export function LoginPage() {
         </p>
       )}
       {message && <p role="alert" className="mt-6 rounded bg-wash p-4 font-medium">{message}</p>}
-      <div className="mt-6">
+      {googleEnabled && !loading && <a href="#joining" className="link mt-4 inline-flex min-h-11 items-center">לפני ההצטרפות: מה נשמר ולמה</a>}
+      <div className="mt-2">
         {loading ? <p role="status" data-loading>טוען</p>
           : googleEnabled === null ? <LoadError text="לא הצלחנו לבדוק אם אפשר להיכנס כרגע." onRetry={reload} byHand />
           : googleEnabled ? <a className="btn-primary w-full justify-center text-center" href={googleLoginUrl} aria-describedby="joining">להמשיך עם Google</a>
@@ -54,8 +55,8 @@ export function LoginPage() {
       <Link to={back} className="btn-quiet mt-3 w-full justify-center text-center" onClick={() => goWithout(true)}>להמשיך בלי חשבון</Link>
       <p className="mt-2 text-sm text-ink-soft">בלי חשבון, התשובות לשאלון נשמרות רק בדפדפן הזה.</p>
       {googleEnabled && config && (
-        <section id="joining" className="mt-8 border-t border-line pt-5">
-          <h2 className="font-semibold">מה קורה כשמצטרפים</h2>
+        <section id="joining" tabIndex={-1} className="outline-none mt-8 border-t border-line pt-5">
+          <h2 className="font-semibold">מה נשמר ולמה</h2>
           <p className="mt-2">אם עוד אין לך חשבון, הוא ייפתח בלחיצה על „להמשיך עם Google”.</p>
           <Notice lines={config.notice} />
           <p className="mt-3 text-sm text-ink-soft">את התשובות שלך לשאלון אנחנו לא מוסרים ל־Google, וההצטרפות לא שומרת אותן: על זה שואלים בנפרד.</p>

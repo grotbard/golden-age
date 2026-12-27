@@ -120,6 +120,9 @@ it('offers an account before the questionnaire once, and never insists', async (
   await open('/views')
   expect(location.pathname).toBe('/login')
   expect(page()).toContain('מה שומרים בחשבון')
+  const [before, google] = [find('לפני ההצטרפות: מה נשמר ולמה')!, find('להמשיך עם Google')!]
+  expect(before.compareDocumentPosition(google) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(document.querySelector(before.getAttribute('href')!)!.textContent).toContain('מה שומרים בחשבון')
   await press('להמשיך בלי חשבון')
   expect(location.pathname).toBe('/views')
   expect(page()).toContain('משפט על כלכלה')
