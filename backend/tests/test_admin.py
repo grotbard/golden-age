@@ -7,13 +7,15 @@ from pathlib import Path
 import pytest
 from pydantic import SecretStr
 from sqlalchemy import func, select
+from sqlalchemy.orm import selectinload
 
 from app import models, security
 from app.configuration import settings
 from app.db import get_db_handler
 from app.domains import Domain
-from app.models import ALSO_UNCONFIRMED, Basis, Decision, DecisionDomain
+from app.models import ALSO_UNCONFIRMED, Basis, Decision, DecisionDomain, DecisionSubject
 from app.routers import admin
+from app.tagging import Accepted, LawAnalysis, apply_analysis
 from app.votes import israeli_day
 from scripts.sync import lines
 from scripts.tag import laws_to_analyse
@@ -78,7 +80,7 @@ async def test_adds_a_law(owner, db):
     r = await owner.post("/api/laws", json=LAW | more)
     assert r.status_code == 201
     assert r.json() == LAW | more | {
-        "id": (await stored(db)).id, "official_summary": "תקציר", "domains": ["finance", "health"], "confirmed": False}
+        "id": (await stored(db)).id, "official_summary": "תקציר", "domains": ["finance", "health"], "domains_by": "person", "confirmed": False}
     assert await tags(db) == {"finance": "person", "health": "person"}
 
 
@@ -113,6 +115,7 @@ async def test_adds_a_law(owner, db):
     ({"published_at": "1948-05-13"}, "published_at", "1948-05-14"),
     ({"published_at": "tomorrow"}, "published_at", "today"),
     ({"committee": "א" * 256}, "committee", "255"),
+    ({"domains_by": "knesset"}, "domains_by", "'person' or 'ai'"),
 ])
 async def test_refuses_what_is_not_valid(owner, db, change, field, says):
     if change.get("published_at") == "tomorrow":
@@ -157,6 +160,47 @@ async def test_a_bill_we_have_is_refused_and_untouched(owner, db):
     detail = r.json()["detail"]
     assert (r.status_code, detail["code"], detail["id"], detail["confirmed"]) == (409, "law_exists", first["id"], False)
     assert (await stored(db)).title == LAW["title"] and set(await tags(db)) == {"finance", "health"}
+
+
+async def test_tags_that_ai_chose_are_not_a_persons(owner, db):
+    r = await owner.post("/api/laws", json=LAW | {"domains_by": "ai"})
+    assert (r.status_code, r.json()["domains_by"]) == (201, "ai")
+    assert await tags(db) == {"finance": "ai", "health": "ai"}
+    # A person who sets them takes over.
+    r = await owner.put("/api/laws/by-bill/5001/domains", json={"domains": ["health"]})
+    assert r.json()["domains_by"] == "person" and await tags(db) == {"health": "person"}
+
+
+async def test_without_the_new_field_all_is_as_before(owner, db):
+    assert (await owner.post("/api/laws", json=LAW)).json()["domains_by"] == "person"
+    assert await tags(db) == {"finance": "person", "health": "person"}
+
+
+async def test_tags_that_ai_chose_rank_as_those_of_an_analysis(owner, db):
+    async def law():
+        db.expire_all()
+        return await db.scalar(select(Decision).where(Decision.external_id == "5001").options(
+            selectinload(Decision.domain_rows), selectinload(Decision.subject_rows)).execution_options(**ALSO_UNCONFIRMED))
+
+    def analysis(*domains):
+        return Accepted(LawAnalysis(plain_summary="תקציר", tags=[], domains=list(domains)), "m")
+
+    await owner.post("/api/laws", json=LAW | {"domains_by": "ai"})
+    ours = await law()
+    assert (ours.domains, ours.domains_by) == ([Domain.finance, Domain.health], "ai")
+    apply_analysis(ours, analysis(Domain.social))  # a later analysis replaces them
+    await db.commit()
+    assert await tags(db) == {"social": "ai"}
+    db.add(DecisionSubject(decision_id=ours.id, subject="חינוך"))  # the Knesset's come first
+    await db.commit()
+    ours = await law()
+    assert (ours.domains, ours.domains_by) == ([Domain.education], "knesset")
+    await owner.put("/api/laws/by-bill/5001/domains", json={"domains": ["health"]})  # and a person's before both
+    ours = await law()
+    assert (ours.domains, ours.domains_by) == ([Domain.health], "person")
+    apply_analysis(ours, analysis(Domain.social))
+    await db.commit()
+    assert await tags(db) == {"health": "person"}
 
 
 async def test_sets_the_tags(owner, db, feed):

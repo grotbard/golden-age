@@ -62,6 +62,8 @@ export function LawPage() {
           )}
           {law.tags.length > 0 && <p className="mt-1.5 text-sm">תגיות הכיוון סומנו בבינה מלאכותית, ואדם עוד לא בדק אותן.</p>}
           {law.domains.length > 0 && law.domains_by === 'knesset' && <p className="mt-1.5 text-sm">הנושאים לפי הסיווג של הכנסת לחוק המקורי.</p>}
+          {/* With an analysis, the page already says that it is by AI. */}
+          {law.domains.length > 0 && law.domains_by === 'ai' && !law.analyzed_at && <p className="mt-1.5 text-sm">הנושאים נבחרו בבינה מלאכותית ועוד לא נבדקו.</p>}
           <p className="mt-2 max-w-4xl">השם הרשמי: {law.title}</p>
           <p className="mt-1">
             {[law.published_at && `פורסם ב־${formatDate(law.published_at)}`, law.committee, law.initiative && `יוזמה ${law.initiative}`]
