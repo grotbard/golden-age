@@ -13,6 +13,11 @@ every account that the backup holds, and those people join again:
     … python -m scripts.after_restore --db golden_age --original-lost --backup-of 2026-12-28T10:00+02:00
 
 It can run twice: only what is older than its deletion, or than the backup, is removed.
+
+Until it has run, the site itself keeps the accounts closed on a restored database (app/home.py). It
+also does when only the address of the database has changed. Then nothing was restored:
+
+    … python -m scripts.after_restore --db golden_age --only-moved
 """
 
 import argparse
@@ -73,17 +78,31 @@ async def follow(restored: AsyncConnection, original: AsyncConnection) -> str:
 
 async def without_original(restored: AsyncConnection, backup_of: datetime) -> str:
     gone = (await restored.execute(text("DELETE FROM citizens WHERE created_at <= :at"), {"at": backup_of})).rowcount
+    if gone:
+        await restored.execute(text("UPDATE citizen_home SET emptied_at = now()"))
     return (f"Removed {gone} accounts, since nobody knows which of them were deleted after the backup.\n"
             "NOW REPLACE GOLDEN_SECURITY__SECRET_KEY before the site starts: old sessions could open the accounts of others.")
 
 
-async def main(backup_of: datetime | None) -> int:
+def _typed(sentence: str, why: str) -> None:
+    print(f"{why}\nTo go on, type: {sentence}", flush=True)
+    if sys.stdin.readline().strip() != sentence:
+        raise SystemExit("Nothing was changed.")
+
+
+async def main(backup_of: datetime | None, only_moved: bool) -> int:
     engine = create_async_engine(settings.database.url, hide_parameters=True)
     other = None
     try:
         async with engine.begin() as restored:
             await _ready(restored)
-            if backup_of:
+            name = make_url(settings.database.url).database
+            if only_moved:
+                _typed(f"{name} was not restored", "If this is a restored backup, people who left will come back.")
+                said = "The accounts open at the next visit."
+            elif backup_of:
+                count = await restored.scalar(text("SELECT count(*) FROM citizens WHERE created_at <= :at"), {"at": backup_of})
+                _typed(f"remove {count} accounts from {name}", "This removes every restored account, with its answers. It can't be undone.")
                 said = await without_original(restored, backup_of)
             else:
                 address = os.environ.get("GOLDEN_RESTORED_FROM", "")
@@ -96,6 +115,8 @@ async def main(backup_of: datetime | None) -> int:
                 other = create_async_engine(url, hide_parameters=True)
                 async with other.connect() as original:
                     said = await follow(restored, original)
+            # The next site that asks makes it the home of the accounts.
+            await restored.execute(text("UPDATE citizen_home SET home = NULL"))
     finally:
         await engine.dispose()
         if other:
@@ -109,10 +130,13 @@ if __name__ == "__main__":
     add_target(parser)
     parser.add_argument("--original-lost", action="store_true", help="the original database can't be read any more")
     parser.add_argument("--backup-of", type=datetime.fromisoformat, metavar="TIME", help="the moment that was restored, with its time zone")
+    parser.add_argument("--only-moved", action="store_true", help="nothing was restored: only the address of the database changed")
     args = parser.parse_args()
+    if args.only_moved and args.original_lost:
+        parser.error("choose --only-moved or --original-lost")
     if args.original_lost != bool(args.backup_of):
         parser.error("--original-lost and --backup-of go together")
     if args.backup_of and args.backup_of.tzinfo is None:
         parser.error("--backup-of needs a time zone, such as +02:00")
     confirm_target(args.db)
-    sys.exit(asyncio.run(main(args.backup_of)))
+    sys.exit(asyncio.run(main(args.backup_of, args.only_moved)))

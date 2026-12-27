@@ -60,6 +60,14 @@ def upgrade() -> None:
         sa.Column('what', sa.String(16), nullable=False),
         sa.Column('deleted_at', sa.DateTime(timezone=True), nullable=False),
     )
+    op.create_table(
+        'citizen_home',
+        sa.Column('id', sa.SmallInteger(), primary_key=True, autoincrement=False),
+        sa.Column('home', sa.String(32)),
+        sa.Column('emptied_at', sa.DateTime(timezone=True)),
+        sa.CheckConstraint('id = 1', name='one_home'),
+    )
+    op.execute("INSERT INTO citizen_home (id) VALUES (1)")
 
 
 def downgrade() -> None:
@@ -67,6 +75,7 @@ def downgrade() -> None:
     _refuse_if("SELECT count(*) FROM citizens WHERE google_sub IS NULL OR email IS NULL",
                "accounts have no Google sign-in or no email, which the older version needs.")
     op.execute("ALTER FUNCTION data_changed() RESET search_path")
+    op.drop_table('citizen_home')
     op.drop_table('citizen_deletions')
     op.drop_table('citizen_consents')
     op.drop_table('citizen_answers')

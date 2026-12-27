@@ -180,3 +180,20 @@ async def test_views_never_reach_a_log(client, google, db, caplog, capsys):
     for log in (caplog.text, out.out, out.err):
         for private in ("economy", "importance", "77", "secret-axis", "one@example.com", "אחת", token):
             assert private.lower() not in log.lower()
+
+
+async def test_a_restored_backup_opens_no_account(client, google, db):
+    await sign_in(client)
+    await db.execute(text("UPDATE citizen_home SET home = 'elsewhere'"))
+    await db.commit()
+    config = (await client.get("/api/auth/config")).json()
+    assert (config["google_enabled"], config["methods"], config["storing"]) == (False, [], False)
+    for path in ("/api/auth/me", "/api/profile", "/api/auth/me/everything"):
+        assert (await client.get(path)).status_code == 503
+    # Whoever was on the way back from Google when it closed.
+    google.claims["sub"] = "g2"
+    client.cookies.set("golden_oauth_state", "s")
+    assert (await client.get("/api/auth/google/callback?code=c&state=s")).headers["location"].endswith("login=failed")
+    assert await db.scalar(select(func.count()).select_from(Citizen)) == 1
+    # The laws don't depend on it.
+    assert (await client.get("/api/laws")).status_code == 200

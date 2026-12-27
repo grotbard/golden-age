@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .configuration import settings
 from .db import get_db
+from .home import accounts_open
 from .models import Citizen
 
 log = logging.getLogger(__name__)
@@ -102,6 +103,8 @@ async def _session(request: Request, db: AsyncSession) -> tuple[Citizen, datetim
     except (jwt.PyJWTError, KeyError, ValueError):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired session")
 
+    if not await accounts_open(db):
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, {"code": "accounts_closed"})
     citizen = await db.get(Citizen, citizen_id)
     if citizen is None or citizen.session_version != version:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired session")

@@ -14,7 +14,8 @@ from ..configuration import settings
 from ..db import get_db
 from ..consent import account_notice, joining_allowed, storing_allowed
 from ..forgetting import delete_citizen
-from ..models import Citizen, CitizenAnswers, CitizenConsent
+from ..home import accounts_open
+from ..models import Citizen, CitizenAnswers, CitizenConsent, CitizenHome
 from ..schemas import CitizenOut, ConsentOut, EverythingOut
 from ..security import (
     clear_session_cookie,
@@ -52,11 +53,16 @@ def _google_open() -> bool:
 
 
 @router.get("/config")
-async def auth_config() -> dict:
+async def auth_config(db: AsyncSession = Depends(get_db)) -> dict:
     """What the page may offer: ways to join or sign in, and keeping the answers."""
-    google = _google_open()
-    return {"google_enabled": google, "methods": ["google"] if google else [], "storing": storing_allowed(),
-            "notice": account_notice() if google else []}
+    here = await accounts_open(db)
+    if not here:
+        log.error("The accounts are closed: this looks like a restored backup. Run scripts/after_restore.py")
+    google = here and _google_open()
+    return {"google_enabled": google, "methods": ["google"] if google else [], "storing": here and storing_allowed(),
+            "notice": account_notice() if google else [],
+            # Every account was removed then, and people have to join again.
+            "emptied_at": await db.scalar(select(CitizenHome.emptied_at))}
 
 
 @router.get("/google/login")
@@ -158,6 +164,9 @@ async def google_callback(
         return _back_to_site("failed")
 
     try:
+        if not await accounts_open(db):
+            log.error("Nobody can sign in: this looks like a restored backup. Run scripts/after_restore.py")
+            return _back_to_site("failed")
         # Only ever by Google's own id, never by email.
         citizen = await db.scalar(select(Citizen).where(Citizen.google_sub == claims["sub"]))
         if citizen is None:

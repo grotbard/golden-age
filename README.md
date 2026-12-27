@@ -327,7 +327,8 @@ month plus $0.30 for 1 GB. The free database would be deleted after 30 days.
   undoes everything if their number changes. A plain `pg_restore --clean` deletes every account, also
   when only the data of the account tables was left out of the dump.
 - **After restoring a backup** run `scripts/after_restore.py`, before the site uses the restored
-  database. Otherwise people who deleted their account or answers come back.
+  database. Until then the site keeps the accounts closed there by itself. Also when only the address of
+  the database changes: then run it with `--only-moved`.
 - **No copy with accounts may be kept longer than 7 days,** since the notice to citizens says so.
 - **Sign-in is off** without the Google settings, and the site then doesn't offer it.
 - **Search engines are asked to stay out** by `GOLDEN_NOINDEX`, until the site is announced.

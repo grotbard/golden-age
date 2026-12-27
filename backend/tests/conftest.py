@@ -14,7 +14,7 @@ from pydantic import SecretStr
 from app.configuration import DatabaseSettings, settings
 from app.db import DatabaseHandler, set_db_handler
 from app.main import app
-from app.models import Base, Citizen
+from app.models import Base, Citizen, CitizenHome
 from app.security import create_session_token
 
 
@@ -25,6 +25,9 @@ async def db():
         await conn.run_sync(Base.metadata.create_all)
     set_db_handler(handler)
     async with handler.session() as session:
+        # As the migration does.
+        session.add(CitizenHome(id=1))
+        await session.commit()
         yield session
     set_db_handler(None)
     await handler.dispose()

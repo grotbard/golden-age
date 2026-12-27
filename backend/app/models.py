@@ -108,6 +108,19 @@ class CitizenDeletion(Base):
     deleted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class CitizenHome(Base):
+    """One row: where the accounts live (app/home.py)."""
+
+    __tablename__ = "citizen_home"
+    __table_args__ = (CheckConstraint("id = 1", name="one_home"),)
+
+    id: Mapped[int] = mapped_column(SmallInteger, primary_key=True, autoincrement=False)
+    # Null: the next site that asks makes it its own.
+    home: Mapped[str | None] = mapped_column(String(32))
+    # When every account was removed, since nobody knew who had left. The page says so.
+    emptied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class Decision(Base):
     """A law or government decision, whatever body issued it."""
 

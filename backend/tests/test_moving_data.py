@@ -57,8 +57,8 @@ async def ask(name: str, *queries: str) -> list[tuple]:
         await engine.dispose()
 
 
-def script(module: str, name: str, *options: str, **addresses: str) -> subprocess.CompletedProcess:
-    return subprocess.run([sys.executable, "-m", f"scripts.{module}", "--db", name, *options], capture_output=True, text=True, cwd=BACKEND,
+def script(module: str, name: str, *options: str, typed: str = "", **addresses: str) -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, "-m", f"scripts.{module}", "--db", name, *options], input=typed, capture_output=True, text=True, cwd=BACKEND,
                           env=os.environ | {"GOLDEN_DB__URL": f"{PLAIN}/{name}"} | {k: f"{PLAIN}/{v}" for k, v in addresses.items()})
 
 
@@ -80,7 +80,7 @@ async def test_a_load_brings_the_laws_and_leaves_the_accounts(names):
     await ask(source, law(1), "INSERT INTO citizens (google_sub, full_name, session_version) VALUES ('of the source', '', 0)")
     await ask(target, law(2), *JOIN)
     before = await ask(target, ACCOUNTS)
-    assert len(before) == 4
+    assert len(before) == 5
     done = script("load", target, GOLDEN_LOAD_FROM=source)
     assert (done.returncode, done.stderr) == (0, ""), done.stderr
     assert "golden:golden" not in done.stdout
@@ -186,7 +186,9 @@ async def test_a_restored_backup_brings_nobody_back(restored, client):
     original, backup, sessions, _ = restored
     # What the backup alone would do.
     assert [row[:2] for row in await ask(backup, STATE)] == [(1, True), (2, True), (3, True), (4, True)]
-    assert (await open_site(client, backup, sessions))[2] == 200
+    # So the site refuses by itself, whoever asks.
+    assert set((await open_site(client, backup, sessions)).values()) == {503}
+    assert (await open_site(client, original, sessions))[3] == 200
     for _ in range(2):
         done = script("after_restore", backup, GOLDEN_RESTORED_FROM=original)
         assert done.returncode == 0, done.stderr
@@ -199,15 +201,27 @@ async def test_a_restored_backup_brings_nobody_back(restored, client):
     assert set((await open_site(client, backup, sessions)).values()) == {401}
 
 
-async def test_without_the_original_every_restored_account_goes(restored):
+async def test_without_the_original_every_restored_account_goes(restored, client):
     _, backup, _, moment = restored
     when = (moment + timedelta(seconds=1)).isoformat()
-    done = script("after_restore", backup, "--original-lost", "--backup-of", when)
+    lost = ("after_restore", backup, "--original-lost", "--backup-of", when)
+    before = await ask(backup, STATE)
+    for typed in ("", "yes\n", "remove 3 accounts from " + backup):
+        assert "Nothing was changed" in script(*lost, typed=typed).stderr and await ask(backup, STATE) == before
+    done = script(*lost, typed=f"remove 4 accounts from {backup}\n")
     assert done.returncode == 0 and "Removed 4 accounts" in done.stdout and "GOLDEN_SECURITY__SECRET_KEY" in done.stdout, done.stderr
     assert await ask(backup, "SELECT count(*) FROM citizen_answers") == [(0,)]
     # A second run leaves those who joined since.
     await ask(backup, "INSERT INTO citizens (google_sub, full_name, session_version, created_at) VALUES ('new', '', 0, now() + interval '1 hour')")
-    assert "Removed 0 accounts" in script("after_restore", backup, "--original-lost", "--backup-of", when).stdout
+    [emptied] = await ask(backup, "SELECT emptied_at FROM citizen_home")
+    assert emptied[0] is not None
+    assert "Removed 0 accounts" in script(*lost, typed=f"remove 0 accounts from {backup}\n").stdout
+    assert await ask(backup, "SELECT emptied_at FROM citizen_home") == [emptied]
+    handler = DatabaseHandler(DatabaseSettings(url=f"{SERVER}/{backup}"))
+    set_db_handler(handler)
+    config = (await client.get("/api/auth/config")).json()
+    await handler.dispose()
+    assert config["storing"] is True and config["emptied_at"] is not None
 
 
 async def test_refuses_a_database_that_is_in_use(restored):
@@ -222,3 +236,18 @@ async def test_refuses_a_database_that_is_in_use(restored):
     assert "Set GOLDEN_RESTORED_FROM" in script("after_restore", backup).stderr
     assert script("after_restore", backup, "--original-lost").returncode == 2
     assert await ask(backup, STATE) == before
+
+
+async def test_a_dump_loaded_over_the_same_database_closes_the_accounts(restored, client, tmp_path):
+    """The address is the same, so the table's own number tells."""
+    original, _, sessions, _ = restored
+    subprocess.run(["pg_restore", "--clean", "--if-exists", "-d", f"{PLAIN}/{original}", tmp_path / "dump"], check=True, capture_output=True)
+    assert set((await open_site(client, original, sessions)).values()) == {503}
+
+
+async def test_a_database_that_only_moved(restored, client):
+    _, backup, sessions, _ = restored
+    assert "Nothing was changed" in script("after_restore", backup, "--only-moved", typed="yes\n").stderr
+    assert (await open_site(client, backup, sessions))[3] == 503
+    assert script("after_restore", backup, "--only-moved", typed=f"{backup} was not restored\n").returncode == 0
+    assert (await open_site(client, backup, sessions))[3] == 200
