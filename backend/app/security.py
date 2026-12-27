@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .configuration import settings
 from .db import get_db
-from .models import User
+from .models import Citizen
 
 log = logging.getLogger(__name__)
 
@@ -53,11 +53,11 @@ def check_admin_key(request: Request) -> None:
     raise refusal(401, "wrong_key", f"The header {ADMIN_KEY} is missing or wrong.")
 
 
-def create_session_token(user: User) -> str:
+def create_session_token(citizen: Citizen) -> str:
     now = datetime.now(timezone.utc)
     payload: dict[str, Any] = {
-        "sub": str(user.id),
-        "version": user.session_version,
+        "sub": str(citizen.id),
+        "version": citizen.session_version,
         # The time of the sign-in: a session is never renewed without one.
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(hours=settings.security.session_ttl_hours)).timestamp()),
@@ -85,7 +85,7 @@ def clear_session_cookie(response) -> None:
     response.delete_cookie(settings.security.session_cookie_name, path="/")
 
 
-async def _session(request: Request, db: AsyncSession) -> tuple[User, datetime]:
+async def _session(request: Request, db: AsyncSession) -> tuple[Citizen, datetime]:
     """Who is signed in, and since when."""
     token = request.cookies.get(settings.security.session_cookie_name)
     if not token:
@@ -98,26 +98,26 @@ async def _session(request: Request, db: AsyncSession) -> tuple[User, datetime]:
 
     try:
         payload = decode_session_token(token)
-        user_id, version, signed_in = int(payload["sub"]), payload["version"], payload["iat"]
+        citizen_id, version, signed_in = int(payload["sub"]), payload["version"], payload["iat"]
     except (jwt.PyJWTError, KeyError, ValueError):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired session")
 
-    user = await db.get(User, user_id)
-    if user is None or user.session_version != version:
+    citizen = await db.get(Citizen, citizen_id)
+    if citizen is None or citizen.session_version != version:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired session")
-    return user, datetime.fromtimestamp(signed_in, timezone.utc)
+    return citizen, datetime.fromtimestamp(signed_in, timezone.utc)
 
 
-async def get_current_user(request: Request, db: AsyncSession = Depends(get_db)) -> User:
+async def get_current_citizen(request: Request, db: AsyncSession = Depends(get_db)) -> Citizen:
     return (await _session(request, db))[0]
 
 
-async def get_recent_user(request: Request, db: AsyncSession = Depends(get_db)) -> User:
+async def get_recent_citizen(request: Request, db: AsyncSession = Depends(get_db)) -> Citizen:
     """For what can't be undone: an old session, perhaps left open on a shared computer, isn't enough."""
-    user, signed_in = await _session(request, db)
+    citizen, signed_in = await _session(request, db)
     if datetime.now(timezone.utc) - signed_in > RECENT:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Sign in again")
-    return user
+    return citizen
 
 
 def from_our_site(request: Request) -> bool:

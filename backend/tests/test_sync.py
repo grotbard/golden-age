@@ -1,6 +1,7 @@
 """The daily sync against a small feed that can fail, change and lose laws."""
 import asyncio
 import re
+import uuid
 from datetime import date, datetime, timedelta, timezone
 
 import httpx
@@ -12,8 +13,8 @@ from app.configuration import settings
 from app.known_validity import KnownValidity
 from app.main import app, lifespan
 from app.models import (
-    BillCounts, Decision, DecisionAnalysis, FinalVote, KnessetSession, PoliticalProfile, Repeal, Role, RoleRead, Scope, SyncOutcome, SyncRun,
-    User, Validity, VoteRecord, VoteResult,
+    BillCounts, Citizen, CitizenAnswers, Decision, DecisionAnalysis, FinalVote, KnessetSession, Repeal, Role, RoleRead, Scope, SyncOutcome, SyncRun,
+    Validity, VoteRecord, VoteResult,
 )
 from app.repeals import KnownRepeal
 from app.sync import failing, next_run_at, run_roles, run_sync
@@ -218,14 +219,14 @@ async def test_too_many_missing_laws_change_nothing(feed, db):
 
 
 async def test_nothing_personal_is_ever_deleted(feed, db):
-    user = User(email="a@example.com", google_sub="g")
-    db.add(user)
+    citizen = Citizen(email="a@example.com", google_sub="g")
+    db.add(citizen)
     await db.flush()
-    db.add(PoliticalProfile(user_id=user.id, positions={}, consented_at=datetime.now(UTC)))
+    db.add(CitizenAnswers(citizen_id=citizen.id, sealed="x", revision=uuid.uuid4(), updated_at=datetime.now(UTC)))
     await db.commit()
     feed.bills.pop(1)
     await feed.sync()
-    assert (await count(db, Decision), await count(db, User), await count(db, PoliticalProfile)) == (LAWS, 1, 1)
+    assert (await count(db, Decision), await count(db, Citizen), await count(db, CitizenAnswers)) == (LAWS, 1, 1)
 
 
 @pytest.mark.parametrize("name,step", [

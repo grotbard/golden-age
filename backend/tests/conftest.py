@@ -1,3 +1,4 @@
+import base64
 import os
 import secrets
 
@@ -6,12 +7,14 @@ os.environ["GOLDEN_DB__URL"] = "sqlite+aiosqlite:///:memory:"
 os.environ["GOLDEN_SECURITY__SECRET_KEY"] = secrets.token_urlsafe(32)
 
 import httpx
+import pytest
 import pytest_asyncio
+from pydantic import SecretStr
 
 from app.configuration import DatabaseSettings, settings
 from app.db import DatabaseHandler, set_db_handler
 from app.main import app
-from app.models import Base, User
+from app.models import Base, Citizen
 from app.security import create_session_token
 
 
@@ -34,9 +37,17 @@ async def client(db):
         yield c
 
 
+@pytest.fixture
+def storing(monkeypatch):
+    """A server that may keep answers. All of it is made up."""
+    monkeypatch.setattr(settings.security, "answers_key", SecretStr(base64.b64encode(secrets.token_bytes(32)).decode()))
+    for name, value in {"name": "מפעיל לדוגמה", "contact": "contact@example.com", "host": "חברה לדוגמה", "host_country": "ארץ לדוגמה"}.items():
+        monkeypatch.setattr(settings.operator, name, value)
+
+
 @pytest_asyncio.fixture
 async def auth(db):
-    user = User(email="a@example.com", google_sub="g1", full_name="Test")
-    db.add(user)
+    citizen = Citizen(email="a@example.com", google_sub="g1", full_name="Test")
+    db.add(citizen)
     await db.commit()
-    return {"Authorization": f"Bearer {create_session_token(user)}"}
+    return {"Authorization": f"Bearer {create_session_token(citizen)}"}

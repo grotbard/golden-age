@@ -41,35 +41,71 @@ class Basis(str, enum.Enum):
     person = "person"
 
 
-class User(Base):
-    __tablename__ = "users"
+# The tables of citizens all begin with "citizen": a load of the laws leaves them out (scripts/load.py).
+class Citizen(Base):
+    """Someone with an account."""
+
+    __tablename__ = "citizens"
+    __table_args__ = (CheckConstraint("google_sub IS NOT NULL OR phone IS NOT NULL", name="a_way_in"),)
 
     id: Mapped[int] = mapped_column(BigIntPK, primary_key=True)
     # Not unique, and never used to find an account: an email can pass to another person.
-    email: Mapped[str] = mapped_column(String(320))
-    google_sub: Mapped[str] = mapped_column(String(255), unique=True)
+    email: Mapped[str | None] = mapped_column(String(320))
+    google_sub: Mapped[str | None] = mapped_column(String(255), unique=True)
+    # For joining without Google, which isn't built yet.
+    phone: Mapped[str | None] = mapped_column(String(20), unique=True)
     full_name: Mapped[str] = mapped_column(String(255), default="")
     # Raising it ends every session opened before.
     session_version: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
-class PoliticalProfile(Base):
-    """Stored only after explicit consent; the user can delete it at any time."""
+class CitizenAnswers(Base):
+    """What a citizen answered in the questionnaire. Only after consent, and only encrypted."""
 
-    __tablename__ = "political_profiles"
+    __tablename__ = "citizen_answers"
 
-    user_id: Mapped[int] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
-    )
-    # {axis: {"position": -2..2, "importance": 0..2}}
-    positions: Mapped[dict] = mapped_column(Json)
-    # Where the positions came from; later: other opt-in sources.
-    origin: Mapped[str] = mapped_column(String(32), default="questionnaire")
-    consented_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
-    )
+    citizen_id: Mapped[int] = mapped_column(ForeignKey("citizens.id", ondelete="CASCADE"), primary_key=True)
+    # {axis: {"position": -2..2, "importance": 0..2}}, by app/sealing.py
+    sealed: Mapped[str] = mapped_column(Text)
+    # Another one at each save, so a device with older answers can't replace newer ones unseen.
+    revision: Mapped[uuid.UUID]
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class ConsentKind(str, enum.Enum):
+    answers = "answers"
+
+
+class CitizenConsent(Base):
+    """What a citizen agreed to, and when. Nothing about their device or address."""
+
+    __tablename__ = "citizen_consents"
+
+    id: Mapped[int] = mapped_column(BigIntPK, primary_key=True)
+    citizen_id: Mapped[int] = mapped_column(ForeignKey("citizens.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[ConsentKind] = mapped_column(Enum(ConsentKind, native_enum=False, length=32, create_constraint=False))
+    # Of the text they saw: app/consent.py.
+    version: Mapped[str] = mapped_column(String(32))
+    given_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Deleted(str, enum.Enum):
+    account = "account"
+    answers = "answers"
+
+
+class CitizenDeletion(Base):
+    """Kept a few days, and only so that restoring a backup doesn't bring it back (scripts/after_restore.py)."""
+
+    __tablename__ = "citizen_deletions"
+
+    id: Mapped[int] = mapped_column(BigIntPK, primary_key=True)
+    # Without a link: the citizen may be gone.
+    citizen_id: Mapped[int] = mapped_column(BigInteger)
+    what: Mapped[Deleted] = mapped_column(Enum(Deleted, native_enum=False, length=16, create_constraint=False))
+    deleted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class Decision(Base):

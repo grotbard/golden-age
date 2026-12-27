@@ -19,7 +19,9 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.datastructures import MutableHeaders
 
 from .configuration import settings
+from .consent import missing_for_storing
 from .db import DatabaseHandler, get_db_handler
+from .forgetting import forget_old_deletions
 from .kept import build_all
 from .routers import admin, auth, laws, profile, roles, sync, trends, votes
 from .security import from_our_site
@@ -79,6 +81,15 @@ async def lifespan(app: FastAPI):
     else:
         await _warn_if_schema_differs(handler)
 
+    if missing := missing_for_storing():
+        log.info("Answers of citizens are not kept here. Missing: %s", ", ".join(missing))
+    try:
+        async with handler.session() as db:
+            await forget_old_deletions(db)
+            await db.commit()
+    except (OSError, SQLAlchemyError) as exc:
+        log.error("Could not clear old deletions: %s", type(exc).__name__)
+
     log.info("Golden Age API ready (env=%s)", settings.app_env)
     # Next to the site too, so a health check is answered at once. The thread that builds may hold
     # Python for only this long at a time: with the usual 5 ms a slow server answers after seconds.
@@ -125,6 +136,9 @@ async def request_invalid(request: Request, exc: RequestValidationError) -> Resp
     if any(error["loc"][0] == "path" for error in exc.errors()):
         # An address like /api/laws/x can't exist, so it is missing like any other.
         return JSONResponse({"detail": "Not found"}, status.HTTP_404_NOT_FOUND)
+    if request.url.path.startswith("/api/profile"):
+        # The usual answer repeats what was sent, and that is someone's political views.
+        return JSONResponse({"detail": "Invalid answers"}, status.HTTP_422_UNPROCESSABLE_ENTITY)
     return await request_validation_exception_handler(request, exc)
 
 

@@ -22,8 +22,11 @@ from app.configuration import DatabaseSettings, settings
 from app.db import DatabaseHandler, set_db_handler
 from app.knesset import write_laws
 from app.main import app
+from app.models import Citizen
+from app.security import create_session_token
 from app.sync import only_one, run_roles
 
+from .test_accounts import said
 from .test_admin import KEY, LAW
 from .test_sync import Feed
 
@@ -169,3 +172,38 @@ async def test_the_roles_alone_wait_for_no_one(handler):
     done = await only_roles()
     assert done["covered"][1]["new"] == 1 and "no members" in str(done["older"])
     assert await rows(handler, "SELECT older, count(*) FROM role_reads GROUP BY older ORDER BY older") == [(False, 1)]
+
+
+async def test_two_devices_that_save_at_the_same_moment(handler, storing):
+    async with handler.session() as db:
+        citizen = Citizen(google_sub="g")
+        db.add(citizen)
+        await db.commit()
+        headers = {"Authorization": f"Bearer {create_session_token(citizen)}", "Origin": settings.frontend_url}
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test", headers=headers) as client:
+        revision = None
+        for _ in range(10):
+            answers = await asyncio.gather(*(client.put("/api/profile", json=said(revision=revision)) for _ in range(4)))
+            assert sorted(a.status_code for a in answers) == [200, 409, 409, 409]
+            revision = next(a.json()["revision"] for a in answers if a.status_code == 200)
+        # A save while the account is deleted brings nothing back.
+        saved, deleted = await asyncio.gather(client.put("/api/profile", json=said(revision=revision)), client.delete("/api/auth/me"))
+        assert deleted.status_code == 204 and saved.status_code in (200, 401)
+    assert await rows(handler, "SELECT (SELECT count(*) FROM citizens), (SELECT count(*) FROM citizen_answers), (SELECT count(*) FROM citizen_consents)") == [(0, 0, 0)]
+
+
+async def test_no_saved_view_is_lost_or_left_in_the_clear_by_the_migration(handler, name):
+    assert alembic(name, "downgrade", "0020").returncode == 0
+    async with handler.engine.begin() as connection:
+        await connection.execute(text("INSERT INTO users (email, google_sub, full_name, session_version) VALUES ('a@example.com', 'g', '', 3)"))
+        await connection.execute(text("INSERT INTO political_profiles (user_id, positions, origin, consented_at) VALUES (1, '{}', 'questionnaire', now())"))
+    refused = alembic(name, "upgrade", "head")
+    assert refused.returncode != 0 and "Nothing was changed: 1 saved views" in refused.stderr
+    async with handler.engine.begin() as connection:
+        await connection.execute(text("DELETE FROM political_profiles"))
+    assert alembic(name, "upgrade", "head").returncode == 0
+    # The account itself goes along, and a way in is needed.
+    assert await rows(handler, "SELECT id, email, google_sub, session_version FROM citizens") == [(1, "a@example.com", "g", 3)]
+    async with handler.engine.connect() as connection:
+        with pytest.raises(Exception, match="a_way_in"):
+            await connection.execute(text("INSERT INTO citizens (full_name, session_version) VALUES ('', 0)"))

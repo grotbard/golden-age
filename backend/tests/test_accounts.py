@@ -14,16 +14,24 @@ from sqlalchemy import func, select, text
 
 from app import security
 from app.configuration import settings
-from app.models import PoliticalProfile, User
+from app.consent import consent_version
+from app.models import Citizen, CitizenAnswers
 from app.routers import auth as auth_router
 
 VIEWS = {"economy": {"position": -2, "importance": 1}}
+OTHER_VIEWS = {"economy": {"position": 2, "importance": 2}}
+
+def said(positions=VIEWS, revision=None, **more):
+    """What the page sends to keep the answers."""
+    return {"positions": positions, "consent": True, "consent_version": consent_version(), "revision": revision} | more
+
+
 KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 PERSON = {"sub": "g1", "email": "One@Example.com", "email_verified": True, "name": "אחת", "picture": "https://x/p.jpg"}
 
 
 @pytest.fixture
-def google(monkeypatch):
+def google(monkeypatch, storing):
     """The two addresses of Google that the server calls. `claims` is who signs in."""
     fake = SimpleNamespace(claims=dict(PERSON), key=KEY, asked=None)
 
@@ -67,7 +75,7 @@ async def test_signs_in_and_out(client, google):
 async def test_refuses_an_identity_that_isnt_for_us(client, google, db, wrong):
     google.claims.update(wrong)
     assert await sign_in(client) == "failed"
-    assert await db.scalar(select(func.count()).select_from(User)) == 0
+    assert await db.scalar(select(func.count()).select_from(Citizen)) == 0
 
 
 async def test_refuses_an_identity_google_did_not_sign(client, google):
@@ -78,14 +86,14 @@ async def test_refuses_an_identity_google_did_not_sign(client, google):
 
 async def test_the_same_email_never_opens_another_persons_account(client, google, db, caplog):
     await sign_in(client)
-    await client.put("/api/profile", json={"positions": VIEWS, "consent": True})
+    assert (await client.put("/api/profile", json=said())).status_code == 200
     await client.post("/api/auth/logout")
 
     # Another person with the same email gets an account of their own.
     google.claims["sub"] = "g2"
     assert await sign_in(client) == "ok"
     assert (await client.get("/api/profile")).json() is None
-    assert await db.scalar(select(func.count()).select_from(User)) == 2
+    assert await db.scalar(select(func.count()).select_from(Citizen)) == 2
     assert (await client.delete("/api/auth/me")).status_code == 204
     assert "one@example.com" not in caplog.text.lower()
 
@@ -98,7 +106,7 @@ async def test_the_same_email_never_opens_another_persons_account(client, google
 async def test_signing_in_saves_no_views(client, google, db):
     await sign_in(client)
     assert (await client.get("/api/profile")).json() is None
-    assert await db.scalar(select(func.count()).select_from(PoliticalProfile)) == 0
+    assert await db.scalar(select(func.count()).select_from(CitizenAnswers)) == 0
 
 
 async def test_the_session_holds_no_personal_details(client, google):
@@ -109,8 +117,8 @@ async def test_the_session_holds_no_personal_details(client, google):
 
 async def test_raising_the_version_ends_open_sessions(client, auth, db):
     assert (await client.get("/api/auth/me", headers=auth)).status_code == 200
-    user = await db.scalar(select(User))
-    user.session_version += 1
+    citizen = await db.scalar(select(Citizen))
+    citizen.session_version += 1
     await db.commit()
     assert (await client.get("/api/auth/me", headers=auth)).status_code == 401
 
@@ -123,19 +131,19 @@ async def test_refuses_a_session_without_the_details_it_needs(client, auth, payl
 
 async def test_deleting_an_account_needs_a_recent_sign_in(client, google, db, monkeypatch):
     await sign_in(client)
-    await client.put("/api/profile", json={"positions": VIEWS, "consent": True})
+    assert (await client.put("/api/profile", json=said())).status_code == 200
     later = datetime.now(timezone.utc) + timedelta(minutes=11)
     monkeypatch.setattr(security, "datetime", SimpleNamespace(now=lambda tz: later, fromtimestamp=datetime.fromtimestamp))
     assert (await client.delete("/api/auth/me")).status_code == 403
     assert (await client.get("/api/profile")).json()["positions"] == VIEWS
     monkeypatch.undo()
     assert (await client.delete("/api/auth/me")).status_code == 204
-    assert await db.scalar(select(func.count()).select_from(PoliticalProfile)) == 0
+    assert await db.scalar(select(func.count()).select_from(CitizenAnswers)) == 0
 
 
 @pytest.mark.parametrize("origin", ["https://evil.example", "null", "", f"{settings.frontend_url}.evil.example"])
 async def test_refuses_changes_from_another_site(client, auth, db, origin):
-    body = {"positions": VIEWS, "consent": True}
+    body = said()
     headers = {**auth, "Origin": origin}
     assert (await client.put("/api/profile", headers=headers, json=body)).status_code == 403
     assert (await client.post("/api/auth/logout", headers=headers)).status_code == 403
@@ -148,26 +156,27 @@ async def test_refuses_changes_that_name_no_site(client, auth):
     assert (await client.delete("/api/profile", headers=auth)).status_code == 403
 
 
-async def test_views_never_reach_a_log(client, auth, db, monkeypatch, caplog, capsys):
+async def test_views_never_reach_a_log(client, google, db, caplog, capsys):
     caplog.set_level(logging.INFO)  # as the server runs. SQLite's driver, only used in tests, says more below it.
-    said = {"positions": {"economy": {"position": -2, "importance": 1}}, "consent": True}
-    save = lambda: client.put("/api/profile", headers=auth, json=said)  # noqa: E731
-
-    assert (await save()).status_code == 200
-    # Views that are refused, stored views that no longer fit, and a database that fails while saving.
-    refused = {"positions": {"economy": {"position": 77, "importance": 1}}, "consent": True}
-    assert (await client.put("/api/profile", headers=auth, json=refused)).status_code == 422
-    await db.execute(text("""UPDATE political_profiles SET positions = '{"economy": {"position": 77}}'"""))
+    await sign_in(client)
+    token = client.cookies["golden_session"]
+    first = await client.put("/api/profile", json=said())
+    assert first.status_code == 200
+    # Views that are refused, in every place, stored ones that can't be read, and a database that fails while saving.
+    for wrong in ({"economy": {"position": 77, "importance": 1}}, {"secret-axis": {"position": 1, "importance": 1}}, "economy 77", {"economy": 77}):
+        refused = await client.put("/api/profile", json=said(wrong))
+        assert (refused.status_code, refused.json()) == (422, {"detail": "Invalid answers"})
+    await db.execute(text("UPDATE citizen_answers SET sealed = 'x.economy77'"))
     await db.commit()
-    assert (await client.get("/api/profile", headers=auth)).status_code == 500
-    await db.execute(text("DROP TABLE political_profiles"))
-    await db.execute(text("CREATE TABLE political_profiles (user_id INTEGER PRIMARY KEY, positions JSON, origin TEXT, "
-                          "consented_at TEXT, updated_at TEXT, extra TEXT NOT NULL)"))
+    assert (await client.get("/api/profile")).json()["positions"] is None
+    await db.execute(text("DROP TABLE citizen_answers"))
+    await db.execute(text("CREATE TABLE citizen_answers (citizen_id INTEGER PRIMARY KEY, sealed TEXT, revision TEXT, updated_at TEXT, extra TEXT NOT NULL)"))
     await db.commit()
-    failed = await save()
+    failed = await client.put("/api/profile", json=said())
     assert failed.status_code == 500 and "economy" not in failed.text
 
-    assert "INSERT INTO political_profiles" in caplog.text, "the failure itself must be logged"
+    assert "INSERT INTO citizen_answers" in caplog.text, "the failure itself must be logged"
     out = capsys.readouterr()
     for log in (caplog.text, out.out, out.err):
-        assert "economy" not in log and "importance" not in log and "77" not in log
+        for private in ("economy", "importance", "77", "secret-axis", "one@example.com", "אחת", token):
+            assert private.lower() not in log.lower()
