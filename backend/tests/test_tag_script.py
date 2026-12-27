@@ -5,10 +5,11 @@ import os
 import sys
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import selectinload
 
 from app import claude_cli
+from app.axes import ANALYSIS_VERSION
 from app.db import get_db_handler
 from app.knesset import write_laws
 from app.models import Decision
@@ -237,6 +238,25 @@ async def test_timeout_fails_only_that_law(claude, laws, db, monkeypatch):
     claude.replies("hang", answer())
     assert await tag_script.main(limit=2) == 1
     assert await analysed(db) == {"חוק 2"}
+
+
+async def test_the_prompt_says_what_to_do_with_a_law_that_pulls_both_ways(claude, laws):
+    assert await tag_script.main(limit=1) == 0
+    argv = claude.calls[-1]["argv"]
+    assert (
+        "Leave an axis out when the summary does not settle its direction. When a law makes real changes in both "
+        "directions on one axis, leave that axis out and state both changes in plain_summary, without judging them."
+    ) in argv[argv.index("--system-prompt") + 1]
+
+
+async def test_a_law_analysed_at_version_2_is_analysed_again(claude, laws, db):
+    assert await tag_script.main(limit=5) == 0
+    assert ANALYSIS_VERSION == 3
+    await db.execute(update(Decision).where(Decision.title == "חוק 2").values(analysis_version=2))
+    await db.commit()
+    assert await tag_script.main(limit=5) == 0
+    assert len(claude.prompts) == 4 and "<title>חוק 2</title>" in claude.prompts[-1]
+    assert set(await db.scalars(select(Decision.analysis_version))) == {3}
 
 
 async def test_chosen_ids(claude, laws, db, capsys):

@@ -65,7 +65,8 @@ before it. For each one:
 
 Judge the law's effect, not who proposed it or how it was debated. Many laws are technical or \
 have broad agreement and touch no axis; return an empty tags list for those. Leave an axis out \
-when the summary does not settle its direction.
+when the summary does not settle its direction. When a law makes real changes in both directions on \
+one axis, leave that axis out and state both changes in plain_summary, without judging them.
 
 domains: one to three of the subjects below that say what the law is about, the main one first. \
 This is only for finding laws, and has nothing to do with the axes.
