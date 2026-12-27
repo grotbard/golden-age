@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..consent import STATEMENT, answers_notice, consent_version, storing_allowed
 from ..db import get_db
-from ..forgetting import delete_answers
+from ..forgetting import delete_answers, lock_citizen
 from ..models import Citizen, CitizenAnswers, CitizenConsent, ConsentKind
 from ..schemas import ConsentTextOut, ProfileIn, ProfileOut
 from ..sealing import Unreadable, seal, unseal
@@ -66,7 +66,7 @@ async def save_profile(body: ProfileIn, citizen: Citizen = Depends(get_current_c
     if body.consent_version != consent_version():
         raise _refused(409, "consent_changed")
     # One save at a time for a citizen, so that two devices can't both find the same revision.
-    if await db.scalar(select(Citizen.id).where(Citizen.id == citizen.id).with_for_update()) is None:
+    if not await lock_citizen(db, citizen.id):
         raise HTTPException(401, "Not authenticated")
     row = await db.scalar(select(CitizenAnswers).where(CitizenAnswers.citizen_id == citizen.id).execution_options(populate_existing=True))
     if (row and row.revision) != body.revision:

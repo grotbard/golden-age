@@ -70,6 +70,18 @@ async def _warn_if_schema_differs(handler: DatabaseHandler) -> None:
         )
 
 
+async def _forget_daily() -> None:
+    """At the start and once a day, since the notice to citizens says how long deletions are remembered."""
+    while True:
+        try:
+            async with get_db_handler().session() as db:
+                await forget_old_deletions(db)
+                await db.commit()
+        except (OSError, SQLAlchemyError) as exc:
+            log.error("Could not clear old deletions: %s", type(exc).__name__)
+        await asyncio.sleep(24 * 60 * 60)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     handler = get_db_handler()
@@ -83,22 +95,17 @@ async def lifespan(app: FastAPI):
 
     if missing := missing_for_storing():
         log.info("Answers of citizens are not kept here. Missing: %s", ", ".join(missing))
-    try:
-        async with handler.session() as db:
-            await forget_old_deletions(db)
-            await db.commit()
-    except (OSError, SQLAlchemyError) as exc:
-        log.error("Could not clear old deletions: %s", type(exc).__name__)
 
     log.info("Golden Age API ready (env=%s)", settings.app_env)
     # Next to the site too, so a health check is answered at once. The thread that builds may hold
     # Python for only this long at a time: with the usual 5 ms a slow server answers after seconds.
     sys.setswitchinterval(0.0005)
     building = asyncio.create_task(build_all())
+    forgetting = asyncio.create_task(_forget_daily())
     # Next to the site, never before it: the feed can be slow or down.
     syncing = asyncio.create_task(sync_forever()) if sync_allowed() else None
     yield
-    for task in filter(None, (building, syncing)):
+    for task in filter(None, (building, forgetting, syncing)):
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
     await handler.dispose()

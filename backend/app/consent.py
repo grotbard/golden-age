@@ -32,13 +32,24 @@ def storing_allowed() -> bool:
 
 
 def joining_allowed() -> bool:
-    """An account keeps a name and an email, so whoever joins must be told who keeps them."""
-    return bool(settings.operator.name.strip() and settings.operator.contact.strip())
+    """An account keeps a name and an email, so whoever joins must be told who keeps them, and where."""
+    return all(value.strip() for value in _operator().values())
 
 
 def consent_version() -> str:
     who = "\n".join(value.strip() for value in _operator().values())
     return f"{TEXT_VERSION}-{hashlib.sha256(who.encode()).hexdigest()[:12]}"
+
+
+def _where() -> str:
+    who = settings.operator
+    return f"המידע נמצא אצל חברת האחסון {who.host}, ב{who.host_country}. לא נמסור אותו לאף אחד אחר, אלא אם החוק יחייב אותנו."
+
+
+def _after_deleting(what: str) -> str:
+    """How long a deletion is remembered is in app/forgetting.py."""
+    return (f"מידע שנמחק יכול להישאר בגיבויים עד {settings.operator.backup_days} ימים. כדי שלא יחזור משם, אנחנו רושמים {what}, "
+            "עם המספר הפנימי של החשבון ומועד המחיקה, בלי שם ובלי תשובות. הרישום נמחק אחרי כ־8 ימים.")
 
 
 def answers_notice() -> list[str]:
@@ -47,18 +58,20 @@ def answers_notice() -> list[str]:
         "מסירת התשובות היא מרצונך. שום חוק לא מחייב אותך למסור אותן, ובלי הסכמה הן לא נשמרות אצלנו והאתר ממשיך לעבוד.",
         "התשובות מלמדות על הדעות הפוליטיות שלך. אנחנו משתמשים בהן רק כדי להראות לך איך כל חוק מתיישב איתן, בכל מכשיר שבו נכנסת לחשבון.",
         f"את המאגר מנהל: {who.name}. ליצירת קשר: {who.contact}.",
-        f"המידע נמצא אצל חברת האחסון {who.host}, ב{who.host_country}. לא נמסור אותו לאף אחד אחר, אלא אם החוק יחייב אותנו.",
+        _where(),
         "התשובות נשמרות מוצפנות. ההצפנה מגינה עליהן אם יודלף עותק של המאגר, אבל לא מפני מי ששולט בשרת עצמו.",
         "בכל רגע אפשר לראות את מה ששמור, לתקן, למחוק, ולבטל את ההסכמה. ביטול ההסכמה מוחק את התשובות.",
-        f"מידע שנמחק יכול להישאר בגיבויים עד {who.backup_days} ימים.",
+        _after_deleting("שהתשובות נמחקו"),
     ]
 
 
 def account_notice() -> list[str]:
     who = settings.operator
     return [
-        "כדי לפתוח חשבון אנחנו שומרים את השם וכתובת האימייל שלך, כפי ש־Google מוסרת אותם, ורק כדי לזהות אותך בכניסה.",
+        "כדי לפתוח חשבון אנחנו שומרים את השם, את כתובת האימייל ואת המספר הפנימי שלך ב־Google, כפי ש־Google מוסרת אותם, וגם את מועד ההצטרפות. הם משמשים רק לזיהוי שלך בכניסה ולהצגת פרטי החשבון שלך.",
         "פתיחת חשבון היא מרצונך, ושום חוק לא מחייב אותה. האתר עובד גם בלי חשבון.",
         f"את המאגר מנהל: {who.name}. ליצירת קשר: {who.contact}.",
-        f"אפשר לראות את המידע, לתקן אותו ולמחוק את החשבון בכל רגע. מידע שנמחק יכול להישאר בגיבויים עד {who.backup_days} ימים.",
+        _where(),
+        "אפשר לראות את המידע, לתקן אותו ולמחוק את החשבון בכל רגע.",
+        _after_deleting("שהחשבון נמחק"),
     ]

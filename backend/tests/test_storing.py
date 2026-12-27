@@ -1,4 +1,5 @@
 """Keeping a citizen's answers: only when the server may, only after consent, and only encrypted."""
+import asyncio
 import base64
 import json
 import secrets
@@ -8,12 +9,12 @@ import pytest
 from pydantic import SecretStr
 from sqlalchemy import select, text
 
+from app import main
 from app.configuration import settings
 from app.models import CitizenAnswers, CitizenConsent, CitizenDeletion
 from app.sealing import Unreadable, seal, unseal
 
 from .test_accounts import OTHER_VIEWS as OTHER, VIEWS, google, said, sign_in  # noqa: F401
-
 
 
 def key() -> SecretStr:
@@ -67,6 +68,11 @@ async def test_keeps_nothing_when_anything_is_missing(client, auth, storing, db,
 async def test_joining_is_open_only_when_the_operator_is_named(client, google, monkeypatch):  # noqa: F811
     config = (await client.get("/api/auth/config")).json()
     assert config["google_enabled"] is True and config["methods"] == ["google"] and "מפעיל לדוגמה" in str(config["notice"])
+    # All that an account keeps, who has it and where, and what stays after deleting it.
+    for said_of in ("השם", "האימייל", "המספר הפנימי שלך ב־Google", "מועד ההצטרפות", "חברה לדוגמה", "ארץ לדוגמה", "עד 7 ימים", "8 ימים"):
+        assert said_of in " ".join(config["notice"])
+    monkeypatch.setattr(settings.operator, "host_country", " ")
+    assert (await client.get("/api/auth/config")).json()["google_enabled"] is False
     monkeypatch.setattr(settings.operator, "contact", "")
     assert (await client.get("/api/auth/config")).json() == {"google_enabled": False, "methods": [], "storing": False, "notice": [], "emptied_at": None}
     assert (await client.get("/api/auth/google/login")).headers["location"].endswith("/login?login=failed")
@@ -76,7 +82,7 @@ async def test_joining_is_open_only_when_the_operator_is_named(client, google, m
 async def test_consent(client, auth, storing, db, monkeypatch):
     shown = (await client.get("/api/profile/consent")).json()
     assert shown["statement"] == "אני בן או בת 18 ומעלה, ומסכים או מסכימה לשמירת תשובותיי ולאחסונן מחוץ לישראל כמפורט כאן."
-    for said_of in ("מפעיל לדוגמה", "contact@example.com", "חברה לדוגמה", "ארץ לדוגמה", "עד 7 ימים"):
+    for said_of in ("מפעיל לדוגמה", "contact@example.com", "חברה לדוגמה", "ארץ לדוגמה", "עד 7 ימים", "8 ימים"):
         assert said_of in " ".join(shown["notice"])
 
     for body, code in ((said(consent=False), 400), (said(consent_version="1-other"), 409)):
@@ -157,3 +163,21 @@ async def test_everything_that_is_kept_can_be_seen(client, google):  # noqa: F81
     assert everything["answers"]["positions"] == VIEWS and everything["consents"][0]["withdrawn_at"] is None
     assert answer.headers["cache-control"] == "no-store"
     assert (await client.delete("/api/auth/me")).status_code == 204
+
+
+async def test_old_deletions_are_forgotten_every_day(db, monkeypatch):
+    naps = []
+
+    async def a_day(seconds):
+        assert not (await db.scalars(select(CitizenDeletion))).all()
+        naps.append(seconds)
+        if len(naps) == 2:
+            raise asyncio.CancelledError
+        db.add(CitizenDeletion(citizen_id=5, what="account", deleted_at=datetime.now(timezone.utc) - timedelta(days=9)))
+        await db.commit()
+    db.add(CitizenDeletion(citizen_id=4, what="account", deleted_at=datetime.now(timezone.utc) - timedelta(days=9)))
+    await db.commit()
+    monkeypatch.setattr(main.asyncio, "sleep", a_day)
+    with pytest.raises(asyncio.CancelledError):
+        await main._forget_daily()
+    assert naps == [86400, 86400]

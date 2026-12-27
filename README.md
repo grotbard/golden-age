@@ -299,7 +299,7 @@ removes a database of its own there.
 
 For Google sign-in, create a Web OAuth client with the redirect URI
 `http://localhost:8000/api/auth/google/callback` and fill in `GOLDEN_GOOGLE__*`.
-Without them, or without `GOLDEN_OPERATOR__NAME` and `__CONTACT`, `/login` says that sign-in isn't
+Without them, or without all of `GOLDEN_OPERATOR__*`, `/login` says that sign-in isn't
 available yet. Requests that change
 something are accepted only from `GOLDEN_FRONTEND_URL` and `GOLDEN_PUBLIC_API_URL`,
 so both must be the addresses that visitors really use.
@@ -326,7 +326,8 @@ month plus $0.30 for 1 GB. The free database would be deleted after 30 days.
 - **Load the laws' data only with `scripts/load.py`.** It leaves the accounts there as they are, and
   undoes everything if their number changes. A plain `pg_restore --clean` deletes every account, also
   when only the data of the account tables was left out of the dump.
-- **After restoring a backup** run `scripts/after_restore.py`, before the site uses the restored
+- **Before restoring a backup** stop the site's service: a site that is asleep has no connection, so the
+  command can't notice it. **After restoring** run `scripts/after_restore.py`, before the site uses the restored
   database. Until then the site keeps the accounts closed there by itself. Also when only the address of
   the database changes: then run it with `--only-moved`.
 - **No copy with accounts may be kept longer than 7 days,** since the notice to citizens says so.

@@ -207,3 +207,27 @@ async def test_no_saved_view_is_lost_or_left_in_the_clear_by_the_migration(handl
     async with handler.engine.connect() as connection:
         with pytest.raises(Exception, match="a_way_in"):
             await connection.execute(text("INSERT INTO citizens (full_name, session_version) VALUES ('', 0)"))
+
+
+async def test_saving_on_one_device_while_withdrawing_on_another(handler, storing):
+    async with handler.session() as db:
+        citizen = Citizen(google_sub="g")
+        db.add(citizen)
+        await db.commit()
+        headers = {"Authorization": f"Bearer {create_session_token(citizen)}", "Origin": settings.frontend_url}
+    kept = "SELECT (SELECT count(*) FROM citizen_answers), (SELECT count(*) FROM citizen_consents WHERE withdrawn_at IS NULL)"
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test", headers=headers) as client:
+        for _ in range(25):
+            now = (await client.get("/api/profile")).json()
+            if now is None:
+                now = (await client.put("/api/profile", json=said(revision=None))).json()
+            save = said(revision=now["revision"])
+            *saved, withdrawn = await asyncio.gather(
+                client.put("/api/profile", json=save), client.put("/api/profile", json=save), client.delete("/api/profile"))
+            assert withdrawn.status_code == 204 and {a.status_code for a in saved} <= {200, 409}
+            # The withdrawal is the last word: whoever waited for it holds a revision that is gone.
+            assert await rows(handler, kept) == [(0, 0)]
+        # Two devices delete the account together: it is remembered once.
+        both = await asyncio.gather(*(client.delete("/api/auth/me") for _ in range(2)))
+        assert 204 in {a.status_code for a in both} and {a.status_code for a in both} <= {204, 401}
+    assert await rows(handler, "SELECT count(*) FROM citizen_deletions WHERE what = 'account'") == [(1,)]
