@@ -78,7 +78,7 @@ export function Layout() {
             <p className="mt-2 text-white/85">
               ההשוואה לעמדות שלך נעשית בדפדפן. העמדות נשמרות בחשבון רק אם ביקשת, ואפשר למחוק אותן בכל רגע.
             </p>
-            <Link to="/views" className="mt-2 inline-block underline underline-offset-4">העמדות שלי</Link>
+            <Link to="/privacy" className="mt-2 inline-block underline underline-offset-4">מדיניות הפרטיות</Link>
           </section>
         </div>
         <div className="wrap pb-6 text-sm text-white/85">

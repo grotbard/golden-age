@@ -279,3 +279,29 @@ it('leads whoever is not signed in from the account page to joining', async () =
   await open('/account')
   expect(location.pathname).toBe('/login')
 })
+
+it("shows the server's own texts on the privacy page, linked from every page", async () => {
+  user = null
+  await open('/method')
+  await press('מדיניות הפרטיות')
+  expect(location.pathname).toBe('/privacy')
+  for (const part of ['מה שומרים בחשבון', STATEMENT, 'פרטי השמירה', 'כתובת הרשת']) expect(page()).toContain(part)
+  expect(page()).not.toContain('אי אפשר להצטרף')
+})
+
+it('says on the privacy page what holds while joining is closed', async () => {
+  user = null
+  config = { google_enabled: false, methods: [], storing: false, notice: [], emptied_at: null }
+  await open('/privacy')
+  expect(page()).toContain('כרגע אי אפשר להצטרף')
+  expect(page()).not.toContain('התשובות בחשבון')
+})
+
+it('says on the privacy page when joining is open but answers are not kept', async () => {
+  user = null
+  config = { ...config, storing: false }
+  await open('/privacy')
+  expect(page()).toContain('מה שומרים בחשבון')
+  expect(page()).toContain('כרגע אי אפשר לשמור תשובות בחשבון')
+  expect(page()).not.toContain(STATEMENT)
+})
