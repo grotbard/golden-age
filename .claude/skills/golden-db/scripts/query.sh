@@ -46,6 +46,12 @@ elif grep -qiwE 'users|citizens?(_[a-z_]+)?|political_profiles' <<<"$sql"; then
   exit 1
 fi
 
+# psql runs these itself: \! opens a shell and \c connects to another server.
+if [[ "$sql" =~ ^[[:space:]]*\\ ]]; then
+  echo "refused: psql commands, which start with a backslash. Use --schema, or SQL" >&2
+  exit 1
+fi
+
 unset PGSERVICE PGHOSTADDR
 export PGOPTIONS='-c default_transaction_read_only=on -c role=pg_read_all_data -c statement_timeout=30s -c timezone=Asia/Jerusalem'
 exec "$PSQL" -X -w -v ON_ERROR_STOP=1 -P pager=off -P null=∅ ${format[@]+"${format[@]}"} \
