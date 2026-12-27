@@ -50,6 +50,14 @@ it('says on the page of the law whose topics they are', () => {
   expect(page({})).not.toContain(BY)
 })
 
+it('says when AI chose the topics of a law that has no analysis', () => {
+  const BY_AI = 'הנושאים נבחרו בבינה מלאכותית ועוד לא נבדקו.'
+  expect(text(page({ domains: ['finance'], domains_by: 'ai' }))).toContain(`כספים ${BY_AI}`)
+  for (const by of ['knesset', 'person'] as const) expect(page({ domains: ['finance'], domains_by: by })).not.toContain(BY_AI)
+  expect(page({ domains: ['finance'], domains_by: 'ai', analyzed_at: '2026-01-01T00:00:00Z' })).not.toContain(BY_AI)
+  expect(page({})).not.toContain(BY_AI)
+})
+
 it('shows them on the page of a member', () => {
   const member = {
     id: 5, first_name: 'א', last_name: 'ב', committees: [], factions: [], service: [], roles: [], replaced: [], government_titles: [],
