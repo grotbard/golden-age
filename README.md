@@ -213,8 +213,9 @@ One condition in `app/models.py` hides these laws from every query. The few that
 with `ALSO_UNCONFIRMED`.
 
 Required: `external_id` (the bill's number, as text), `title`, `term`, `source_url` (https, on
-knesset.gov.il) and `domains`. Optional: `official_summary`, `committee` and `published_at`
-(`YYYY-MM-DD`, the day in Israel).
+knesset.gov.il) and `domains`. Optional: `official_summary`, `committee`, `published_at`
+(`YYYY-MM-DD`, the day in Israel) and `domains_by`: `person`, the default, or `ai` when AI chose the tags.
+Tags of AI come after the Knesset's own subjects, and a later analysis may replace them.
 
 ```bash
 curl -X POST http://localhost:8000/api/laws -H "X-Admin-Key: $KEY" -H "Content-Type: application/json" -d '{
@@ -224,7 +225,7 @@ curl -X POST http://localhost:8000/api/laws -H "X-Admin-Key: $KEY" -H "Content-T
 ```
 
 ```
-201 {"id":7757,"external_id":"2299999","title":"חוק לדוגמה, התשפ״ז-2026","term":25,"source_url":"https://main.knesset.gov.il/Activity/Legislation/Laws/Pages/LawBill.aspx?lawitemid=2299999","official_summary":null,"published_at":"2026-12-20","committee":null,"domains":["finance","health"],"confirmed":false}
+201 {"id":7757,"external_id":"2299999","title":"חוק לדוגמה, התשפ״ז-2026","term":25,"source_url":"https://main.knesset.gov.il/Activity/Legislation/Laws/Pages/LawBill.aspx?lawitemid=2299999","official_summary":null,"published_at":"2026-12-20","committee":null,"domains":["finance","health"],"domains_by":"person","confirmed":false}
 ```
 
 The same request again:
@@ -254,6 +255,16 @@ Without the right key, for a bill we don't have, and when the server has no key:
 401 {"detail":{"code":"wrong_key","message":"The header X-Admin-Key is missing or wrong."}}
 404 {"detail":{"code":"law_not_found","message":"We don't have a law with this bill number."}}
 503 {"detail":{"code":"writes_off","message":"The server has no admin key of at least 32 characters, so this is off."}}
+```
+
+`scripts/submit.py` has Claude choose the tags, sends the law to `POST /api/laws` and says what the API
+answered. The file holds the fields above, without `domains`; `official_summary` is needed here. When the
+summary doesn't settle what the law is about, nothing is sent and it says what is missing. It uses this
+machine's `claude auth login`, never an API key. The API's address and key come from
+`GOLDEN_PUBLIC_API_URL` and `GOLDEN_SECURITY__ADMIN_KEY`:
+
+```bash
+.venv/bin/python -m scripts.submit law.json
 ```
 
 After ten wrong keys in a minute, more wrong ones get 429. The right one always works. Errors never
