@@ -32,6 +32,22 @@ logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("golden-age")
 
 
+class NoSignInDetails(logging.Filter):
+    """Google sends people back with a one-time code in the address, and maybe their organisation's
+    domain. The server's list of requests keeps only the address itself, without what follows it."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        # Uvicorn's own arguments: who asked, the method, the full address, the version, the status.
+        if isinstance(record.args, tuple) and len(record.args) == 5:
+            who, method, address, *rest = record.args
+            if str(address).startswith("/api/auth/"):
+                record.args = (who, method, str(address).partition("?")[0], *rest)
+        return True
+
+
+logging.getLogger("uvicorn.access").addFilter(NoSignInDetails())
+
+
 def _alembic() -> Config:
     backend = Path(__file__).resolve().parents[1]
     config = Config(str(backend / "alembic.ini"))
