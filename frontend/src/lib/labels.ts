@@ -58,6 +58,14 @@ export const ENDINGS = {
 } satisfies Record<string, Label>
 export type Ending = keyof typeof ENDINGS
 
+/** What the Knesset's own list says became of an older law. Outlined, since we didn't check it. */
+export const OFFICIAL = {
+  valid: { name: 'תקף', colour: '#5588FF' },
+  repealed: { name: 'בטל', colour: '#993355' },
+  expired: { name: 'פקע', colour: '#BB7722' },
+  outdated: { name: 'נושן', colour: '#776611' },
+} satisfies Record<string, Label>
+
 /** The site's gold. A Basic Law and an amendment to one are the same kind of label. */
 export const BASIC_LAW = '#E2B13C'
 

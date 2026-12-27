@@ -1,6 +1,6 @@
 import { basicLaw } from '../lib/basicLaw'
 import { countLaws } from '../lib/format'
-import { BASIC_LAW, CHOSEN, directionsOf, type Ending, ENDINGS, GROUND, type Label, tint, type Topic, TOPIC_KEYS, TOPICS } from '../lib/labels'
+import { BASIC_LAW, CHOSEN, directionsOf, type Ending, ENDINGS, GROUND, type Label, OFFICIAL, tint, type Topic, TOPIC_KEYS, TOPICS } from '../lib/labels'
 import type { Law, Tag } from '../lib/types'
 import { BasicLawLabel } from './BasicLawLabel'
 
@@ -51,6 +51,12 @@ export function TopicTags({ topics }: { topics: Topic[] }) {
 export function EndingLabel({ ending }: { ending: Ending }) {
   const { name, colour } = ENDINGS[ending]
   return <strong className="inline-block rounded px-2 py-0.5 text-sm font-semibold text-white" style={{ backgroundColor: colour }}>{name}</strong>
+}
+
+/** What the Knesset's list says of an older law, never taken for our own finding. */
+export function OfficialLabel({ status }: { status: keyof typeof OFFICIAL }) {
+  const { name, colour } = OFFICIAL[status]
+  return <strong className="inline-block rounded border-2 bg-white px-2 text-sm font-semibold text-ink" style={{ borderColor: colour }}>{name}</strong>
 }
 
 /** The line under a law's name, the same wherever a law is shown. Nothing for a law with neither. */

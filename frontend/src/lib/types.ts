@@ -161,6 +161,14 @@ export interface LawDetail extends Law {
   documents: { title: string; format: string; url: string }[]
   analysis_model: string | null
   analysis_partial: boolean
+  /** What the Knesset's own list says became of an older law. Null when it says nothing clear. */
+  official_status?: OfficialStatus | null
+}
+export interface OfficialStatus {
+  status: 'valid' | 'repealed' | 'expired' | 'outdated'
+  ended_on: string | null
+  /** The Israeli day on which we read it. */
+  read_on: string
 }
 
 /** Israeli calendar days, YYYY-MM-DD. `end` is null while the period runs. */

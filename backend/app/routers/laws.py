@@ -1,5 +1,5 @@
 from collections import defaultdict
-from datetime import timezone
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, not_, or_, select
@@ -15,7 +15,9 @@ from ..excerpt import official_excerpt
 from ..kept import kept
 from ..models import Decision, DecisionDomain, DecisionSource, DecisionSubject, Effect, Ruling, Scope, Validity, domains_of
 from ..knesset import as_utc
-from ..schemas import CoverageOut, DecisionDetail, DecisionListItem, PathId
+from ..official_status import Status, official_status, statuses_read_at
+from ..schemas import CoverageOut, DecisionDetail, DecisionListItem, OfficialStatusOut, PathId
+from ..votes import israeli_day
 
 router = APIRouter(prefix="/api", tags=["laws"])
 
@@ -147,4 +149,8 @@ async def get_law(decision_id: PathId, db: AsyncSession = Depends(get_db)):
     decision = await db.get(Decision, decision_id, options=[selectinload(Decision.repeals), *ABOUT])
     if decision is None:
         raise HTTPException(404, "החוק לא נמצא")
-    return decision
+    detail = DecisionDetail.model_validate(decision)
+    if (found := await official_status(db, decision, israeli_day(datetime.now(timezone.utc)))) and (read_at := await statuses_read_at(db)):
+        detail.official_status = OfficialStatusOut(
+            status=found.status, ended_on=found.finish_date if found.status is Status.expired else None, read_on=israeli_day(read_at))
+    return detail

@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 // @ts-expect-error: a plain JavaScript file
 import tailwind from '../../tailwind.config.js'
-import { BASIC_LAW, CHOSEN, DIRECTIONS, directionsOf, ENDINGS, GROUND, tint, TOPICS } from './labels'
+import { BASIC_LAW, CHOSEN, DIRECTIONS, directionsOf, ENDINGS, GROUND, OFFICIAL, tint, TOPICS } from './labels'
 
 const INK = '#1B1A17'
 const light = (colour: string) =>
@@ -15,7 +15,7 @@ const contrast = (a: string, b: string) => {
 
 it('gives every tag and label a name and a colour of its own', () => {
   // One that two axes share counts once.
-  const all = [...new Set([...Object.values(TOPICS), ...Object.values(ENDINGS), ...Object.values(DIRECTIONS).flat()])]
+  const all = [...new Set([...Object.values(TOPICS), ...Object.values(ENDINGS), ...Object.values(OFFICIAL), ...Object.values(DIRECTIONS).flat()])]
   expect(all.every(({ name, colour }) => name && /^#[0-9A-F]{6}$/.test(colour))).toBe(true)
   const { match, clash, gold } = tailwind.theme.extend.colors
   expect(gold.DEFAULT).toBe(BASIC_LAW)
