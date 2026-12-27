@@ -123,9 +123,11 @@ it('offers an account before the questionnaire once, and never insists', async (
   const [before, google] = [find('לפני ההצטרפות: מה נשמר ולמה')!, find('להמשיך עם Google')!]
   expect(before.compareDocumentPosition(google) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(document.querySelector(before.getAttribute('href')!)!.textContent).toContain('מה שומרים בחשבון')
+  for (const line of ['לראות אותן בכל מכשיר', 'רק בדפדפן הזה']) expect(page()).toContain(line)
   await press('להמשיך בלי חשבון')
   expect(location.pathname).toBe('/views')
   expect(page()).toContain('משפט על כלכלה')
+  expect(find('אפשר לשמור אותן גם בחשבון'), 'one quiet line').toBeTruthy()
   act(() => root.unmount())
   await open('/views')
   expect(location.pathname).toBe('/views')
@@ -156,6 +158,7 @@ it('says when joining is closed, and that every account was removed', async () =
   config = { google_enabled: false, methods: [], storing: false, notice: [], emptied_at: '2026-12-20T10:00:00Z' }
   await open('/login')
   expect(page()).toContain('ההצטרפות עוד לא פתוחה')
+  expect(page()).not.toContain('בכל מכשיר')
   expect(page()).toContain('מחקנו את כל החשבונות')
   expect(document.querySelector('a[href*="google"]')).toBeNull()
 })

@@ -15,6 +15,23 @@ const MESSAGES: Record<string, string> = {
   failed: 'הכניסה עם Google לא הצליחה. אפשר לנסות שוב.',
 }
 
+const WITH_ACCOUNT = [
+  'לענות על השאלון ולראות תוצאות',
+  'לראות אותן בכל מכשיר',
+  // Only a plan: without a mail service, remove this line.
+  'עדכון באימייל על חוקים חדשים (בקרוב)',
+]
+const WITHOUT_ACCOUNT = ['לענות על השאלון ולראות תוצאות', 'רק בדפדפן הזה', 'בלי למסור לנו שם או אימייל']
+
+function Way({ title, gives }: { title: string; gives: string[] }) {
+  return (
+    <section>
+      <h2 className="font-semibold">{title}</h2>
+      <ul className="mt-1 list-disc space-y-1 ps-5 text-sm">{gives.map((line) => <li key={line}>{line}</li>)}</ul>
+    </section>
+  )
+}
+
 /** Google sends the visitor back here too, and the server says how it ended in ?login=. */
 export function LoginPage() {
   useTitle('הצטרפות או כניסה')
@@ -37,7 +54,12 @@ export function LoginPage() {
   return (
     <div className="wrap max-w-lg py-10">
       <h1 className="text-title">הצטרפות או כניסה</h1>
-      <p className="mt-2 text-lg">עם חשבון אפשר לשמור את העמדות שלך ולראות אותן בכל מכשיר.</p>
+      {googleEnabled && !loading && (
+        <div className="mt-4 grid grid-cols-2 gap-4">
+          <Way title="עם חשבון" gives={WITH_ACCOUNT} />
+          <Way title="בלי חשבון" gives={WITHOUT_ACCOUNT} />
+        </div>
+      )}
       {config?.emptied_at && (
         <p className="mt-6 rounded bg-wash p-4">
           ב־{formatDate(config.emptied_at)} מחקנו את כל החשבונות ואת התשובות שהיו שמורות בהם. האתר שוחזר מגיבוי, ולא יכולנו לדעת מי ביקשו בינתיים להימחק. אפשר להצטרף שוב.
@@ -53,7 +75,7 @@ export function LoginPage() {
       </div>
       {/* Beside the other choice, not under the long text. */}
       <Link to={back} className="btn-quiet mt-3 w-full justify-center text-center" onClick={() => goWithout(true)}>להמשיך בלי חשבון</Link>
-      <p className="mt-2 text-sm text-ink-soft">בלי חשבון, התשובות לשאלון נשמרות רק בדפדפן הזה.</p>
+      {!googleEnabled && <p className="mt-2 text-sm text-ink-soft">בלי חשבון, התשובות לשאלון נשמרות רק בדפדפן הזה.</p>}
       {googleEnabled && config && (
         <section id="joining" tabIndex={-1} className="outline-none mt-8 border-t border-line pt-5">
           <h2 className="font-semibold">מה נשמר ולמה</h2>

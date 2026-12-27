@@ -130,8 +130,8 @@ function Questionnaire({ axes }: { axes: Axis[] }) {
       if (!toAccount && replaces && !confirm('בלי האישור, התשובות יימחקו מהחשבון ויישמרו רק בדפדפן הזה. להמשיך?')) return
       void run(() => save(replaces))
     }}>
-      {!user && session.googleEnabled && session.positions && (
-        <p className="mt-2">התשובות שלך שמורות רק בדפדפן הזה. <SignInLink className="link">אפשר לשמור אותן גם בחשבון</SignInLink></p>
+      {!user && session.googleEnabled && (
+        <p className="mt-2 text-sm text-ink-soft">בלי חשבון, התשובות נשמרות רק בדפדפן הזה. <SignInLink className="link">אפשר לשמור אותן גם בחשבון</SignInLink></p>
       )}
       {kept && !kept.positions && (
         <p role="alert" className="mt-4 rounded bg-wash p-4 font-medium">את התשובות ששמרת בחשבון אי אפשר לקרוא יותר, גם לא אצלנו. אפשר לענות שוב.</p>
