@@ -244,8 +244,10 @@ async def test_the_prompt_says_what_to_do_with_a_law_that_pulls_both_ways(claude
     assert await tag_script.main(limit=1) == 0
     argv = claude.calls[-1]["argv"]
     assert (
-        "Leave an axis out when the summary does not settle its direction. When a law makes real changes in both "
-        "directions on one axis, leave that axis out and state both changes in plain_summary, without judging them."
+        "Leave an axis out when the summary does not settle its direction. When a law makes real changes of "
+        "similar weight in both directions on one axis, leave that axis out and state both changes in plain_summary, "
+        "without judging them. When one direction clearly outweighs the other, tag that one and mention the other "
+        "change in plain_summary."
     ) in argv[argv.index("--system-prompt") + 1]
 
 
