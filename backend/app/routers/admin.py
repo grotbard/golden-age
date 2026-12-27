@@ -3,7 +3,7 @@
 import re
 from collections.abc import Callable
 from datetime import date, datetime, timezone
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, Request, Response, Security
@@ -147,6 +147,8 @@ class LawIn(DomainsIn):
     official_summary: Annotated[Text, Field(max_length=100_000)] | None = None
     published_at: Annotated[date, BeforeValidator(_day)] | None = Field(None, description="The day in Israel")
     committee: Annotated[Text, Field(max_length=255)] | None = None
+    domains_by: Literal["person", "ai"] = Field(
+        "person", description="Who chose the tags. Those of a person come before the Knesset's own subjects; those of AI after")
 
 
 def _empty():
@@ -164,16 +166,19 @@ class LawOut(BaseModel):
     published_at: date | None
     committee: str | None
     domains: list[Domain]
+    # Who chose these tags.
+    domains_by: Literal["person", "ai"]
     # False until the Knesset's feed has the law. Until then the site shows it nowhere.
     confirmed: bool
 
 
-def _out(law: Decision, domains: list[Domain]) -> LawOut:
+def _out(law: Decision, domains: list[Domain], by: str) -> LawOut:
     return LawOut(
         **{name: getattr(law, name) for name in (
             "id", "external_id", "title", "term", "source_url", "official_summary", "committee", "confirmed")},
         published_at=law.published_at and israeli_day(law.published_at),
         domains=[domain for domain in Domain if domain in domains],
+        domains_by=by,
     )
 
 
@@ -215,7 +220,7 @@ async def add_law(body: LawIn, db: AsyncSession = Depends(get_db)):
         external_id=body.external_id, title=body.title, term=body.term, source_url=body.source_url,
         official_summary=body.official_summary or None, committee=body.committee or None,
         published_at=published_at(f"{body.published_at}T00:00:00+00:00") if body.published_at else None,
-        domain_rows=[DecisionDomain(domain=domain, basis=Basis.person) for domain in body.domains],
+        domain_rows=[DecisionDomain(domain=domain, basis=Basis(body.domains_by)) for domain in body.domains],
     )
     db.add(law)
     try:
@@ -226,7 +231,7 @@ async def add_law(body: LawIn, db: AsyncSession = Depends(get_db)):
         if law := await db.scalar(_one_law(body.external_id)):
             raise _exists(law) from None
         raise
-    return _out(law, body.domains)
+    return _out(law, body.domains, body.domains_by)
 
 
 @router.put("/by-bill/{external_id}/domains", response_model=LawOut, responses={404: {"description": "We don't have it"}})
@@ -236,7 +241,7 @@ async def set_domains(external_id: str, body: DomainsIn, db: AsyncSession = Depe
     await db.execute(delete(DecisionDomain).where(DecisionDomain.decision_id == law.id))
     db.add_all(DecisionDomain(decision_id=law.id, domain=domain, basis=Basis.person) for domain in body.domains)
     await db.commit()
-    return _out(law, body.domains)
+    return _out(law, body.domains, "person")
 
 
 @router.delete("/by-bill/{external_id}", status_code=204, responses={
