@@ -53,6 +53,11 @@ If it can't connect, run `./db.sh status`, and `./db.sh start` if the server is 
 
 - **Only Knessets 25 and later are covered in full.** Older laws have names and dates, but no votes,
   repeals or end dates, and nobody checked them. Add `d.term >= 25` to questions about those, and say so.
+- **`decisions` holds every law passed since 1949**, amendments and extensions included. Its count is
+  not the number of laws in force. Never say so.
+- **`official_statuses` is the Knesset's word, not ours.** It covers only some laws, none of them
+  amendments, and isn't always up to date. Quote it as "by the Knesset's list". The site leaves out
+  entries that contradict each other (`backend/app/official_status.py`), so a plain count can differ.
 - **Add `d.confirmed`** to queries on laws. The site hides the others: added by hand, not in the feed yet.
 - **A missing vote is not a vote.** A member with no row in `vote_records` was not recorded. A
   `show_of_hands` vote never has names, and a law may have no `final_votes` row at all.
@@ -63,6 +68,9 @@ If it can't connect, run `./db.sh status`, and `./db.sh start` if the server is 
 - **`roles.acting`** means standing in for a minister. Don't count it as being the minister.
 - **`validity.scope`**: `whole`, `part`, or `none` (read, and nothing ends). No row means nobody read it.
   `valid_until` alone is not the end: a later law may have extended it. Use the query below.
+- **Political direction** (`decision_tags`, `decision_analyses`) is AI's work and not accepted yet. Never
+  call a member or a party left or right from a query of your own. The site has its rules for that: at
+  least 10 laws, each area apart, and no overall label.
 - **`basis`** says who checked a fact: `ai`, `ai_checked` or `person`. Say it when a fact rests on AI.
 - Empty tables usually mean "not done yet", not "none exist". Check the count before you conclude.
 
