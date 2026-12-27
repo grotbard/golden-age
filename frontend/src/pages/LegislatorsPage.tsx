@@ -1,7 +1,7 @@
 import { useDeferredValue } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { ListSkeleton, LoadError } from '../components/Notes'
-import { FIRST_COVERED_TERM } from '../lib/covered'
+import { FIRST_COVERED_DAY, FIRST_COVERED_TERM } from '../lib/covered'
 import { useCommittees, useLegislators, useMinistersWithoutPage } from '../lib/queries'
 import type { LegislatorItem } from '../lib/types'
 import { useTitle } from '../lib/useTitle'
@@ -11,6 +11,8 @@ const GOVERNMENT = [
   { value: 'members', label: 'בממשלה', has: (m: LegislatorItem) => m.in_government },
   { value: 'deputies', label: 'סגני שרים', has: (m: LegislatorItem) => m.role?.kind === 'deputy_minister' },
 ]
+
+const NO_EARLIER = `הרשימה מתחילה בכנסת ה־${FIRST_COVERED_TERM} (${FIRST_COVERED_DAY.slice(0, 4)}). חברי הכנסת מהכנסות הקודמות יתווספו בהמשך.`
 
 export function LegislatorsPage() {
   useTitle('חברי הכנסת')
@@ -45,6 +47,7 @@ export function LegislatorsPage() {
     <div className="wrap py-10">
       <h1 className="text-title">חברי הכנסת</h1>
       <p className="mt-2 max-w-2xl text-lg">כל מי שכיהנו מאז תחילת הכנסת ה־25, ואיך הצביעו בהצבעה הסופית על כל חוק.</p>
+      <p className="mt-1 max-w-2xl text-ink-soft">{NO_EARLIER}</p>
 
       <div role="search" className="mt-6 grid max-w-5xl gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <label className="font-medium">
@@ -88,13 +91,16 @@ export function LegislatorsPage() {
       {committee && <p className="mt-3"><Link to={`/committees/${committee}`} className="link inline-block py-1">לדף הוועדה, גם עם מי שהיו בה בעבר</Link></p>}
 
       {isError ? <LoadError text="לא הצלחנו לטעון את חברי הכנסת." onRetry={() => refetch()} />
-        : !data ? <ListSkeleton />
+        : !data ? <ListSkeleton text="טוען את חברי הכנסת…" />
         : data.length === 0 ? <p className="mt-8 text-lg">עוד לא טענו את נתוני ההצבעות.</p>
         : (
           <>
             <p role="status" className="mt-8 text-lg font-semibold">{found.length === 1 ? 'תוצאה אחת' : `${found.length} תוצאות`}</p>
             {found.length === 0 && (
-              <button className="btn-primary mt-4" onClick={() => setParams({}, { replace: true })}>ניקוי הסינון</button>
+              <>
+                {search && <p className="mt-2 max-w-2xl">{NO_EARLIER}</p>}
+                <button className="btn-primary mt-4" onClick={() => setParams({}, { replace: true })}>ניקוי הסינון</button>
+              </>
             )}
             <ul className="mt-3 grid border-t-2 border-ink sm:grid-cols-2 sm:gap-x-10 lg:grid-cols-3">
               {found.map((m) => (

@@ -221,6 +221,9 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("example_bill", "GOLDEN_EXAMPLE_BILL"),
     )
 
+    # Ask search engines to leave the site out, until it is announced.
+    noindex: bool = False
+
     database: DatabaseSettings = Field(default_factory=DatabaseSettings)
     security: SecuritySettings = Field(default_factory=SecuritySettings)
     google: GoogleOAuthSettings = Field(default_factory=GoogleOAuthSettings)

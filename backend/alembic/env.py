@@ -10,7 +10,7 @@ from app.models import Base
 from scripts.target import confirm_target
 
 config = context.config
-config.set_main_option("sqlalchemy.url", settings.database.url)
+config.set_main_option("sqlalchemy.url", settings.database.url.replace("%", "%%"))  # % is special there
 
 # fileConfig disables existing loggers, so the API opts out when it migrates
 # in-process; otherwise its own errors would never be logged.

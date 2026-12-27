@@ -1,6 +1,6 @@
 import { Link, useParams, useSearchParams } from 'react-router'
 import { LawRow } from '../components/LawRow'
-import { ListSkeleton, LoadError } from '../components/Notes'
+import { ListSkeleton, LoadError, LOADING_LAWS } from '../components/Notes'
 import { countLaws, formatDate } from '../lib/format'
 import { useSummaries, useTrends } from '../lib/queries'
 import { measures } from '../lib/trends'
@@ -29,7 +29,7 @@ export function TrendListPage() {
       </div>
     )
   }
-  if (!trends.data || !laws.data) return <div className="wrap py-10">{back}<ListSkeleton /></div>
+  if (!trends.data || !laws.data) return <div className="wrap py-10">{back}<ListSkeleton text={LOADING_LAWS} /></div>
   if (!measure) {
     return (
       <div className="wrap py-10">
