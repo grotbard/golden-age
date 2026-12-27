@@ -72,9 +72,11 @@ async def test_joining_is_open_only_when_the_operator_is_named(client, google, m
     for said_of in ("השם", "האימייל", "המספר הפנימי שלך ב־Google", "מועד ההצטרפות", "חברה לדוגמה", "ארץ לדוגמה", "עד 7 ימים", "8 ימים"):
         assert said_of in " ".join(config["notice"])
     monkeypatch.setattr(settings.operator, "host_country", " ")
-    assert (await client.get("/api/auth/config")).json()["google_enabled"] is False
+    closed = (await client.get("/api/auth/config")).json()
+    # Whoever has no account can still write to us.
+    assert (closed["google_enabled"], closed["contact"]) == (False, "contact@example.com")
     monkeypatch.setattr(settings.operator, "contact", "")
-    assert (await client.get("/api/auth/config")).json() == {"google_enabled": False, "methods": [], "storing": False, "notice": [], "emptied_at": None}
+    assert (await client.get("/api/auth/config")).json() == {"google_enabled": False, "methods": [], "storing": False, "notice": [], "contact": None, "emptied_at": None}
     assert (await client.get("/api/auth/google/login")).headers["location"].endswith("/login?login=failed")
     assert (await client.get("/api/auth/google/callback?code=c&state=s")).headers["location"].endswith("/login?login=failed")
 
