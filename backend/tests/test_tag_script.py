@@ -5,10 +5,11 @@ import os
 import sys
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import selectinload
 
 from app import claude_cli
+from app.axes import ANALYSIS_VERSION
 from app.db import get_db_handler
 from app.knesset import write_laws
 from app.models import Decision
@@ -237,6 +238,25 @@ async def test_timeout_fails_only_that_law(claude, laws, db, monkeypatch):
     claude.replies("hang", answer())
     assert await tag_script.main(limit=2) == 1
     assert await analysed(db) == {"חוק 2"}
+
+
+async def test_the_prompt_asks_to_keep_the_official_terms(claude, laws):
+    assert await tag_script.main(limit=1) == 0
+    argv = claude.calls[-1]["argv"]
+    assert (
+        "No praise, criticism or speculation about motives. Keep the official summary's own terms for taxes, "
+        "payments, rights and public bodies; do not replace them with a similar word."
+    ) in argv[argv.index("--system-prompt") + 1]
+
+
+async def test_a_law_analysed_at_version_2_is_analysed_again(claude, laws, db):
+    assert await tag_script.main(limit=5) == 0
+    assert ANALYSIS_VERSION == 3
+    await db.execute(update(Decision).where(Decision.title == "חוק 2").values(analysis_version=2))
+    await db.commit()
+    assert await tag_script.main(limit=5) == 0
+    assert len(claude.prompts) == 4 and "<title>חוק 2</title>" in claude.prompts[-1]
+    assert set(await db.scalars(select(Decision.analysis_version))) == {3}
 
 
 async def test_chosen_ids(claude, laws, db, capsys):
