@@ -1,27 +1,37 @@
+import { useState } from 'react'
 import { basicLaw } from '../lib/basicLaw'
 import { countLaws } from '../lib/format'
 import { BASIC_LAW, CHOSEN, directionsOf, type Ending, ENDINGS, GROUND, type Label, OFFICIAL, tint, type Topic, TOPIC_KEYS, TOPICS } from '../lib/labels'
 import type { Law, Tag } from '../lib/types'
 import { BasicLawLabel } from './BasicLawLabel'
+import { DirectionDialog } from './DirectionDialog'
 
 const Square = ({ colour }: { colour: string }) => (
   <span aria-hidden className="h-3 w-3 shrink-0 rounded-[2px]" style={{ backgroundColor: colour }} />
 )
 
-/** Where a law moves things. A full pill, so it is never taken for a topic. */
-export const DirectionTag = ({ label }: { label: Label }) => (
-  <span className="inline-block rounded-full px-3 py-0.5 text-sm font-semibold text-white" style={{ backgroundColor: label.colour }}>{label.name}</span>
-)
+/** Where a law moves things. A full pill, so it is never taken for a topic. It opens its definition. */
+function DirectionTag({ lawId, tag, label }: { lawId: number; tag: Tag; label: Label }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}
+        className="min-h-8 rounded-full px-3 text-start text-sm font-semibold text-white hover:ring-2 hover:ring-ink hover:ring-offset-1"
+        style={{ backgroundColor: label.colour }}>{label.name}</button>
+      {open && <DirectionDialog lawId={lawId} tag={tag} onClose={() => setOpen(false)} />}
+    </>
+  )
+}
 
 /** In a row at most two, and how many are left. */
 const IN_A_ROW = 2
-export function DirectionTags({ tags, all = false }: { tags: Tag[]; all?: boolean }) {
+export function DirectionTags({ lawId, tags, all = false }: { lawId: number; tags: Tag[]; all?: boolean }) {
   const found = directionsOf(tags)
   const shown = all ? found : found.slice(0, IN_A_ROW)
   if (!found.length) return null
   return (
     <ul aria-label="כיוונים" className="flex flex-wrap items-center gap-1.5">
-      {shown.map((label) => <li key={label.name}><DirectionTag label={label} /></li>)}
+      {shown.map(({ tag, label }) => <li key={tag.axis}><DirectionTag lawId={lawId} tag={tag} label={label} /></li>)}
       {found.length > shown.length && <li className="text-sm text-ink-soft">ועוד {found.length - shown.length}</li>}
     </ul>
   )
@@ -60,12 +70,12 @@ export function OfficialLabel({ status }: { status: keyof typeof OFFICIAL }) {
 }
 
 /** The line under a law's name, the same wherever a law is shown. Nothing for a law with neither. */
-export function LawTags({ law, className = 'mt-2' }: { law: Pick<Law, 'title' | 'domains' | 'tags'>; className?: string }) {
+export function LawTags({ law, className = 'mt-2' }: { law: Pick<Law, 'id' | 'title' | 'domains' | 'tags'>; className?: string }) {
   if (!basicLaw(law.title) && !law.domains.length && !directionsOf(law.tags).length) return null
   return (
     <div className={`flex flex-wrap items-center gap-1.5 ${className}`}>
       <BasicLawLabel title={law.title} />
-      <DirectionTags tags={law.tags} />
+      <DirectionTags lawId={law.id} tags={law.tags} />
       <TopicTags topics={law.domains} />
     </div>
   )

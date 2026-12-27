@@ -31,14 +31,14 @@ export function TwoViews({ law, axis, evidence = true, children }: {
   const tag = mainTag(law.tags)
   if (!tag || tag.axis !== axis.key) return null
   const sides = [
-    { pole: axis.negative_pole, position: -2 },
     { pole: axis.positive_pole, position: 2 },
+    { pole: axis.negative_pole, position: -2 },
   ].map((side) => ({
     ...side,
     verdict: computeVerdict(law, { [axis.key]: { position: side.position, importance: 1 } }),
   }))
-  // In a right-to-left page the first (negative) pole is on the right.
-  const towardFirst = tag.direction < 0
+  // In a right-to-left page the first is on the right: the side we call right is drawn there.
+  const towardFirst = tag.direction > 0
   const length = Math.abs(tag.direction) === 2 ? '44%' : '24%'
 
   return (
@@ -64,7 +64,7 @@ export function TwoViews({ law, axis, evidence = true, children }: {
         <div className="absolute left-1/2 top-1/2 h-5 w-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-4 border-ink bg-gold" />
       </div>
       <p className="sr-only">
-        {Math.abs(tag.direction) === 2 ? 'שינוי מרכזי' : 'שינוי מוגבל'} לכיוון: {towardFirst ? axis.negative_pole : axis.positive_pole}
+        {Math.abs(tag.direction) === 2 ? 'שינוי מרכזי' : 'שינוי מוגבל'} לכיוון: {towardFirst ? axis.positive_pole : axis.negative_pole}
       </p>
 
       <div className="mt-2 grid grid-cols-2 gap-px bg-line">

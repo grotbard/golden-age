@@ -1,0 +1,94 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { MemoryRouter, Route, Routes } from 'react-router'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { OUR_SIDES } from '../lib/labels'
+import { SessionProvider } from '../lib/session'
+import type { Axis, LawDetail } from '../lib/types'
+import { LawPage } from './LawPage'
+import { LawsPage } from './LawsPage'
+import { MethodPage } from './MethodPage'
+
+// Made up, and only here.
+const axis = (key: string): Axis => ({ key, name: `תחום ${key}`, negative_pole: `ראשון של ${key}`, positive_pole: `שני של ${key}`, statement: '', statement_sign: 1 } as Axis)
+const AXES = [axis('economy'), axis('conscription')]
+const LAW = {
+  id: 7, title: 'חוק לדוגמה', term: 25, committee: null, published_at: '2024-01-01T00:00:00Z', analyzed_at: '2026-01-01T00:00:00Z', repeal: null, repeals: [], validity: null, domains: [],
+  tags: [{ axis: 'economy', direction: -1, explanation: 'הסבר כלכלה', quote: 'ציטוט כלכלה' }, { axis: 'conscription', direction: 2, explanation: 'הסבר גיוס', quote: 'ציטוט גיוס' }],
+  plain_summary: 'סיכום', official_summary: 'תקציר', initiative: null, source_url: 'https://x', documents: [], analysis_model: 'm', analysis_partial: false,
+} as unknown as LawDetail
+
+let root: Root
+let asked: string[]
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  asked = []
+  vi.stubGlobal('fetch', async (url: string) => {
+    asked.push(url)
+    const found: Record<string, unknown> = {
+      '/api/axes': AXES, '/api/laws/7': LAW, '/api/laws/summaries': {}, '/api/laws': [{ ...LAW, tags: LAW.tags.map(({ axis, direction }) => ({ axis, direction })) }],
+    }
+    return new Response(JSON.stringify(found[url] ?? {}), { status: url in found ? 200 : 401 })
+  })
+  // jsdom has no modal dialogs. The real one is checked in a browser.
+  HTMLDialogElement.prototype.showModal = function () { this.open = true }
+  HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new Event('close')) }
+})
+afterEach(() => {
+  act(() => root.unmount())
+  document.body.innerHTML = ''
+  vi.unstubAllGlobals()
+})
+const settle = () => act(() => new Promise((done) => setTimeout(done, 40)))
+async function open(address: string) {
+  root = createRoot(document.body.appendChild(document.createElement('div')))
+  act(() => root.render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={[address]}><SessionProvider><Routes>
+        <Route path="/laws" element={<LawsPage />} /><Route path="/laws/:id" element={<LawPage />} /><Route path="/method" element={<MethodPage />} />
+      </Routes></SessionProvider></MemoryRouter>
+    </QueryClientProvider>,
+  ))
+  await settle()
+}
+const box = () => document.querySelector('dialog')
+async function press(name: string, within: ParentNode = document) {
+  await act(async () => [...within.querySelectorAll('button')].find((b) => b.textContent === name)!.click())
+  await settle()
+}
+
+it('opens the definition, the explanation and the quote from a tag in the list', async () => {
+  await open('/laws')
+  // Nothing about one law is asked for until someone taps.
+  expect(asked).not.toContain('/api/laws/7')
+  await press('כלכלה: שמאל')
+  const said = box()!.textContent!
+  for (const part of ['שמאל, במידה מוגבלת', 'הסבר כלכלה', 'ציטוט כלכלה', 'כלכלה: שמאלראשון של economy', 'כלכלה: ימיןשני של economy', OUR_SIDES]) expect(said).toContain(part)
+  await press('סגירה', box()!)
+  expect(box()).toBeNull()
+})
+
+it('never says left or right about conscription', async () => {
+  await open('/laws')
+  await press('דחייה או פטור ללומדי תורה')
+  expect(box()!.textContent).toContain('הסבר גיוס')
+  expect(box()!.textContent).not.toMatch(/ימין|שמאל/)
+})
+
+it('says the direction of every area on the page of the law, in words', async () => {
+  await open('/laws/7')
+  const said = document.body.textContent!.replace(/[\u2066\u2069]/g, '')
+  expect(said).toContain('הכיוון של החוק בכל תחום')
+  expect(said).toContain('שמאל, במידה מוגבלת (−0.5)')
+  expect(said).toContain('דחייה או פטור ללומדי תורה, באופן ברור')
+  expect(said.match(/הסבר כלכלה/g)).toHaveLength(1)
+})
+
+it('has every definition on the method page', async () => {
+  await open('/method')
+  const rows = [...document.querySelectorAll('table tr')].map((r) => [...r.children].map((c) => c.textContent))
+  expect(rows).toEqual([['תחום', 'ימין', 'שמאל'], ['תחום economy', 'שני של economy', 'ראשון של economy']])
+  expect(document.body.textContent).toContain('„תחום conscription” הוא נושא שאנחנו לא מסמנים בו ימין או שמאל')
+})

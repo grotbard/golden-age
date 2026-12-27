@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { LoadError, NOT_REVIEWED } from '../components/Notes'
 import { NOT_ACTIVITY } from '../components/Roles'
 import { FIRST_COVERED_TERM } from '../lib/covered'
+import { OUR_SIDES, SIDED } from '../lib/labels'
 import { useAxes, useCoverage } from '../lib/queries'
 import { useTitle } from '../lib/useTitle'
 import { THRESHOLD } from '../lib/verdict'
@@ -23,7 +24,7 @@ export function MethodPage() {
           <p>התגיות אומרות באיזה תחום החוק עוסק. הכנסת מסווגת כל חוק לפי נושאים, וחוק באתר מקבל את הנושאים של החוק שהוא קובע או מתקן ישירות. נושאים של חוק שהשתנה רק בעקיפין לא נכללים.</p>
           <p>את נושאי הכנסת קיבצנו לשמונה תחומים. הקיבוץ הוא שלנו, לא של הכנסת. נושאים שלא מתאימים לאף תחום, למשל דתות, בחירות ותחבורה, לא מקבלים תגית. גם חוק ששייך ליותר משלושה תחומים, כמו תוכנית כלכלית, מוצג בלי תגית.</p>
           <p>תגיות התחום לא אומרות לאן החוק מושך, ולא משפיעות על ההשוואה לעמדות שלך.</p>
-          <p>תגית מלאה עם כיתוב לבן היא כיוון: לאן החוק מזיז את המצב, לפי הניתוח בבינה מלאכותית. לכל נושא בשאלון יש שתי תגיות כאלה, אחת לכל קצה. הן מופיעות רק בחוקים שניתחנו.</p>
+          <p>תגית מלאה עם כיתוב לבן היא כיוון בתחום אחד, למשל „כלכלה: ימין”. היא מופיעה רק בחוקים שניתחנו, ולחיצה עליה פותחת את ההגדרה, ההסבר והציטוט. כל ההגדרות נמצאות ב„<a className="link" href="#sides">ימין ושמאל בכל תחום</a>”.</p>
         </Part>
         <Part title="חוקי יסוד">
           <p>התווית „חוק יסוד” נקבעת לפי השם הרשמי בלבד: השם צריך להתחיל במילים „חוק־יסוד”. אם מופיעה בשם גם המילה „תיקון”, כתוב „תיקון לחוק יסוד”. חוק שרק מזכיר חוק יסוד בשמו לא מקבל תווית.</p>
@@ -74,20 +75,34 @@ export function MethodPage() {
         <Part title="מה קורה לעמדות שלך">
           <p>ההשוואה והסינון נעשים בדפדפן. האתר תמיד טוען את כל הרשימה, כך שאי אפשר ללמוד ממנה מה סיננת. בלי חשבון, העמדות נשמרות רק בדפדפן הזה. בחשבון הן נשמרות רק אם אישרת, ואפשר למחוק אותן בכל רגע.</p>
         </Part>
-        <Part title="הנושאים">
-          <p>לכל נושא שני קצוות. אף אחד מהם אינו „הנכון”.</p>
-          {axes.isError && <LoadError text="לא הצלחנו לטעון את הנושאים." onRetry={() => axes.refetch()} />}
-          <ul className="divide-y divide-line">
-            {axes.data?.map((a) => (
-              <li key={a.key} className="py-4">
-                <h3 className="font-semibold">{a.name}</h3>
-                <div className="mt-1 grid grid-cols-2 gap-4">
-                  <p>{a.negative_pole}</p>
-                  <p className="border-s border-line ps-4">{a.positive_pole}</p>
-                </div>
-              </li>
-            ))}
-          </ul>
+        <Part title="ימין ושמאל בכל תחום" id="sides">
+          <p>{OUR_SIDES} אף צד אינו „הנכון”.</p>
+          <p>לכל חוק יש ציון נפרד בכל תחום שהוא משנה: 1 הוא ימינה באופן ברור, 0.5 ימינה במידה מוגבלת, <N>−0.5</N> שמאלה במידה מוגבלת, ו־<N>−1</N> שמאלה באופן ברור. אין ציון אחד לכל החוק ואין ממוצע. בתחום שאין בו כיוון אין תגית.</p>
+          <p>הציון הוא של תוכן החוק, לא של מי שהצביעו עליו. גם חוקים ישנים מסומנים לפי ההגדרות של היום.</p>
+          {axes.isError && <LoadError text="לא הצלחנו לטעון את ההגדרות." onRetry={() => axes.refetch()} />}
+          {axes.data && (
+            <table className="w-full table-fixed border-collapse text-start">
+              <thead>
+                <tr className="border-b-2 border-ink">
+                  <th scope="col" className="w-[28%] py-2 text-start font-semibold">תחום</th>
+                  <th scope="col" className="px-3 py-2 text-start font-semibold">ימין</th>
+                  <th scope="col" className="py-2 text-start font-semibold">שמאל</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {axes.data.filter((a) => SIDED.has(a.key)).map((a) => (
+                  <tr key={a.key} className="align-top">
+                    <th scope="row" className="py-3 text-start font-semibold">{a.name}</th>
+                    <td className="px-3 py-3">{a.positive_pole}</td>
+                    <td className="py-3">{a.negative_pole}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {axes.data?.filter((a) => !SIDED.has(a.key)).map((a) => (
+            <p key={a.key}>„{a.name}” הוא נושא שאנחנו לא מסמנים בו ימין או שמאל. התגיות שלו אומרות רק מה החוק עושה: {a.negative_pole}, או {a.positive_pole}.</p>
+          ))}
         </Part>
       </div>
     </div>
@@ -112,9 +127,9 @@ function Coverage() {
 
 const N = ({ children }: { children: ReactNode }) => <span dir="ltr">{children}</span>
 
-function Part({ title, children }: { title: string; children: ReactNode }) {
+function Part({ title, id, children }: { title: string; id?: string; children: ReactNode }) {
   return (
-    <section className="grid gap-x-10 gap-y-3 py-8 md:grid-cols-[14rem_minmax(0,1fr)]">
+    <section id={id} className="grid gap-x-10 gap-y-3 py-8 md:grid-cols-[14rem_minmax(0,1fr)]">
       <h2 className="text-heading">{title}</h2>
       <div className="max-w-2xl space-y-3">{children}</div>
     </section>

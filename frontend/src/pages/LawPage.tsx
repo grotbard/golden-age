@@ -13,6 +13,7 @@ import { ApiError } from '../lib/api'
 import { groupDocuments, type NamedDoc, type Stage } from '../lib/documents'
 import { isOlder } from '../lib/covered'
 import { formatDate } from '../lib/format'
+import { directionsOf, inWords, OUR_SIDES, SIDED } from '../lib/labels'
 import { useAxes, useLaw } from '../lib/queries'
 import { useSession } from '../lib/session'
 import { splitTitle } from '../lib/title'
@@ -58,7 +59,7 @@ export function LawPage() {
           <Link to={list} className="link inline-block min-h-11 content-center decoration-ink/60">לכל החוקים</Link>
           <h1 className="max-w-4xl text-title">{subject}</h1>
           {law.domains.length + law.tags.length > 0 && (
-            <div className="mt-3 flex flex-wrap items-center gap-1.5"><DirectionTags tags={law.tags} all /><TopicTags topics={law.domains} /></div>
+            <div className="mt-3 flex flex-wrap items-center gap-1.5"><DirectionTags lawId={law.id} tags={law.tags} all /><TopicTags topics={law.domains} /></div>
           )}
           {law.tags.length > 0 && <p className="mt-1.5 text-sm">תגיות הכיוון סומנו בבינה מלאכותית, ואדם עוד לא בדק אותן.</p>}
           {law.domains.length > 0 && law.domains_by === 'knesset' && <p className="mt-1.5 text-sm">הנושאים לפי הסיווג של הכנסת לחוק המקורי.</p>}
@@ -77,6 +78,8 @@ export function LawPage() {
           <AboutBasicLaw title={law.title} />
           <Repeals repeals={law.repeals} />
           <WhatChanges law={law} notReviewed={!positions && law.tags.length > 0 /* otherwise said beside the verdict */} />
+          {/* With views, the same is said beside each result. */}
+          {!positions && <Directions law={law} axes={axes.data ?? []} />}
           {/* Votes on older laws were never looked up. */}
           {!isOlder(law) && <VoteSection lawId={law.id} />}
           {/* With no summary, the law's path is the best account of it. */}
@@ -86,7 +89,7 @@ export function LawPage() {
             <section>
               <h2 className="text-heading">שני צדדים של אותו חוק</h2>
               <p className="mb-5 mt-1 text-ink-soft">שתי עמדות לדוגמה, זהות לכל מי שנכנס לדף.</p>
-              <TwoViews law={law} axis={axis} evidence={!positions /* with views, the reasons are listed above */} />
+              <TwoViews law={law} axis={axis} evidence={false /* the reasons are listed above */} />
             </section>
           )}
           {law.plain_summary && law.official_summary && (
@@ -153,6 +156,31 @@ function WhatChanges({ law, notReviewed }: { law: LawDetail; notReviewed: boolea
   )
 }
 
+/** Where the law moves things in each area, and why. */
+function Directions({ law, axes }: { law: LawDetail; axes: Axis[] }) {
+  const found = directionsOf(law.tags)
+  if (!found.length) return null
+  return (
+    <section>
+      <h2 className="text-heading">הכיוון של החוק בכל תחום</h2>
+      <ul className="mt-4 divide-y divide-line border-y border-line">
+        {found.map(({ tag }) => {
+          const axis = axes.find((a) => a.key === tag.axis)
+          return (
+            <li key={tag.axis} className="py-5">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1"><DirectionTags lawId={law.id} tags={[tag]} /><p className="font-semibold">{inWords(tag)}</p></div>
+              {axis && <p className="mt-2">לכיוון: {tag.direction > 0 ? axis.positive_pole : axis.negative_pole}</p>}
+              <p className="mt-1 text-ink-soft">{tag.explanation}</p>
+              <blockquote className="mt-2 border-s-4 border-gold ps-4 font-law text-lg">„{tag.quote}”</blockquote>
+            </li>
+          )
+        })}
+      </ul>
+      {found.some(({ tag }) => SIDED.has(tag.axis)) && <p className="mt-3 text-sm text-ink-soft">{OUR_SIDES}</p>}
+    </section>
+  )
+}
+
 function ForYou({ law, axes, positions }: { law: LawDetail; axes: Axis[]; positions: Positions | null }) {
   const heading = isDescribedAsPassed(law) ? 'החוק כפי שהתקבל, מול העמדות שלך' : 'מה זה אומר לגביך'
   const asPassed = isDescribedAsPassed(law) && (
@@ -195,7 +223,7 @@ function ForYou({ law, axes, positions }: { law: LawDetail; axes: Axis[]; positi
           return (
             <li key={tag.axis} className="py-5">
               <div className="flex flex-wrap justify-between gap-x-6">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1"><h3 className="font-semibold">{axis?.name}</h3><DirectionTags tags={[tag]} /></div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1"><h3 className="font-semibold">{axis?.name}</h3><DirectionTags lawId={law.id} tags={[tag]} /></div>
                 <p className={`font-semibold ${points ? (points > 0 ? 'text-match' : 'text-clash') : 'text-ink-soft'}`}>
                   {points === undefined ? 'לא נספר: דילגת על הנושא'
                     : points > 0 ? '▲ מתקרב לעמדות שלך'
@@ -203,7 +231,7 @@ function ForYou({ law, axes, positions }: { law: LawDetail; axes: Axis[]; positi
                 </p>
               </div>
               <p className="mt-1">
-                {Math.abs(tag.direction) === 2 ? 'שינוי מרכזי' : 'שינוי מוגבל'} לכיוון: {tag.direction > 0 ? axis?.positive_pole : axis?.negative_pole}
+                {inWords(tag)}. {Math.abs(tag.direction) === 2 ? 'שינוי מרכזי' : 'שינוי מוגבל'} לכיוון: {tag.direction > 0 ? axis?.positive_pole : axis?.negative_pole}
               </p>
               <p className="mt-1 text-ink-soft">{tag.explanation}</p>
               <blockquote className="mt-2 border-s-4 border-gold ps-4 font-law text-lg">„{tag.quote}”</blockquote>
