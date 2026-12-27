@@ -299,9 +299,14 @@ removes a database of its own there.
 
 For Google sign-in, create a Web OAuth client with the redirect URI
 `http://localhost:8000/api/auth/google/callback` and fill in `GOLDEN_GOOGLE__*`.
-Without them `/login` says that sign-in isn't available yet. Requests that change
+Without them, or without all of `GOLDEN_OPERATOR__*`, `/login` says that sign-in isn't
+available yet. Requests that change
 something are accepted only from `GOLDEN_FRONTEND_URL` and `GOLDEN_PUBLIC_API_URL`,
 so both must be the addresses that visitors really use.
+
+Answers are kept in an account only after consent, and encrypted (`app/sealing.py`). That needs
+`GOLDEN_SECURITY__ANSWERS_KEY` and all of `GOLDEN_OPERATOR__*`; `app/consent.py` has the text people
+agree to. The names of all tables about citizens begin with `citizen`.
 
 The home page explains the site with one law. Set `GOLDEN_EXAMPLE_BILL` to the
 Knesset bill id of an analysed law to choose it; without one the page has no example.
@@ -318,8 +323,14 @@ month plus $0.30 for 1 GB. The free database would be deleted after 30 days.
   migration that adds a table must give it the trigger of migration 0019; a test checks.
 - **The daily sync is off,** for the same reason. The footer says when the laws were last checked, and
   after two days that new laws may be missing.
-- **The database gets only the laws' data,** votes and roles included: never users, sessions or
-  answers. Bring `sync_runs` too, or the footer can't say when the laws were checked.
+- **Load the laws' data only with `scripts/load.py`.** It leaves the accounts there as they are, and
+  undoes everything if their number changes. A plain `pg_restore --clean` deletes every account, also
+  when only the data of the account tables was left out of the dump.
+- **Before restoring a backup** stop the site's service: a site that is asleep has no connection, so the
+  command can't notice it. **After restoring** run `scripts/after_restore.py`, before the site uses the restored
+  database. Until then the site keeps the accounts closed there by itself. Also when only the address of
+  the database changes: then run it with `--only-moved`.
+- **No copy with accounts may be kept longer than 7 days,** since the notice to citizens says so.
 - **Sign-in is off** without the Google settings, and the site then doesn't offer it.
 - **Search engines are asked to stay out** by `GOLDEN_NOINDEX`, until the site is announced.
 

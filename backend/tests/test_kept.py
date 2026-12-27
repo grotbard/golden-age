@@ -10,6 +10,7 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import selectinload
 
 from app import kept, knesset
+from app.account_tables import KNOWN
 from app.db import DatabaseHandler
 from app.models import Base, Decision
 from app.sync import run_roles, run_subjects
@@ -21,7 +22,7 @@ from .test_sync import Feed, lists  # noqa: F401
 
 pytestmark = pytest.mark.skipif(not SERVER, reason="GOLDEN_TEST_POSTGRES is not set")
 # Nothing that is kept shows them. The last two aren't data.
-NOT_WATCHED = {"users", "political_profiles", "alembic_version", "data_version"}
+NOT_WATCHED = {*KNOWN, "alembic_version", "data_version"}
 TABLES = sorted(set(Base.metadata.tables) - NOT_WATCHED)
 LISTS = ["/api/laws", "/api/laws/summaries", "/api/trends", "/api/legislators", "/api/committees", "/api/government/without-a-page"]
 
@@ -86,12 +87,21 @@ async def test_any_write_changes_the_version_and_nothing_else_does(handler):  # 
             seen.append(await version(handler))
     assert len(set(seen)) == len(seen)
     async with handler.engine.begin() as connection:
-        await connection.execute(text("INSERT INTO users (email, google_sub, full_name, session_version) VALUES ('a@example.com', 'g', '', 1)"))
-        await connection.execute(text("DELETE FROM users"))
+        await connection.execute(text("INSERT INTO citizens (google_sub, full_name, session_version) VALUES ('g', '', 1)"))
+        await connection.execute(text("DELETE FROM citizens"))
     async with handler.engine.connect() as connection:
         await connection.execute(text("DELETE FROM decisions"))
         await connection.rollback()
     assert await version(handler) == seen[-1]
+
+
+async def test_a_writer_without_a_search_path(handler):  # noqa: F811
+    """As every load of data alone is."""
+    before = await version(handler)
+    async with handler.engine.begin() as connection:
+        await connection.execute(text("SET LOCAL search_path = ''"))
+        await connection.execute(text("DELETE FROM public.decisions"))
+    assert await version(handler) != before
 
 
 async def test_a_part_that_was_undone_does_not_hide_the_rest(handler):  # noqa: F811
@@ -176,7 +186,7 @@ async def test_a_load_shows_at_once(owner, handler, name, tmp_path):  # noqa: F8
     def dump(*more):
         run("pg_dump", "-Fc", *more, "-f", tmp_path / "dump", f"{server}/{name}")
     await add(owner, handler, "5001", "חוק חדש")
-    dump("--exclude-table-data=users", "--exclude-table-data=political_profiles")
+    dump()
     await add(owner, handler, "5002", "אחרי הגיבוי")
     assert len((await owner.get("/api/laws")).json()) == 2
     load()

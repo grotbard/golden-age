@@ -6,21 +6,25 @@ import httpx
 import jwt
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import RedirectResponse
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..configuration import settings
 from ..db import get_db
-from ..models import User
-from ..schemas import UserOut
+from ..consent import account_notice, joining_allowed, storing_allowed
+from ..forgetting import delete_citizen
+from ..home import accounts_open
+from ..models import Citizen, CitizenAnswers, CitizenConsent, CitizenHome
+from ..schemas import CitizenOut, ConsentOut, EverythingOut
 from ..security import (
     clear_session_cookie,
     create_session_token,
-    get_current_user,
-    get_recent_user,
+    get_current_citizen,
+    get_recent_citizen,
     set_session_cookie,
 )
+from .profile import shown
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -44,16 +48,27 @@ def _back_to_site(outcome: str) -> RedirectResponse:
     return response
 
 
+def _google_open() -> bool:
+    return settings.google.configured and joining_allowed()
+
+
 @router.get("/config")
-async def auth_config() -> dict:
-    """Lets the frontend hide the Google button when OAuth isn't configured."""
-    return {"google_enabled": settings.google.configured}
+async def auth_config(db: AsyncSession = Depends(get_db)) -> dict:
+    """What the page may offer: ways to join or sign in, and keeping the answers."""
+    here = await accounts_open(db)
+    if not here:
+        log.error("The accounts are closed: this looks like a restored backup. Run scripts/after_restore.py")
+    google = here and _google_open()
+    return {"google_enabled": google, "methods": ["google"] if google else [], "storing": here and storing_allowed(),
+            "notice": account_notice() if google else [],
+            # Every account was removed then, and people have to join again.
+            "emptied_at": await db.scalar(select(CitizenHome.emptied_at))}
 
 
 @router.get("/google/login")
 async def google_login() -> RedirectResponse:
-    if not settings.google.configured:
-        log.error("Google sign-in requested, but it is not configured")
+    if not _google_open():
+        log.error("Google sign-in requested, but it or the operator's details are not configured")
         return _back_to_site("failed")
     state = secrets.token_urlsafe(24)
     params = {
@@ -138,6 +153,8 @@ async def google_callback(
     error: str | None = None,
     db: AsyncSession = Depends(get_db),
 ) -> RedirectResponse:
+    if not joining_allowed():
+        return _back_to_site("failed")
     if error:
         return _back_to_site("cancelled" if error == "access_denied" else "failed")
     try:
@@ -147,14 +164,17 @@ async def google_callback(
         return _back_to_site("failed")
 
     try:
+        if not await accounts_open(db):
+            log.error("Nobody can sign in: this looks like a restored backup. Run scripts/after_restore.py")
+            return _back_to_site("failed")
         # Only ever by Google's own id, never by email.
-        user = await db.scalar(select(User).where(User.google_sub == claims["sub"]))
-        if user is None:
-            user = User(google_sub=claims["sub"])
-            db.add(user)
-        user.email = claims["email"].strip().lower()
+        citizen = await db.scalar(select(Citizen).where(Citizen.google_sub == claims["sub"]))
+        if citizen is None:
+            citizen = Citizen(google_sub=claims["sub"])
+            db.add(citizen)
+        citizen.email = claims["email"].strip().lower()
         # Google sends a picture with the name. We don't show it, so we don't keep it.
-        user.full_name = claims.get("name", "")
+        citizen.full_name = claims.get("name", "")
         await db.commit()
     except SQLAlchemyError as exc:
         # Its text can hold the email.
@@ -164,13 +184,25 @@ async def google_callback(
     # Google shares identity only, never political views. The frontend loads
     # the saved profile next and offers the questionnaire if there is none.
     response = _back_to_site("ok")
-    set_session_cookie(response, create_session_token(user))
+    set_session_cookie(response, create_session_token(citizen))
     return response
 
 
-@router.get("/me", response_model=UserOut)
-async def me(user: User = Depends(get_current_user)):
-    return user
+@router.get("/me", response_model=CitizenOut)
+async def me(citizen: Citizen = Depends(get_current_citizen)):
+    return citizen
+
+
+@router.get("/me/everything", response_model=EverythingOut)
+async def everything(citizen: Citizen = Depends(get_current_citizen), db: AsyncSession = Depends(get_db)):
+    """All that is kept about whoever asks."""
+    row = await db.get(CitizenAnswers, citizen.id)
+    consents = await db.scalars(select(CitizenConsent).where(CitizenConsent.citizen_id == citizen.id).order_by(CitizenConsent.id))
+    return EverythingOut(
+        email=citizen.email, full_name=citizen.full_name, phone=citizen.phone, joined_at=citizen.created_at,
+        signs_in_with_google=citizen.google_sub is not None, answers=row and await shown(db, row),
+        consents=[ConsentOut.model_validate(one) for one in consents],
+    )
 
 
 @router.post("/logout", status_code=204)
@@ -180,12 +212,20 @@ async def logout() -> Response:
     return response
 
 
+@router.post("/logout-everywhere", status_code=204)
+async def logout_everywhere(citizen: Citizen = Depends(get_current_citizen), db: AsyncSession = Depends(get_db)) -> Response:
+    """Ends every session of this account, on every device."""
+    await db.execute(update(Citizen).where(Citizen.id == citizen.id).values(session_version=Citizen.session_version + 1))
+    await db.commit()
+    response = Response(status_code=204)
+    clear_session_cookie(response)
+    return response
+
+
 @router.delete("/me", status_code=204)
-async def delete_account(
-    user: User = Depends(get_recent_user), db: AsyncSession = Depends(get_db)
-) -> Response:
-    """Remove the account and, by cascade, the political profile. Needs a recent sign-in."""
-    await db.delete(user)
+async def delete_account(citizen: Citizen = Depends(get_recent_citizen), db: AsyncSession = Depends(get_db)) -> Response:
+    """Removes the account and all that is kept with it. Needs a recent sign-in."""
+    await delete_citizen(db, citizen)
     await db.commit()
     response = Response(status_code=204)
     clear_session_cookie(response)

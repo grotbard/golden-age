@@ -117,6 +117,11 @@ class SecuritySettings(BaseSettings):
     # Opens the routes that add laws and set their tags. They are off without it, or when it is
     # shorter than security.SHORTEST_KEY.
     admin_key: SecretStr = SecretStr("")
+    # Encrypts the answers of citizens: 32 bytes as base64. Apart from secret_key, and never in the
+    # database or its backups. Without it answers aren't kept. Lost, the saved ones can't be read.
+    answers_key: SecretStr = SecretStr("")
+    # The one before it, which only reads.
+    answers_old_key: SecretStr = SecretStr("")
     session_cookie_name: str = "golden_session"
     session_ttl_hours: int = Field(default=24 * 14, ge=1)
     # Force the Secure cookie flag independently of app_env, for a proxy
@@ -125,6 +130,21 @@ class SecuritySettings(BaseSettings):
         default=None,
         description="None follows app_env; set true behind an HTTPS proxy.",
     )
+
+
+class OperatorSettings(BaseSettings):
+    """Who runs the site, for the notices about personal data. Without a name and a contact nobody can
+    join, and without all of them answers aren't kept. The site owner decides what they say."""
+
+    model_config = _BASE_CONFIG | SettingsConfigDict(env_prefix="GOLDEN_OPERATOR__")
+
+    name: str = ""
+    contact: str = ""
+    # Who holds the database for us, and where.
+    host: str = ""
+    host_country: str = ""
+    # The longest that any backup is kept.
+    backup_days: int = Field(default=7, ge=1, le=7)
 
 
 class GoogleOAuthSettings(BaseSettings):
@@ -227,6 +247,7 @@ class Settings(BaseSettings):
     database: DatabaseSettings = Field(default_factory=DatabaseSettings)
     security: SecuritySettings = Field(default_factory=SecuritySettings)
     google: GoogleOAuthSettings = Field(default_factory=GoogleOAuthSettings)
+    operator: OperatorSettings = Field(default_factory=OperatorSettings)
     knesset: KnessetSettings = Field(default_factory=KnessetSettings)
     sync: SyncSettings = Field(default_factory=SyncSettings)
     ai: AiSettings = Field(default_factory=AiSettings)

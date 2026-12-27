@@ -1,12 +1,13 @@
 from datetime import date, datetime
 from typing import Annotated, Literal
+from uuid import UUID
 
 from fastapi import Path
 from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
 
 from .axes import AXES_BY_KEY
 from .domains import Domain
-from .models import Basis, Effect, RoleKind, Scope, Step, Validity, VoteMethod, VoteResult
+from .models import Basis, ConsentKind, Effect, RoleKind, Scope, Step, Validity, VoteMethod, VoteResult
 from .official_status import Status
 
 
@@ -14,9 +15,9 @@ class _Orm(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-class UserOut(_Orm):
+class CitizenOut(_Orm):
     id: int
-    email: str
+    email: str | None
     full_name: str
 
 
@@ -29,6 +30,10 @@ class ProfileIn(BaseModel):
     positions: dict[str, Position]
     # Political views are sensitive data: saving needs an explicit yes.
     consent: bool
+    # Of the text that was on the screen.
+    consent_version: str
+    # Of the saved answers that these replace. Null: there were none.
+    revision: UUID | None
 
     @field_validator("positions")
     @classmethod
@@ -40,9 +45,37 @@ class ProfileIn(BaseModel):
 
 
 class ProfileOut(_Orm):
-    positions: dict[str, Position]
-    origin: str
+    # Null: they are kept, but can't be read any more.
+    positions: dict[str, Position] | None
+    revision: UUID
     updated_at: datetime
+    # The text has changed since they agreed.
+    ask_again: bool
+
+
+class ConsentTextOut(BaseModel):
+    version: str
+    statement: str
+    notice: list[str]
+
+
+class ConsentOut(_Orm):
+    kind: ConsentKind
+    version: str
+    given_at: datetime
+    withdrawn_at: datetime | None
+
+
+class EverythingOut(BaseModel):
+    """All that is kept about a citizen."""
+
+    email: str | None
+    full_name: str
+    phone: str | None
+    joined_at: datetime
+    signs_in_with_google: bool
+    answers: ProfileOut | None
+    consents: list[ConsentOut]
 
 
 class TagOut(_Orm):
