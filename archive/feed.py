@@ -6,13 +6,16 @@ import os
 import xml.etree.ElementTree as ET
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import httpx
 
+ISRAEL = ZoneInfo("Asia/Jerusalem")
 FEED = "https://knesset.gov.il/OdataV4/ParliamentInfo"
 # The most rows that it gives at once.
 PAGE = 100
-# Seconds before every request.
+# Seconds before every request, at least.
 PAUSE = 1.5
 # Before each new try after the feed's own error, a lost connection or half an answer. Then we stop.
 TRIES = (10, 30, 60, 300, 900, 1800, 3600)
@@ -30,6 +33,10 @@ class Stopped(Exception):
 
 class Refused(Stopped):
     """The feed said no. We never ask again by ourselves, and never try to get around it."""
+
+
+class TimeUp(Exception):
+    """The hours in which we may ask are over. The same command goes on in the next ones."""
 
 
 class NoSuchTable(Exception):
@@ -90,11 +97,10 @@ def written(value: object, kind: str) -> str:
 
 def after(table: Table, place: list) -> str:
     """The rows after a place. Going on by the key costs the same however deep we are."""
-    ors = []
-    for n, last in enumerate(table.key):
-        same = [f"{k} eq {written(v, table.fields[k])}" for k, v in zip(table.key[:n], place)]
-        ors.append(" and ".join([*same, f"{last} gt {written(place[n], table.fields[last])}"]))
-    return ors[0] if len(ors) == 1 else " or ".join(f"({one})" for one in ors)
+    if len(table.key) > 1:
+        # It would take a filter with `or`, and the feed once refused one.
+        raise Stopped(f"{table.name}: its rows have a key of several fields, and we can't go on after one")
+    return f"{table.key[0]} gt {written(place[0], table.fields[table.key[0]])}"
 
 
 def the_site_asks() -> bool:
@@ -112,10 +118,20 @@ def the_site_asks() -> bool:
         os.close(file)
 
 
+def within(hours: tuple[int, int] | None, hour: int) -> bool:
+    """`hours`: from the first to the second, also over midnight."""
+    if not hours:
+        return True
+    first, end = hours
+    return first <= hour < end if first < end else hour >= first or hour < end
+
+
 class Feed:
     def __init__(self, client: httpx.AsyncClient, *, wait: Callable[[float], Awaitable] = asyncio.sleep,
-                 busy: Callable[[], bool] = the_site_asks, failed: Callable[[str], Awaitable] | None = None):
+                 busy: Callable[[], bool] = the_site_asks, failed: Callable[[str], Awaitable] | None = None,
+                 pause: float = PAUSE, hours: tuple[int, int] | None = None, clock: Callable[[], datetime] = lambda: datetime.now(ISRAEL)):
         self.client, self.wait, self.busy, self.failed = client, wait, busy, failed
+        self.pause, self.hours, self.clock = max(pause, PAUSE), hours, clock
         self.requests = 0
 
     async def tables(self) -> list[Table]:
@@ -158,7 +174,9 @@ class Feed:
         for pause in (*TRIES, None):
             while self.busy():
                 await self.wait(BUSY)
-            await self.wait(PAUSE)
+            await self.wait(self.pause)
+            if not within(self.hours, self.clock().hour):
+                raise TimeUp
             self.requests += 1
             try:
                 answer = await self.client.get(f"{FEED}/{path}", params=query)

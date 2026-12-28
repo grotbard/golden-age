@@ -1,11 +1,9 @@
 """What the archive has, and what of it can be relied on."""
 
-from zoneinfo import ZoneInfo
-
+from feed import ISRAEL
 from reads import pages_of
 from store import Store
 
-ISRAEL = ZoneInfo("Asia/Jerusalem")
 # Fewer rows say little about the size of thousands.
 ENOUGH = 500
 PROBLEMS = 20
@@ -24,7 +22,7 @@ async def report(store: Store) -> list[str]:
     total = expected = 0
     unmeasured, pages = [], 0
     for table in await db.fetch("SELECT * FROM archive.tables ORDER BY name"):
-        name, out = table["name"], store.left_out.get(table["name"], frozenset())
+        name, out = table["name"], store.left_out.get(table["name"], frozenset()) | {*table["new_fields"]}
         if name not in store.may_read and not table["gone_since"]:
             look.append(f"{name}, NOT LET IN and not read. Its fields: {', '.join(table['fields'])}")
         if not await db.fetchval("SELECT to_regclass($1) IS NOT NULL", f'feed."{name}"'):
@@ -65,13 +63,15 @@ async def report(store: Store) -> list[str]:
             line += f". {table['held_back']:,} SEEMED GONE AT ONCE, none was marked. If they really are: `gone --table {name} --rows {table['held_back']}`"
         lines.append(line)
         if table["new_fields"]:
-            look.append(f"{name}, new fields: {', '.join(table['new_fields'])}")
+            look.append(f"{name}, new fields, held back: {', '.join(table['new_fields'])}")
         if table["got"]:
             fields, got = set(table["fields"]) - out, set(table["got"])
             if fields - got:
                 lines.append(f"  not in any row yet: {', '.join(sorted(fields - got))}. `again --table {name}` asks for them")
             if got - fields:
                 lines.append(f"  not in the feed's description: {', '.join(sorted(got - fields))}")
+        for field, count in await db.fetch(f'SELECT f, count(*) FROM feed."{name}", unnest(changed_by_us) f GROUP BY f ORDER BY f'):
+            lines.append(f"  {field}: a number like an identity number has a sign in its place in {count:,} rows")
         total += size
         pages += pages_of(counted) if counted is not None else 0
         if here + gone >= ENOUGH:
@@ -95,5 +95,5 @@ async def report(store: Store) -> list[str]:
     lines.append(f"Problems and news: {len(problems)}")
     lines += [f"- {_day(row['at'])} · {row['what']}" for row in problems[:PROBLEMS]]
     if look:
-        lines = ["A PERSON MUST LOOK: is this about private people? The answer goes into left_out.py. After new fields also `seen --table NAME`:", *(f"- {one}" for one in look), "", *lines]
+        lines = ["A PERSON MUST LOOK: is this about private people? The answer goes into left_out.py. For new fields: `seen --table NAME`:", *(f"- {one}" for one in look), "", *lines]
     return lines

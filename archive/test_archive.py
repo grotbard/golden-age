@@ -2,6 +2,7 @@ import fcntl
 import json
 import re
 import sqlite3
+from datetime import datetime
 from pathlib import Path
 
 import httpx
@@ -10,8 +11,8 @@ import pytest
 import feed as real
 from conftest import DAY
 from feed import PAUSE, TRIES, Table, after, tables_of
-from left_out import LEFT_OUT, MAY_READ, NEVER
-from private import looks
+from left_out import KNOWN, LEFT_OUT, MAY_READ, NEVER
+from private import SIGN, looks, without_numbers
 
 LATER = "2099-01-01T10:00:00+02:00"
 
@@ -133,8 +134,12 @@ async def test_a_new_field_is_kept_and_reported_and_makes_no_copies(do, feed, sq
         row["Colour"] = "ירוק"
     feed.add("KNS_New", 2)
     code, said = await do("again")
-    assert code == 0 and "KNS_Vote: a new field Colour" in said and "KNS_New: a new table" in said
-    assert await sql("""SELECT count(*) FROM feed."KNS_Vote" WHERE row->>'Colour' = 'ירוק'""") == [(250,)]
+    assert code == 0 and "KNS_Vote: a new field, held back until a person looks: Colour" in said and "KNS_New: a new table" in said
+    green = """SELECT count(*) FROM feed."KNS_Vote" WHERE row->>'Colour' = 'ירוק'"""
+    assert await sql(green) == [(0,)] and "Colour" not in feed.chosen["KNS_Vote"], "nobody has looked at it"
+    assert "`again --table KNS_Vote` asks for them" in (await do("seen", "--table", "KNS_Vote"))[1]
+    await do("again")
+    assert await sql(green) == [(250,)]
     assert await sql("SELECT count(*) FROM archive.versions") == [(0,)]
     del feed.tables["KNS_New"]
     assert "KNS_New: the feed doesn't name this table any more" in (await do("tables"))[1]
@@ -148,14 +153,11 @@ async def test_a_table_without_an_address_and_an_empty_one_are_only_named(do, fe
     assert code == 0 and "KNS_Lost: 0 rows, nothing at its address" in said and "KNS_Empty: 0 rows, complete" in said and "KNS_Vote: 250 rows, complete" in said
 
 
-async def test_a_table_whose_rows_have_two_keys(do, feed, sql):
-    rows = [{"Bill": f"ח'{n // 7}", "Item": n, "Name": "א"} for n in range(150)]
-    feed.tables["KNS_Pair"] = (("Bill", "Item"), {"Bill": "Edm.String", "Item": "Edm.Int32", "Name": "Edm.String"}, rows)
-    code, said = await do("first")
-    assert code == 0 and "KNS_Pair: 150 rows, complete" in said
-    assert await sql('SELECT count(*) FROM feed."KNS_Pair"') == [(150,)]
-    assert "KNS_Pair: has no dates" in (await do("new"))[1]
-    assert (await do("verify", "--rows", 30))[0] == 0
+async def test_a_table_whose_rows_have_two_keys_is_not_gone_through(do, feed):
+    rows = [{"Bill": f"ח'{n // 7}", "Item": n} for n in range(150)]
+    feed.tables["KNS_Pair"] = (("Bill", "Item"), {"Bill": "Edm.String", "Item": "Edm.Int32"}, rows)
+    code, said = await do("first", "--table", "KNS_Pair")
+    assert code == 1 and "a key of several fields" in said and len(asked(feed, "KNS_Pair")) == 1
 
 
 async def test_a_field_that_is_left_out_is_never_asked_for(do, feed, sql):
@@ -165,7 +167,7 @@ async def test_a_field_that_is_left_out_is_never_asked_for(do, feed, sql):
     assert await sql("""SELECT count(*) FROM feed."KNS_Vote" WHERE row ? 'Name'""") == [(0,)]
     assert await sql("""SELECT count(*) FROM feed."KNS_Position" WHERE row ? 'Name'""") == [(3,)]
     assert feed.chosen == {"KNS_Vote": ["Id", "LastUpdatedDate"], "KNS_Position": None}
-    assert (await do("verify", "--rows", 20, left_out=out))[0] == 0
+    assert (await do("verify", left_out=out))[0] == 0
     # It comes back when the list is empty again, and nothing counts as changed.
     said = (await do("again"))[1]
     assert "changed" not in said and await sql("""SELECT count(*) FROM feed."KNS_Vote" WHERE row ? 'Name'""") == [(250,)]
@@ -180,14 +182,29 @@ async def test_what_was_stored_before_is_removed_too(do, feed, sql):
     assert await sql("SELECT count(*), count(*) FILTER (WHERE row ? 'Name') FROM archive.versions") == [(1, 0)]
 
 
-async def test_random_rows_against_the_feed(do, feed):
+async def test_random_pages_against_the_feed(do, feed, sql):
     await do("first")
-    code, said = await do("verify", "--rows", 100)
-    assert code == 0 and "100 of 100 random rows equal the feed" in said
-    assert len(asked(feed, "KNS_Vote")) == 4 + 11 and all((f or "").count("Id eq") <= 9 for f in asked(feed, "KNS_Vote"))
+    feed.asked.clear()
+    code, said = await do("verify")
+    asks = [one for one in feed.asked if one[0] != "$metadata"]
+    # Ten pages of the three rows of one table, and ten of five rows.
+    assert code == 0 and "80 of 80 rows equal the feed, in 20 of 20 pages" in said and len(asks) == 20
+    assert all(re.fullmatch(r"\(Id gt \d+\)", asked) for _, asked in asks), "the question of every read"
+    assert do.waits == [PAUSE] + [3] * 20
     feed.rows("KNS_Position")[0]["Name"] = "אחר"
-    code, said = await do("verify", "--rows", 100)
-    assert code == 1 and "99 of 100" in said and "KNS_Position (3,): Name" in said
+    del feed.rows("KNS_Position")[1]
+    code, said = await do("verify", "--pages", 2)
+    assert code == 1 and "3 differs in Name; 6 is gone from the feed" in said and "6 of 8 rows" in said
+    await sql('DELETE FROM feed."KNS_Position" WHERE id = 9')
+    assert "KNS_Position from 3: 3 differs in Name; 6 is gone from the feed" in (await do("verify", "--pages", 2))[1]
+
+
+async def test_a_comparison_that_is_refused_says_what_it_found(do, feed):
+    await do("first")
+    feed.asked.clear()
+    feed.wrong[5] = httpx.Response(473)
+    code, said = await do("verify")
+    assert code == 1 and len(feed.asked) == 5 and "refused, status 473" in said and "in 3 of 20 pages" in said and said.count(": equal") == 3
 
 
 async def test_the_trial_keeps_to_its_pages_and_goes_on(do, feed, sql):
@@ -249,9 +266,10 @@ async def test_refuses_a_database_with_other_tables(do, feed, sql):
     assert code == 1 and "needs one of its own" in said and feed.asked == []
 
 
-def test_a_place_with_two_keys():
-    pair = Table("T", ("A", "B"), {"A": "Edm.String", "B": "Edm.Int32"})
-    assert after(pair, ["ח'", 5]) == "(A gt 'ח''') or (A eq 'ח''' and B gt 5)"
+def test_a_key_of_several_fields_is_refused_by_us():
+    with pytest.raises(real.Stopped, match="several fields"):
+        after(Table("T", ("A", "B"), {"A": "Edm.String", "B": "Edm.Int32"}), ["ח'", 5])
+    assert after(Table("T", ("A",), {"A": "Edm.String"}), ["ח'"]) == "A gt 'ח'''"
 
 
 @pytest.mark.parametrize("text", [b"<html>", b"<a/>"])
@@ -277,9 +295,9 @@ async def test_the_whole_trial_as_it_is_planned(do, feed, sql, tmp_path):
     read = (await sql("SELECT sum(pages) FROM archive.passes WHERE kind <> 'file'"))[0][0]
     assert code == 0 and 10 <= read <= 20 and asked(feed, "KNS_Vote") == [], "the file's tables are whole already"
     assert "KNS_Position: 3 rows, complete" in said and "KNS_Vote: 250 rows, complete" in said and "of 5,000 rows" in said
-    code, said = await do("verify", "--rows", 100)
-    assert code == 0 and "100 of 100 random rows equal the feed" in said
-    assert "KNS_Vote: not compared, since our rows don't have them yet: Name" in said
+    code, said = await do("verify", "--pages", 20)
+    assert code == 0 and "in 20 of 20 pages" in said and "differs" not in said and "gone" not in said
+    assert "Not compared, since our rows don't have them: Name" in said
 
 
 async def test_the_site_goes_first_by_its_lock(monkeypatch, tmp_path):
@@ -330,11 +348,11 @@ async def test_a_value_that_postgres_cant_keep_stops_nothing(do, feed, sql):
     code, said = await do("first")
     assert code == 0, said
     assert "KNS_Vote: 250 rows, complete" in said and "Problems and news: 3" in said
-    assert "KNS_Vote 3: Name has a value" in said and "KNS_Vote 6: LastUpdatedDate is '0001" in said
+    assert "KNS_Vote 3: Name has a value" in said and "KNS_Vote 6: LastUpdatedDate can't be used as a time" in said and "0001-" not in said
     assert await sql("""SELECT row->>'Name', last_updated IS NULL FROM feed."KNS_Vote" WHERE id IN (3, 6) ORDER BY id""") == [("א␀ב", False), ("שורה 2", True)]
     said = (await do("again"))[1]
     assert "changed" not in said and "Problems and news: 3" in said, "it is said once"
-    code, said = await do("verify", "--rows", 253)
+    code, said = await do("verify", "--pages", 20)
     assert code == 0, said
 
 
@@ -411,7 +429,7 @@ async def test_new_fields_are_named_until_a_person_looked(do, feed):
     feed.tables["KNS_Vote"][1]["Colour"] = "Edm.String"
     await do("tables")
     said = (await do("tables"))[1]
-    assert said.startswith("A PERSON MUST LOOK") and "- KNS_Vote, new fields: Colour" in said
+    assert said.startswith("A PERSON MUST LOOK") and "- KNS_Vote, new fields, held back: Colour" in said
     code, said = await do("seen", "--table", "KNS_Vote")
     assert code == 0 and "MUST LOOK" not in said
     assert "has no new fields" in (await do("seen", "--table", "KNS_Vote"))[1]
@@ -434,7 +452,7 @@ def test_what_looks_private(value, text, links):
 
 async def test_what_looks_private_is_counted_and_never_said(do, feed, sql):
     feed.add("KNS_Letters", 4, Path="Edm.String")
-    for row, name in zip(feed.rows("KNS_Letters"), ("מאת 123456782", "050-1234567", "123456782 a.b@example.org", "דבר")):
+    for row, name in zip(feed.rows("KNS_Letters"), ("מאת 123456782", "050-1234567", "123456783 a.b@example.org", "דבר")):
         row["Name"], row["Path"] = name, "https://example.org/987654321.pdf"
     await do("first")
     feed.rows("KNS_Vote")[0]["Name"] = "054-7654321"
@@ -445,12 +463,12 @@ async def test_what_looks_private_is_counted_and_never_said(do, feed, sql):
     code, said = await do("private")
     assert code == 0 and feed.asked == []
     text, links = said.split("The same inside links")
-    assert "- KNS_Letters.Name: 2 like an identity number, 1 like a phone number, 1 like an e-mail address (of 4)" in text
+    assert "- KNS_Letters.Name: 1 like an identity number, 1 like a phone number, 1 like an e-mail address (of 4)" in text
     assert "- KNS_Vote.Name: 1 like a phone number (of 252)" in text, "also what a row said before"
     assert "Path" not in text and "- KNS_Letters.Path: 4 like an identity number (of 4)" in links
     said += (await do("trial", "--pages", 20))[1]
     assert said.count("What looks private") == 2
-    for value in ("123456782", "1234567", "7654321", "987654321", "example.org"):
+    for value in ("123456782", "123456783", "1234567", "7654321", "987654321", "example.org"):
         assert value not in said
 
 
@@ -470,7 +488,7 @@ async def test_a_key_that_comes_twice(do, feed, sql, at):
     assert code == 0 and "KNS_Vote: 250 rows, complete" in said and "1 came twice and are kept once" in said and "Problems and news: 0" in said
     said = (await do("again"))[1]
     assert "KNS_Vote: 250 rows, complete" in said and "changed" not in said
-    assert (await do("verify", "--rows", 253))[0] == 0
+    assert (await do("verify", "--pages", 20))[0] == 0
 
 
 async def test_different_rows_with_one_key_are_named_and_the_table_isnt_complete(do, feed, sql):
@@ -487,3 +505,80 @@ async def test_a_page_that_stays_wrong_is_not_asked_for_eight_times(do, feed):
     feed.wrong = {n: httpx.Response(200, json={"@odata.count": 5, "value": [{"Id": 3}]}) for n in range(2, 12)}
     code, said = await do("first", "--table", "KNS_Vote")
     assert code == 1 and "a wrong page, 1 rows of 5, 3 times" in said and len(asked(feed, "KNS_Vote")) == 3
+
+
+async def test_a_field_that_only_the_rows_have_is_held_back_too(do, feed, sql):
+    for row in feed.rows("KNS_Vote"):
+        row["Secret"] = "א"
+    said = (await do("first"))[1]
+    assert "- KNS_Vote, new fields, held back: Secret" in said and "250 rows, complete" in said
+    assert await sql("""SELECT count(*) FROM feed."KNS_Vote" WHERE row ? 'Secret'""") == [(0,)]
+
+
+async def test_a_new_archive_holds_back_what_nobody_has_seen(do, feed, sql):
+    known = {"KNS_Vote": ["Id", "LastUpdatedDate"], "KNS_Position": ["Id", "Name", "LastUpdatedDate"]}
+    said = (await do("first", known=known))[1]
+    assert "- KNS_Vote, new fields, held back: Name" in said and "- KNS_Position" not in said.split("Problems")[0]
+    assert await sql("""SELECT count(*) FROM feed."KNS_Vote" WHERE row ? 'Name'""") == [(0,)]
+
+
+def test_a_person_saw_the_fields_of_every_table_that_may_be_read():
+    assert KNOWN.keys() == MAY_READ and all(fields <= {*KNOWN[name]} for name, fields in LEFT_OUT.items())
+
+
+@pytest.mark.parametrize(("value", "kept"), [
+    ("ת.ז. 123456782, תודה", f"ת.ז. {SIGN}, תודה"), ("12345678-2", SIGN), ("1234\u200f56782", SIGN), ("123456782 וגם 123456782", f"{SIGN} וגם {SIGN}"),
+    ("https://a.org/123456782 של 123456782", f"https://a.org/123456782 של {SIGN}"),
+    *((same, same) for same in ("123456783", "1234567820", "0123456782", "12345678", "a/123456782.pdf", "\\\\fs\\a b\\123456782.doc", "")),
+])
+def test_a_number_that_can_be_an_identity_number(value, kept):
+    assert without_numbers(value) == kept
+
+
+async def test_an_identity_number_is_never_stored(do, feed, sql, tmp_path):
+    number = "123456782"
+    feed.add("KNS_Letters", 3, Path="Edm.String", FileNumber="Edm.String")
+    for row in feed.rows("KNS_Letters"):
+        row |= {"Path": f"https://a.org/{number}", "FileNumber": number}
+    feed.rows("KNS_Letters")[0]["Name"] = f"מאת {number}"
+    feed.rows("KNS_Vote")[0]["Name"] = f"{number}\0"
+    path = saved_file(tmp_path, feed)
+    all_said = (await do("tables"))[1] + (await do("file", path))[1]
+    code, said = await do("first")
+    assert code == 0 and "Name: a number like an identity number has a sign in its place in 1 rows" in said
+    assert await sql("""SELECT row->>'Name', row->>'Path', row->>'FileNumber', changed_by_us FROM feed."KNS_Letters" WHERE id = 3""") == [
+        (f"מאת {SIGN}", f"https://a.org/{number}", number, ["Name"])], "links and numbers of files stay"
+    all_said += said
+    said = (await do("again"))[1]
+    assert "changed" not in said
+    code, verified = await do("verify")
+    assert code == 0, verified
+    feed.rows("KNS_Letters")[0]["Name"] = f"עוד {number}"
+    all_said += said + verified + (await do("again"))[1]
+    feed.rows("KNS_Letters")[0]["Name"] = "בלי"
+    said = (await do("again"))[1]
+    assert "a sign in its place" not in said.split("KNS_Letters")[1].split("KNS_Position")[0] and number not in all_said + said
+    assert await sql("SELECT row->>'Name' FROM archive.versions WHERE name = 'KNS_Letters' ORDER BY id") == [(f"מאת {SIGN}",), (f"עוד {SIGN}",)]
+    assert await sql("SELECT count(*) FROM archive.problems WHERE what LIKE '%' || $1 || '%'", number) == [(0,)]
+
+
+@pytest.mark.parametrize(("hours", "hour", "may"), [
+    (None, 12, True), ((23, 6), 23, True), ((23, 6), 5, True), ((23, 6), 6, False), ((23, 6), 12, False), ((1, 5), 1, True), ((1, 5), 5, False)])
+def test_the_hours(hours, hour, may):
+    assert real.within(hours, hour) is may
+
+
+async def test_it_asks_only_in_its_hours_and_goes_on_in_the_next(do, feed):
+    times = iter([23, 23, 5, 6])
+    code, said = await do("--hours", "23-6", "--pause", 3, "first", clock=lambda: datetime(2026, 1, 1, next(times)))
+    assert code == 3 and "The hours are over" in said and "STOPPED" not in said and len(feed.asked) == 3 and set(do.waits) == {3}
+    assert "Problems and news: 0" in said
+    code, said = await do("first")
+    assert code == 0 and "KNS_Vote: 250 rows, complete" in said
+
+
+@pytest.mark.parametrize("wrong", [("--pause", "1"), ("--pause", "nan"), ("--hours", "5-5"), ("--hours", "23-24"), ("--hours", "5")])
+async def test_a_shorter_pause_and_odd_hours_are_refused(do, feed, wrong):
+    with pytest.raises(SystemExit):
+        await do(*wrong, "first")
+    assert feed.asked == []

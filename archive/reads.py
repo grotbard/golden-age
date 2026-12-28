@@ -1,21 +1,23 @@
 """How the tables are read: the first time, every day, and all over again."""
 
 import json
+import random
 import sqlite3
 import time
 from datetime import timedelta
 from pathlib import Path
 
-from feed import PAGE, Feed, NoSuchTable, Stopped, Table, written
-from clean import altered, clean, moment
+from clean import moment
+from feed import PAGE, Feed, NoSuchTable, Stopped, Table
 from store import Store
 
 # A daily read goes back this much further than the last one.
 OVERLAP = timedelta(days=2)
 # In the trial a table of up to this many pages is read whole.
 SMALL = 5
-# Conditions in one filter when rows are asked for by their keys. The feed took 9 and refused 27.
-AT_ONCE = 9
+# Seconds before every request of a comparison, at least.
+VERIFY_PAUSE = 3
+VERIFY_ROWS = 5
 
 
 def pages_of(rows: int | None) -> int:
@@ -146,47 +148,46 @@ class Reader:
             while one := await self.store.open_pass(table.name, "sample"):
                 await self._go_on(table, one)
 
-    async def verify(self, rows: int) -> bool:
-        """Random rows of ours against the feed, from as many tables as there are."""
-        drawn, chosen = {}, []
+    async def verify(self, pages: int) -> bool:
+        """Pages of five rows at random places of random tables, against ours. The question is that of every read."""
+        self.feed.pause = max(self.feed.pause, VERIFY_PAUSE)
+        tables = {}
         for table in await self.store.tables():
-            ours = await self.store.db.fetch(
-                f'SELECT row FROM feed."{table.name}" WHERE gone_since IS NULL ORDER BY random() LIMIT $1', rows)
-            if ours:
-                drawn[table] = [row["row"] for row in ours]
-        while drawn and len(chosen) < rows:
-            for table in [*drawn]:
-                if len(chosen) < rows:
-                    chosen.append((table, drawn[table].pop()))
-                if not drawn[table]:
-                    del drawn[table]
-        equal, wrong, lacking = 0, [], {}
-        for table in {table for table, _ in chosen}:
-            mine = [row for one, row in chosen if one == table]
-            each = max(1, AT_ONCE // len(table.key))
-            for at in range(0, len(mine), each):
-                part = {tuple(row[k] for k in table.key): row for row in mine[at:at + each]}
-                page = await self.feed.page(table, only=self._these(table, [*part]), fields=self.store.fields(table))
-                theirs = {tuple(row[k] for k in table.key): row for row in map(clean, page.rows)}
-                for key, row in part.items():
-                    if (now_there := theirs.get(key)) is None:
-                        wrong.append(f"{table.name} {key}: gone from the feed")
-                    elif differ := sorted(k for k in row if now_there.get(k, ...) != row[k]):
-                        wrong.append(f"{table.name} {key}: {', '.join(differ)}")
+            if table.by_number and await self.store.db.fetchval(f'SELECT EXISTS (SELECT FROM feed."{table.name}" WHERE gone_since IS NULL)'):
+                tables[table] = bool(await self.store.last_whole_read(table.name))
+        # As many tables as there can be.
+        order = [table for _ in range(-(-pages // max(1, len(tables)))) for table in random.sample([*tables], len(tables))][:pages]
+        equal = compared = done = 0
+        try:
+            for table in order:
+                key, where = table.key[0], f'feed."{table.name}" WHERE gone_since IS NULL'
+                start = await self.store.db.fetchval(
+                    f"SELECT id FROM (SELECT id FROM {where} ORDER BY id OFFSET floor(random() * greatest(1, (SELECT count(*) FROM {where}) - {VERIFY_ROWS - 1})) LIMIT 1) x")
+                mine = {row["id"]: row["row"] for row in await self.store.db.fetch(f"SELECT id, row FROM {where} AND id >= $1 ORDER BY id LIMIT {VERIFY_ROWS}", start)}
+                page = await self.feed.page(table, place=[start - 1], size=VERIFY_ROWS, fields=self.store.fields(table))
+                done += 1
+                there = {row[key]: self.store.ours(table, row).row for row in page.rows}
+                # Beyond the last of either side, the other one just goes further.
+                last = min(max(mine), max(there, default=max(mine)) if len(page.rows) == VERIFY_ROWS else max(mine))
+                wrong = []
+                for id_ in sorted(id_ for id_ in mine.keys() | there.keys() if id_ <= last):
+                    if id_ not in mine:
+                        if not tables[table]:
+                            continue
+                        wrong.append(f"{id_} isn't here")
+                    elif id_ not in there:
+                        wrong.append(f"{id_} is gone from the feed")
+                    elif differ := sorted(k for k in mine[id_] if there[id_].get(k, ...) != mine[id_][k]):
+                        wrong.append(f"{id_} differs in {', '.join(differ)}")
                     else:
                         equal += 1
-                    if now_there and (more := now_there.keys() - row.keys()):
-                        lacking.setdefault(table.name, set()).update(more)
-        print(f"{equal} of {len(chosen)} random rows equal the feed")
-        for name, fields in sorted(lacking.items()):
-            print(f"- {name}: not compared, since our rows don't have them yet: {', '.join(sorted(fields))}")
-        for one in wrong:
-            print(f"- {one}")
-        return bool(chosen) and not wrong
-
-    @staticmethod
-    def _these(table: Table, keys: list[tuple]) -> str:
-        return " or ".join("(" + " and ".join(f"{k} eq {written(v, table.fields[k])}" for k, v in zip(table.key, key)) + ")" for key in keys)
+                    compared += 1
+                lacking = sorted({k for id_ in mine.keys() & there.keys() for k in there[id_].keys() - mine[id_].keys()})
+                print(f"{done}. {table.name} from {start}: {'; '.join(wrong) or 'equal'}"
+                      + (f". Not compared, since our rows don't have them: {', '.join(lacking)}" if lacking else ""), flush=True)
+        finally:
+            print(f"{equal} of {compared} rows equal the feed, in {done} of {pages} pages")
+        return bool(compared) and equal == compared
 
 
 async def take_file(store: Store, path: Path) -> None:
@@ -202,18 +203,18 @@ async def take_file(store: Store, path: Path) -> None:
             if await store.db.fetchval("SELECT count(*) FROM archive.passes WHERE name = $1", name):
                 print(f"{name}: already has rows, left alone")
                 continue
-            rows = [(id_, json.loads(row), first, last, gone) for id_, row, first, last, gone in
+            await store.hold_back(table, set(fields.split(",")))
+            rows = [(id_, store.ours(table, json.loads(row)), first, last, gone) for id_, row, first, last, gone in
                     file.execute(f"SELECT id, row, first_read_at, last_read_at, gone_since FROM {name}")]
             if len(rows) != counted:
                 raise Stopped(f"{name}: the file has {len(rows)} rows of {counted}")
-            out = store.left_out.get(name, frozenset())
+            out = store.out(name)
             async with store.db.transaction():
                 await store.db.executemany(
-                    f'INSERT INTO feed."{name}" VALUES ($1, $2, $3, $4, $5, $6)',
-                    [(id_, clean({k: v for k, v in row.items() if k not in out}), moment(row["LastUpdatedDate"]), moment(first), moment(last), moment(gone))
-                     for id_, row, first, last, gone in rows])
-                for id_, row, *_ in rows:
-                    for what in altered(row):
+                    f'INSERT INTO feed."{name}" VALUES ($1, $2, $3, $4, $5, $6, $7)',
+                    [(id_, one.row, one.updated, moment(first), moment(last), moment(gone), one.hidden) for id_, one, first, last, gone in rows])
+                for id_, one, *_ in rows:
+                    for what in one.altered:
                         await store.problem(f"{name} {id_}: {what}")
                 await store.db.execute(
                     "INSERT INTO archive.passes (name, kind, place, begun_at, ended_at, pages, new) VALUES ($1, 'file', $2, $3, $4, $5, $6)",
