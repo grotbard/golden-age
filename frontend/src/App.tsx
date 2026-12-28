@@ -10,6 +10,7 @@ import { LegislatorsPage } from './pages/LegislatorsPage'
 import { LoginPage } from './pages/LoginPage'
 import { MethodPage } from './pages/MethodPage'
 import { NotFoundPage } from './pages/NotFoundPage'
+import { PrivacyPage } from './pages/PrivacyPage'
 import { TrendListPage } from './pages/TrendListPage'
 import { TrendsPage } from './pages/TrendsPage'
 import { ViewsPage } from './pages/ViewsPage'
@@ -31,6 +32,7 @@ export function App() {
         <Route path="/account" element={<AccountPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/method" element={<MethodPage />} />
+        <Route path="/privacy" element={<PrivacyPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>

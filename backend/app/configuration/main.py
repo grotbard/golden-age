@@ -123,7 +123,8 @@ class SecuritySettings(BaseSettings):
     # The one before it, which only reads.
     answers_old_key: SecretStr = SecretStr("")
     session_cookie_name: str = "golden_session"
-    session_ttl_hours: int = Field(default=24 * 14, ge=1)
+    # The privacy page says 14 days at most, so a longer time needs another text there.
+    session_ttl_hours: int = Field(default=24 * 14, ge=1, le=24 * 14)
     # Force the Secure cookie flag independently of app_env, for a proxy
     # that terminates TLS (Render, Fly, Heroku) while the app sees plain HTTP.
     cookie_secure: bool | None = Field(

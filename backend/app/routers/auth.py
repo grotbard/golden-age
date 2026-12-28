@@ -61,6 +61,8 @@ async def auth_config(db: AsyncSession = Depends(get_db)) -> dict:
     google = here and _google_open()
     return {"google_enabled": google, "methods": ["google"] if google else [], "storing": here and storing_allowed(),
             "notice": account_notice() if google else [],
+            # Also for whoever has no account, and while joining is closed.
+            "contact": settings.operator.contact.strip() or None,
             # Every account was removed then, and people have to join again.
             "emptied_at": await db.scalar(select(CitizenHome.emptied_at))}
 

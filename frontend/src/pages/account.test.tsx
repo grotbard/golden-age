@@ -104,7 +104,7 @@ beforeEach(() => {
   account = null
   revision = 1
   agreed = text = 'v1'
-  config = { google_enabled: true, methods: ['google'], storing: true, notice: ['מה שומרים בחשבון'], emptied_at: null }
+  config = { google_enabled: true, methods: ['google'], storing: true, notice: ['מה שומרים בחשבון'], contact: 'contact@example.com', emptied_at: null }
   puts = []
   deletes = []
 })
@@ -155,7 +155,7 @@ it.each(['answers in the browser', 'joining closed'])('leads straight to the que
 
 it('says when joining is closed, and that every account was removed', async () => {
   user = null
-  config = { google_enabled: false, methods: [], storing: false, notice: [], emptied_at: '2026-12-20T10:00:00Z' }
+  config = { google_enabled: false, methods: [], storing: false, notice: [], contact: null, emptied_at: '2026-12-20T10:00:00Z' }
   await open('/login')
   expect(page()).toContain('ההצטרפות עוד לא פתוחה')
   expect(page()).not.toContain('בכל מכשיר')
@@ -278,4 +278,35 @@ it('leads whoever is not signed in from the account page to joining', async () =
   user = null
   await open('/account')
   expect(location.pathname).toBe('/login')
+})
+
+it("shows the server's own texts on the privacy page, linked from every page", async () => {
+  user = null
+  await open('/method')
+  await press('מדיניות הפרטיות')
+  expect(location.pathname).toBe('/privacy')
+  for (const part of ['מה שומרים בחשבון', STATEMENT, 'פרטי השמירה', 'כתובת הרשת']) expect(page()).toContain(part)
+  expect(page()).not.toContain('אי אפשר להצטרף')
+  expect(page()).toContain('גם בלי חשבון: contact@example.com')
+})
+
+it('says on the privacy page what holds while joining is closed', async () => {
+  user = null
+  config = { google_enabled: false, methods: [], storing: false, notice: [], contact: null, emptied_at: null }
+  await open('/privacy')
+  expect(page()).toContain('כרגע אי אפשר להצטרף')
+  expect(page()).toContain('עודכן ב־')
+  expect(page()).not.toContain('אפשר לפנות אלינו')
+  expect(page()).toContain('אפשר לפנות גם לרשות להגנת הפרטיות.')
+  expect(page()).toContain('לכל היותר 14 ימים')
+  expect(page()).not.toContain('התשובות בחשבון')
+})
+
+it('says on the privacy page when joining is open but answers are not kept', async () => {
+  user = null
+  config = { ...config, storing: false }
+  await open('/privacy')
+  expect(page()).toContain('מה שומרים בחשבון')
+  expect(page()).toContain('כרגע אי אפשר לשמור תשובות בחשבון')
+  expect(page()).not.toContain(STATEMENT)
 })
