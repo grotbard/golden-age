@@ -296,7 +296,9 @@ it('says on the privacy page what holds while joining is closed', async () => {
   await open('/privacy')
   expect(page()).toContain('כרגע אי אפשר להצטרף')
   expect(page()).toContain('עודכן ב־')
-  expect(page()).not.toContain('ליצירת קשר')
+  expect(page()).not.toContain('אפשר לפנות אלינו')
+  expect(page()).toContain('אפשר לפנות גם לרשות להגנת הפרטיות.')
+  expect(page()).toContain('לכל היותר 14 ימים')
   expect(page()).not.toContain('התשובות בחשבון')
 })
 
