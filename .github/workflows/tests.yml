@@ -1,0 +1,77 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Only reads the code: no secrets, and no way to change the repo.
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # In groups that run at the same time. A new test file is picked up by "rest".
+  backend:
+    name: Backend (${{ matrix.group }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - group: postgres
+            tests: tests/test_postgres.py tests/test_moving_data.py tests/test_kept.py
+          - group: rest
+            tests: tests --ignore tests/test_postgres.py --ignore tests/test_moving_data.py --ignore tests/test_kept.py
+    services:
+      db:
+        image: postgres:16-alpine   # the version on Render
+        env:
+          POSTGRES_USER: golden
+          POSTGRES_PASSWORD: golden
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U golden" --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      # Without it the tests that need Postgres are skipped, and nobody would notice.
+      GOLDEN_TEST_POSTGRES: postgresql+asyncpg://golden:golden@localhost:5432
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'   # as in the Dockerfile
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      # The tests of loads and restores are skipped without it, and need version 16 or later.
+      - run: pg_restore --version
+      - run: python -m pytest -q -rs ${{ matrix.tests }}
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22   # as in the Dockerfile
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build   # checks the types too
