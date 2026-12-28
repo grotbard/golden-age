@@ -6,15 +6,19 @@ field that is new to the feed is kept without a change here. `archive` has what 
 
 import json
 from collections import Counter
+from dataclasses import dataclass
 from datetime import datetime, timezone
 
 import asyncpg
 
 from clean import altered, clean, moment
 from feed import Page, Stopped, Table
+from private import hidden
 
 # If more of a table than this seems gone at once, nothing is marked.
 MOST_GONE = 0.01
+# One command at a time works on an archive.
+LOCK = 7268
 
 OURS = """
 CREATE SCHEMA archive;
@@ -24,9 +28,9 @@ CREATE TABLE archive.tables (
     key text[] NOT NULL,
     fields jsonb NOT NULL,          -- {field: type}, as the feed describes them
     found_at timestamptz NOT NULL,
-    ever text[] NOT NULL,           -- every field that they ever described
+    ever text[] NOT NULL,           -- every field that they ever described, or that a row came with
     got text[] NOT NULL DEFAULT '{}', -- the fields that rows really came with
-    new_fields text[] NOT NULL DEFAULT '{}', -- since a person last looked
+    new_fields text[] NOT NULL DEFAULT '{}', -- since a person last looked: not kept until then
     gone_since timestamptz,         -- the description doesn't name it any more
     missing_at timestamptz,         -- it does, but there is nothing at its address
     counted bigint,                 -- the rows that the feed said it has, and when
@@ -69,20 +73,32 @@ CREATE TABLE archive.problems (at timestamptz NOT NULL, what text NOT NULL);
 """
 
 
+@dataclass(frozen=True)
+class Ours:
+    """A row as we keep it. What isn't kept is gone from here on."""
+    row: dict
+    updated: datetime | None
+    # The fields where a sign stands for a number of nine digits.
+    hidden: list[str]
+    # What else isn't as it came.
+    altered: list[str]
+
+
 def now() -> datetime:
     return datetime.now(timezone.utc)
 
 
 class Store:
-    def __init__(self, db: asyncpg.Connection, left_out: dict[str, frozenset[str]], never: frozenset[str], may_read: frozenset[str]):
+    def __init__(self, db: asyncpg.Connection, left_out: dict[str, frozenset[str]], never: frozenset[str], may_read: frozenset[str], known: dict[str, list[str]]):
         self.db, self.left_out, self.never, self.may_read = db, left_out, never, may_read - never
+        self.known, self.held = known, {}
 
     @classmethod
-    async def open(cls, address: str, left_out: dict[str, frozenset[str]], never: frozenset[str], may_read: frozenset[str]) -> "Store":
+    async def open(cls, address: str, left_out: dict[str, frozenset[str]], never: frozenset[str], may_read: frozenset[str], known: dict[str, list[str]]) -> "Store":
         db = await asyncpg.connect(address)
         try:
             await db.set_type_codec("jsonb", encoder=lambda value: json.dumps(value, ensure_ascii=False), decoder=json.loads, schema="pg_catalog")
-            if not await db.fetchval("SELECT pg_try_advisory_lock(7268)"):
+            if not await db.fetchval("SELECT pg_try_advisory_lock($1)", LOCK):
                 raise Stopped("another command is working on this archive")
             if not await db.fetchval("SELECT to_regclass('archive.passes') IS NOT NULL"):
                 # So a wrong address can't put the archive into the site's database.
@@ -90,7 +106,7 @@ class Store:
                     raise Stopped("this database has other tables, and the archive needs one of its own")
                 async with db.transaction():
                     await db.execute(OURS)
-            store = cls(db, left_out, never, may_read)
+            store = cls(db, left_out, never, may_read, known)
             await store._remove_what_is_left_out()
             return store
         except BaseException:
@@ -146,11 +162,9 @@ class Store:
                     if old.key != table.key:
                         raise Stopped(f"{table.name}: the feed tells its rows apart by other fields now")
                     if old.fields != table.fields:
-                        news += [f"{table.name}: {'a new field' if field in table.fields else 'no longer has the field'} {field}"
+                        news += [f"{table.name}: {'a new field, held back until a person looks:' if field in table.fields else 'no longer has the field'} {field}"
                                  for field in sorted(old.fields.keys() ^ table.fields.keys())]
-                        await self.db.execute(
-                            "UPDATE archive.tables SET new_fields = ARRAY(SELECT unnest(new_fields) UNION SELECT unnest($2::text[]) ORDER BY 1) WHERE name = $1",
-                            table.name, [*(table.fields.keys() - old.fields.keys())])
+                        await self.hold_back(table, table.fields.keys())
                 elif table.name not in self.may_read:
                     news.append(f"{table.name}: a table that nobody has let in, so it isn't read")
                 elif not first:
@@ -160,10 +174,15 @@ class Store:
                     " ON CONFLICT (name) DO UPDATE SET fields = excluded.fields, gone_since = NULL,"
                     " ever = ARRAY(SELECT unnest(t.ever) UNION SELECT unnest(excluded.ever) ORDER BY 1)",
                     table.name, [*table.key], table.fields, now(), [*table.fields])
+                if table.name not in known and table.name in self.known:
+                    # In a new archive too, only what a person saw is kept.
+                    await self.db.execute("UPDATE archive.tables SET new_fields = $2 WHERE name = $1",
+                                          table.name, sorted(table.fields.keys() - {*self.known[table.name], *table.key}))
                 if table.name in self.may_read:
                     await self.db.execute(
                         f'CREATE TABLE IF NOT EXISTS feed."{table.name}" (id {"bigint" if table.by_number else "text"} PRIMARY KEY, row jsonb NOT NULL,'
-                        " last_updated timestamptz, first_read_at timestamptz NOT NULL, last_read_at timestamptz NOT NULL, gone_since timestamptz)")
+                        " last_updated timestamptz, first_read_at timestamptz NOT NULL, last_read_at timestamptz NOT NULL, gone_since timestamptz,"
+                        " changed_by_us text[] NOT NULL DEFAULT '{}')")
             if all_of_them:
                 gone = await self.db.fetch(
                     "UPDATE archive.tables SET gone_since = $2 WHERE name <> ALL($1::text[]) AND gone_since IS NULL RETURNING name",
@@ -177,14 +196,27 @@ class Store:
         """Those that may be read, or also those that nobody has let in."""
         rows = await self.db.fetch(
             "SELECT * FROM archive.tables WHERE gone_since IS NULL AND ($1 OR name = ANY($2::text[])) ORDER BY name", all_of_them, [*self.may_read])
+        self.held = {row["name"]: frozenset(row["new_fields"]) for row in rows}
         return [Table(row["name"], tuple(row["key"]), row["fields"]) for row in rows]
+
+    async def hold_back(self, table: Table, fields) -> None:
+        """Those of the fields that we never met wait for a person."""
+        await self.db.execute(
+            "UPDATE archive.tables SET ever = ARRAY(SELECT unnest(ever) UNION SELECT unnest($2::text[]) ORDER BY 1),"
+            " new_fields = ARRAY(SELECT unnest(new_fields) UNION (SELECT unnest($2::text[]) EXCEPT SELECT unnest(ever)) ORDER BY 1)"
+            " WHERE name = $1 AND NOT ever @> $2::text[]", table.name, [*fields])
+        self.held[table.name] = frozenset(await self.db.fetchval("SELECT new_fields FROM archive.tables WHERE name = $1", table.name))
+
+    def out(self, name: str) -> frozenset[str]:
+        """The fields that aren't kept: left out for good, or until a person looked."""
+        return self.left_out.get(name, frozenset()) | self.held.get(name, frozenset())
 
     async def table(self, name: str) -> Table | None:
         return next((table for table in await self.tables() if table.name == name), None)
 
     def fields(self, table: Table) -> list[str] | None:
-        """What to ask for: everything, unless something is left out."""
-        out = self.left_out.get(table.name)
+        """What to ask for: everything, unless something isn't kept."""
+        out = self.out(table.name)
         return [field for field in table.fields if field not in out] if out else None
 
     async def counted(self, name: str, rows: int, at: datetime | None = None) -> None:
@@ -208,6 +240,12 @@ class Store:
         return await self.db.fetchrow(
             "SELECT * FROM archive.passes WHERE name = $1 AND kind IN ('all', 'file') AND ended_at IS NOT NULL ORDER BY id DESC LIMIT 1", name)
 
+    def ours(self, table: Table, row: dict) -> Ours:
+        out = self.out(table.name)
+        row = {k: v for k, v in row.items() if k not in out}
+        kept, changed = hidden(clean(row), table.key)
+        return Ours(kept, moment(row.get("LastUpdatedDate")), changed, altered(row))
+
     def _id(self, table: Table, row: dict) -> int | str:
         return row[table.key[0]] if table.by_number else json.dumps([row[k] for k in table.key], ensure_ascii=False)
 
@@ -223,26 +261,28 @@ class Store:
 
     async def _rows(self, table: Table, rows: list[dict], at: datetime) -> Counter:
         tally, where = Counter(), f'feed."{table.name}"'
-        out = self.left_out.get(table.name, frozenset())
-        by_key: dict[int | str, list[dict]] = {}
+        # Also a field that the feed's description doesn't have.
+        if strange := {k for row in rows for k in row} - table.fields.keys():
+            await self.hold_back(table, strange)
+        by_key: dict[int | str, list[Ours]] = {}
         for row in rows:
-            by_key.setdefault(self._id(table, clean(row)), []).append({k: v for k, v in row.items() if k not in out})
+            one = self.ours(table, row)
+            by_key.setdefault(self._id(table, one.row), []).append(one)
         kind = "bigint" if table.by_number else "text"
         had = {row["id"]: row for row in await self.db.fetch(f"SELECT * FROM {where} WHERE id = ANY($1::{kind}[])", [*by_key])}
-        came = {}
+        given = {}
         for id_, twins in by_key.items():
             # Of rows that differ, the one that we have, so that it doesn't change with every read.
-            came[id_] = min(twins, key=lambda row: (id_ not in had or clean(row) != had[id_]["row"], json.dumps(row, sort_keys=True)))
-            tally["repeated"] += sum(row == came[id_] for row in twins) - 1
-            if other := sorted({k for row in twins for k in row if row[k] != came[id_].get(k, ...)}):
+            mine = given[id_] = min(twins, key=lambda one: (id_ not in had or one.row != had[id_]["row"], json.dumps(one.row, sort_keys=True)))
+            tally["repeated"] += sum(one.row == mine.row for one in twins) - 1
+            if other := sorted({k for one in twins for k in one.row if one.row[k] != mine.row.get(k, ...)}):
                 await self.problem(f"{table.name} {id_}: the feed has different rows with this key, and only one is kept. They differ in {', '.join(other)}")
-        given = {id_: clean(row) for id_, row in came.items()}
         fresh, seen, told = [], [], []
-        for id_, row in given.items():
-            updated, old = moment(row.get("LastUpdatedDate")), had.get(id_)
+        for id_, one in given.items():
+            row, updated, old = one.row, one.updated, had.get(id_)
             if old is None:
                 tally["new"] += 1
-                fresh.append((id_, row, updated, at, at))
+                fresh.append((id_, row, updated, at, at, one.hidden))
                 continue
             tally["returned"] += old["gone_since"] is not None
             if old["row"] == row:
@@ -259,13 +299,14 @@ class Store:
                     "INSERT INTO archive.versions (name, row_id, row, last_updated, first_read_at, last_read_at, replaced_at) VALUES ($1, $2, $3, $4, $5, $6, $7)",
                     table.name, str(id_), old["row"], old["last_updated"], old["first_read_at"], old["last_read_at"], at)
             await self.db.execute(
-                f"UPDATE {where} SET row = $2, last_updated = $3, last_read_at = $4, gone_since = NULL WHERE id = $1", id_, row, updated, at)
-        await self.db.executemany(f"INSERT INTO {where} VALUES ($1, $2, $3, $4, $5, NULL)", fresh)
+                f"UPDATE {where} SET row = $2, last_updated = $3, last_read_at = $4, gone_since = NULL, changed_by_us = $5 WHERE id = $1",
+                id_, row, updated, at, one.hidden)
+        await self.db.executemany(f"INSERT INTO {where} VALUES ($1, $2, $3, $4, $5, NULL, $6)", fresh)
         await self.db.execute(f"UPDATE {where} SET last_read_at = $2, gone_since = NULL WHERE id = ANY($1::{kind}[])", seen, at)
         for id_ in [*(row[0] for row in fresh), *told]:
-            for what in altered(came[id_]):
+            for what in given[id_].altered:
                 await self.problem(f"{table.name} {id_}: {what}")
-        got = sorted({field for row in given.values() for field in row})
+        got = sorted({field for one in given.values() for field in one.row})
         await self.db.execute(
             "UPDATE archive.tables SET got = ARRAY(SELECT unnest(got) UNION SELECT unnest($2::text[]) ORDER BY 1) WHERE name = $1 AND NOT got @> $2::text[]",
             table.name, got)

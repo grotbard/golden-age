@@ -140,6 +140,14 @@ GOLDEN_TEST_POSTGRES=postgresql+asyncpg://golden:golden@localhost:5440 ../backen
   role, and two tables about lobbyists and their clients. The report begins with what is new in the feed.
 - `private` counts what looks like an identity number, a phone number or an e-mail address, by table and field.
   It never shows a value.
+- A field that is new in the feed is held back until a person looked at it (`seen`). `known_fields.json` has the
+  fields that a person saw, for a new archive.
+- In free text, a number of nine digits that passes the check digit of an identity number is stored as █. The
+  report counts these rows.
+- `verify` compares pages of five rows at random places with the feed. No question to the feed has an `or`.
+- `--pause 3` waits longer, and `--hours 23-6` asks only at night.
+- `dump.py --to ADDRESS --folder FOLDER --prove` writes a copy outside the repository, restores it into a
+  database made for that, and compares every row.
 
 ## Photos of members and logos of parties
 

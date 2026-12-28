@@ -30,8 +30,8 @@ def moment(value: str | None) -> datetime | None:
 
 
 def altered(row: dict) -> list[str]:
-    """What of a row isn't kept as it came, for the report."""
+    """What of a row isn't kept as it came, for the report. Never the value."""
     said = [f"{name} has a value that PostgreSQL can't keep, and has a sign in its place" for name, value in row.items() if clean(value) != value]
     if (day := row.get("LastUpdatedDate")) and moment(day) is None:
-        said.append(f"LastUpdatedDate is {day!r}, which can't be used as a time")
+        said.append("LastUpdatedDate can't be used as a time")
     return said

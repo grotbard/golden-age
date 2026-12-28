@@ -3,6 +3,9 @@
 A name that the feed never had stops the command, so a misspelt one can't pass for done.
 """
 
+import json
+from pathlib import Path
+
 # The only tables that any command asks for. The report names every other one that the feed has, with its
 # fields: a person looks whether it is about private people, and adds it here or to NEVER.
 MAY_READ: frozenset[str] = frozenset("""
@@ -16,6 +19,9 @@ MAY_READ: frozenset[str] = frozenset("""
     KNS_PlenumVoteResult KNS_PlmSessionItem KNS_Position KNS_Query KNS_SecLawAuthorizingLaw
     KNS_SecLawRegulator KNS_SecToSecBinding KNS_SecondaryLaw KNS_Status
 """.split())
+
+# Their fields as a person saw them, by table. A field that isn't here is held back until `seen`.
+KNOWN: dict[str, list[str]] = json.loads((Path(__file__).parent / "known_fields.json").read_text())
 
 # Fields, by table and name. They aren't asked for, and what was stored before a field came onto this
 # list is removed from the rows and from their earlier versions at the next command.

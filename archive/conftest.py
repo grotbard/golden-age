@@ -50,6 +50,7 @@ class StandIn:
         assert request.method == "GET"
         name, query = request.url.path.rsplit("/", 1)[1], request.url.params
         self.asked.append((name, query.get("$filter")))
+        assert " or " not in query.get("$filter", ""), "the feed refused such a question once"
         if answer := self.wrong.pop(len(self.asked), None):
             if isinstance(answer, BaseException):
                 raise answer
@@ -110,7 +111,7 @@ def do(feed, address, capsys):
     """Runs a command as a person would. Returns its code and all that it said."""
     met = set()
 
-    async def run(*command, left_out=None, never=frozenset(), may_read=None, busy=lambda: False):
+    async def run(*command, left_out=None, never=frozenset(), may_read=None, known=None, **more):
         waits = []
         met.update(feed.tables)
         may_read = met - never if may_read is None else may_read
@@ -119,7 +120,7 @@ def do(feed, address, capsys):
             waits.append(seconds)
         run.waits = waits
         client = httpx.AsyncClient(transport=httpx.MockTransport(feed))
-        code = await archive.run(archive.arguments(["--to", address, *map(str, command)]), client, left_out or {}, never, frozenset(may_read), wait=wait, busy=busy)
+        code = await archive.run(archive.arguments(["--to", address, *map(str, command)]), client, left_out or {}, never, frozenset(may_read), known or {}, wait=wait, **{"busy": lambda: False} | more)
         said = capsys.readouterr()
         return code, said.out + said.err
     return run
