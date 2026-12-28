@@ -453,6 +453,8 @@ class ShownRole(BaseModel):
     at_the_latest: bool
     # If the data has another one: its name, or "" if we show none.
     ministry: str | None
+    # Only if the data has another one.
+    government: int | None
 
 
 class CorrectedRole(BaseModel):
@@ -465,6 +467,25 @@ class CorrectedRole(BaseModel):
     end: date | None
     # What we show. Null if the role isn't shown.
     shown: ShownRole | None
+    source: str
+    # Only a page of the government's own site.
+    source_url: str | None
+
+
+class CorrectedName(BaseModel):
+    wrong: str
+    right: str
+    source: str
+
+
+class CorrectionsOut(BaseModel):
+    """Everything that we show otherwise than the Knesset's data."""
+
+    # The latest first.
+    roles: list[CorrectedRole]
+    # Spelling, wherever it appears in a title.
+    titles: list[CorrectedName]
+    ministries: list[CorrectedName]
 
 
 class LawVoteItem(BaseModel):

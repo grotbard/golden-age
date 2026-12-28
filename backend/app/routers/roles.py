@@ -10,10 +10,10 @@ from ..db import get_db
 from ..kept import kept
 from ..models import Committee, Ministry, MinistryId, Person, Role
 from ..people import COULD_VOTE, HAS_PAGE
-from ..role_corrections import CORRECTIONS, correct, ends_at_the_latest, spelled
+from ..role_corrections import CORRECTIONS, MINISTRY_NAMES, SPELLING, correct, ends_at_the_latest, spelled
 from ..role_history import NOT_A_MINISTRY, Held, government_titles, history, in_government, order, without_a_minister
 from ..roles import FIELD_MOVED_TO
-from ..schemas import CommitteeOut, CorrectedRole, Gap, Holder, MinisterOutside, MinistryOut, Named, PathId, ShownRole
+from ..schemas import CommitteeOut, CorrectedName, CorrectedRole, CorrectionsOut, Gap, Holder, MinisterOutside, MinistryOut, Named, PathId, ShownRole
 from ..sync import roles_checked_at
 from ..votes import israeli_day
 
@@ -107,10 +107,10 @@ async def ministers_without_a_page(db: AsyncSession):
             for p, held in sorted(found, key=lambda f: (f[0].last_name, f[0].first_name))]
 
 
-@router.get("/roles/corrected", response_model=list[CorrectedRole])
-@kept(list[CorrectedRole])
+@router.get("/roles/corrected", response_model=CorrectionsOut)
+@kept(CorrectionsOut)
 async def corrected_roles(db: AsyncSession):
-    """The rows of the Knesset's data that we show otherwise, the latest first. Without the mistakes of spelling."""
+    """The rows of the Knesset's data that we show otherwise, from the lists that the import applies."""
     names = {p.id: f"{p.first_name} {p.last_name}" for p in await db.scalars(
         select(Person).where(Person.id.in_({known.person_id for known in CORRECTIONS.values()})))}
     out = []
@@ -120,10 +120,13 @@ async def corrected_roles(db: AsyncSession):
         right = correct(id_, known.person_id, known.title, known.start, known.end, known.ministry_id)
         shown = right.end and ShownRole(
             title=spelled(known.shown or known.title), start=right.start, end=right.end, at_the_latest=ends_at_the_latest(id_, right.end),
-            ministry="" if known.without_ministry else known.ministry and known.ministry[1])
+            ministry="" if known.without_ministry else known.ministry and known.ministry[1], government=known.government)
         # A limit that the row doesn't reach changes nothing.
         if shown and (shown.title, shown.start, shown.end, shown.ministry) == (known.title, known.start, known.end, None):
             continue
         out.append(CorrectedRole(name=names[known.person_id], title=known.title, start=known.start,
-                                 end=None if known.end == date.max else known.end, shown=shown))
-    return out
+                                 end=None if known.end == date.max else known.end, shown=shown, source=known.source,
+                                 source_url=known.source_url if known.source_url.startswith("https://www.gov.il/") else None))
+    return CorrectionsOut(
+        roles=out, titles=[CorrectedName(wrong=wrong, right=right, source="הכתיב הנכון ברור מהתואר עצמו.") for wrong, right in SPELLING],
+        ministries=[CorrectedName(**name._asdict()) for name in MINISTRY_NAMES.values()])

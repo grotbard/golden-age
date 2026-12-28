@@ -6,6 +6,7 @@ import { FIRST_COVERED_TERM } from '../lib/covered'
 import { OUR_SIDES, OUR_TOPIC_MORE, OUR_TOPIC_RULE, SIDED, TOPICS } from '../lib/labels'
 import { formatDate } from '../lib/format'
 import { useAxes, useCorrectedRoles, useCoverage } from '../lib/queries'
+import type { CorrectedName } from '../lib/types'
 import { useTitle } from '../lib/useTitle'
 import { THRESHOLD } from '../lib/verdict'
 import { WHY_NOT_RECORDED } from '../lib/votes'
@@ -140,28 +141,48 @@ function Part({ title, id, children }: { title: string; id?: string; children: R
   )
 }
 
-/** Every role that we show otherwise than the Knesset's data, beside what the data says. */
+/** Everything that we show otherwise than the Knesset's data, beside what the data says. */
 function Corrections() {
   const { data, isError, refetch } = useCorrectedRoles()
   const linked = useLocation().hash === '#corrections'
   const days = (start: string, end: string | null) => (end === start ? formatDate(start) : `${formatDate(start)} עד ${end ? formatDate(end) : 'היום'}`)
   return (
     <details id="corrections" open={linked} className="border-y border-line py-3">
-      <summary className="min-h-11 cursor-pointer content-center font-semibold">התפקידים שתיקנו{data && ` (${data.length})`}</summary>
+      <summary className="min-h-11 cursor-pointer content-center font-semibold">מה תיקנו{data && ` (${data.roles.length + data.titles.length + data.ministries.length})`}</summary>
       {isError && <LoadError text="לא הצלחנו לטעון את רשימת התיקונים." onRetry={() => refetch()} />}
-      <p>כך היו השורות במאגר כשבדקנו אותן. שגיאות כתיב שתיקנו בתארים לא מפורטות כאן.</p>
-      <ul className="divide-y divide-line">
-        {data?.map((c, i) => (
-          <li key={i} className="py-3">
-            <p className="font-medium">{c.name}</p>
-            <p>במאגר: {c.title}, {days(c.start, c.end)}</p>
-            <p>באתר: {c.shown ? <>
-              {c.shown.title}, {days(c.shown.start, c.shown.end)}{c.shown.at_the_latest && ' לכל המאוחר'}
-              {c.shown.ministry !== null && (c.shown.ministry ? ` · המשרד: ${c.shown.ministry}` : ' · בלי שם משרד')}
-            </> : 'לא מוצג'}</p>
-          </li>
-        ))}
-      </ul>
+      {data && <>
+        <p>כך היו השורות במאגר כשבדקנו אותן.</p>
+        <h3 className="mt-4 font-semibold">תפקידים ({data.roles.length})</h3>
+        <ul className="divide-y divide-line">
+          {data.roles.map((c, i) => (
+            <li key={i} className="py-3">
+              <p className="font-medium">{c.name}</p>
+              <p>במאגר: {c.title}, {days(c.start, c.end)}</p>
+              <p>באתר: {c.shown ? <>
+                {c.shown.title}, {days(c.shown.start, c.shown.end)}{c.shown.at_the_latest && ' לכל המאוחר'}
+                {c.shown.ministry !== null && (c.shown.ministry ? ` · המשרד: ${c.shown.ministry}` : ' · בלי שם משרד')}
+                {c.shown.government !== null && ` · הממשלה ה־${c.shown.government}`}
+              </> : 'לא מוצג'}</p>
+              <p className="text-sm text-ink-soft">מקור: {c.source}{c.source_url && <> <a href={c.source_url} target="_blank" rel="noreferrer" className="link inline-block py-1">לעמוד באתר הממשלה</a></>}</p>
+            </li>
+          ))}
+        </ul>
+        <CorrectedNames title="שגיאות כתיב בתארים" names={data.titles} />
+        <CorrectedNames title="שמות של משרדים" names={data.ministries} />
+      </>}
     </details>
+  )
+}
+
+function CorrectedNames({ title, names }: { title: string; names: CorrectedName[] }) {
+  return (
+    <>
+      <h3 className="mt-4 font-semibold">{title} ({names.length})</h3>
+      <ul className="divide-y divide-line">
+        {names.map((n) => <li key={n.wrong} className="py-2">במאגר: „{n.wrong}”. באתר: „{n.right}”.</li>)}
+      </ul>
+      {/* One line for each different source. */}
+      {[...new Set(names.map((n) => n.source))].map((source) => <p key={source} className="text-sm text-ink-soft">מקור: {source}</p>)}
+    </>
   )
 }

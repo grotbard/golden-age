@@ -373,7 +373,20 @@ export interface CorrectedRole {
   start: string
   end: string | null
   /** null if the role isn't shown. `ministry`: another name, or '' if none is shown. */
-  shown: { title: string; start: string; end: string; at_the_latest: boolean; ministry: string | null } | null
+  shown: { title: string; start: string; end: string; at_the_latest: boolean; ministry: string | null; government: number | null } | null
+  source: string
+  source_url: string | null
+}
+export interface CorrectedName {
+  wrong: string
+  right: string
+  source: string
+}
+export interface Corrections {
+  roles: CorrectedRole[]
+  /** Spelling, wherever it appears in a title. */
+  titles: CorrectedName[]
+  ministries: CorrectedName[]
 }
 export interface LawVoteItem {
   law_id: number

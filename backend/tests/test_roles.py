@@ -762,3 +762,17 @@ async def test_the_stand_ins_of_2021_at_water_and_social_equality(db):
         ("שר משאבי המים", "2021-05-03", "2021-06-13", False, None),
         ("ממלא מקום שר משאבי המים", "2021-01-08", "2021-03-27", False, None),
         ("ממלא מקום השרה לשוויון חברתי", "2021-01-08", "2021-04-08", False, "המשרד לשוויון חברתי")]
+
+
+async def test_the_list_of_corrections_is_the_one_the_import_applies(client, db):
+    db.add_all(Person(id=id_, first_name="א", last_name=str(id_)) for id_ in {c.person_id for c in CORRECTIONS.values()})
+    await db.commit()
+    said = (await client.get("/api/roles/corrected")).json()
+    assert [(t["wrong"], t["right"]) for t in said["titles"]] == list(SPELLING)
+    assert [m["right"] for m in said["ministries"]] == ["משרד האנרגיה"]
+    # But for the one whose limit is later than its end, so the site shows it as it is.
+    listed = {(r["title"], r["start"]) for r in said["roles"]}
+    assert {(c.title, str(c.start)) for c in CORRECTIONS.values()} - listed == {("ממלא מקום השרה לשוויון חברתי", "2021-01-08")}
+    assert len(said["roles"]) == len(CORRECTIONS) - 1
+    for one in said["roles"]:
+        assert one["source"].endswith(".") and (one["source_url"] or "https://www.gov.il/").startswith("https://www.gov.il/")

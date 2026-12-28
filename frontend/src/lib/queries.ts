@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { api } from './api'
-import type { AnyMember, CorrectedRole, Axis, Checked, Committee, Coverage, Law, LawDetail, LawVote, Legislator, LegislatorItem, MinisterWithoutPage, Ministry, Named, SentLaw, Summaries, Trends, Party } from './types'
+import type { AnyMember, Corrections, Axis, Checked, Committee, Coverage, Law, LawDetail, LawVote, Legislator, LegislatorItem, MinisterWithoutPage, Ministry, Named, SentLaw, Summaries, Trends, Party } from './types'
 
 export const useAxes = () =>
   useQuery({ queryKey: ['axes'], queryFn: () => api.get<Axis[]>('/api/axes') })
@@ -42,7 +42,7 @@ export const useLegislators = () =>
 export const useAllMembers = (enabled: boolean) =>
   useQuery({ queryKey: ['members'], queryFn: () => api.get<AnyMember[]>('/api/members'), enabled })
 export const useCorrectedRoles = () =>
-  useQuery({ queryKey: ['corrected-roles'], queryFn: () => api.get<CorrectedRole[]>('/api/roles/corrected') })
+  useQuery({ queryKey: ['corrected-roles'], queryFn: () => api.get<Corrections>('/api/roles/corrected') })
 export const useLegislator = (id: string) =>
   useQuery({ queryKey: ['legislator', id], queryFn: () => api.get<Legislator>(`/api/legislators/${id}`) })
 

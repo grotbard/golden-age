@@ -110,8 +110,8 @@ reads nothing else. Until one of them ran, a profile says that the roles weren't
 - `/api/legislators` has the members since the 25th Knesset, and the list opens with it. `/api/members`
   has everyone, with only their Knessets and factions, for the menu of Knessets and the search by
   name. It is loaded after the first one, and the page never says "no results" before it came.
-- `/api/roles/corrected` has the rows of `app/role_corrections.py` beside what the site shows, for the
-  method page.
+- `/api/roles/corrected` has the rows of `app/role_corrections.py` beside what the site shows and the
+  source, with the corrected spelling and names of ministries, for the method page.
 - A row from before the 25th Knesset without an end is left out and named in the report, and the
   database refuses it. One forgotten end would make someone of 1950 a minister of today.
 - Of the provisional government of 1948, only the ministers are read. The feed counts it as
