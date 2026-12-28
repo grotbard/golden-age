@@ -10,6 +10,8 @@ import pytest
 import feed as real
 from conftest import DAY
 from feed import PAUSE, TRIES, Table, after, tables_of
+from left_out import LEFT_OUT, MAY_READ, NEVER
+from private import looks
 
 LATER = "2099-01-01T10:00:00+02:00"
 
@@ -23,7 +25,7 @@ async def test_reads_every_table_to_its_end(do, feed, sql):
     # The last one counts again, since a long read began long ago.
     assert code == 0 and asked(feed, "KNS_Vote") == [None, "(Id gt 300)", "(Id gt 600)", None] and asked(feed, "KNS_Position") == [None]
     assert do.waits == [PAUSE] * len(feed.asked), "a pause before every request"
-    assert "KNS_Vote: 250 rows, complete on" in said and "KNS_Position: 3 rows, complete on" in said and "Left out: nothing" in said
+    assert "KNS_Vote: 250 rows, complete on" in said and "KNS_Position: 3 rows, complete on" in said and "Left out: no field" in said
     row, updated = (await sql('SELECT row::text, last_updated::text FROM feed."KNS_Vote" WHERE id = 3'))[0]
     assert json.loads(row) == feed.rows("KNS_Vote")[0] and updated.startswith("2020-01-01")
     feed.asked.clear()
@@ -347,3 +349,113 @@ async def test_a_person_can_say_that_rows_are_really_gone(do, feed, sql):
     code, said = await do("gone", "--table", "KNS_Position", "--rows", 1)
     assert code == 0 and feed.asked == [] and "KNS_Position: 2 rows, complete" in said and "1 gone" in said
     assert await sql('SELECT id FROM feed."KNS_Position" WHERE gone_since IS NOT NULL') == [(9,)]
+
+
+LOBBYISTS = frozenset({"V_Lobbyists", "V_LobbyistsClients"})
+
+
+async def test_the_tables_about_private_people_are_never_asked_for(do, feed, sql):
+    feed.add("V_Lobbyists", 5, IdentityNumber="Edm.String")
+    feed.add("V_LobbyistsClients", 5)
+    for command in (["first"], ["new"], ["again"], ["trial", "--pages", 20], ["verify"], ["tables"], ["report"]):
+        assert (await do(*command, never=LOBBYISTS))[0] == 0
+    for command in ("first", "new", "again"):
+        code, said = await do(command, "--table", "V_Lobbyists", never=LOBBYISTS)
+        assert code == 1 and "not one that may be read: V_Lobbyists" in said
+    code, said = await do("first", never=LOBBYISTS, may_read=frozenset(feed.tables))
+    assert code == 0 and not asked(feed, "V_Lobbyists"), "never is stronger than the other list"
+    assert not [name for name, _ in feed.asked if name.startswith("V_")]
+    assert await sql("SELECT count(*) FROM pg_tables WHERE tablename LIKE 'V%'") == [(0,)]
+    assert "Never asked for: V_Lobbyists, V_LobbyistsClients" in (await do("report", never=LOBBYISTS))[1]
+    del feed.tables["V_Lobbyists"]
+    assert (await do("new", never=LOBBYISTS))[0] == 0, "the feed may stop naming one"
+
+
+async def test_a_misspelt_table_that_is_never_asked_for_stops_it(do, feed, sql):
+    feed.add("V_Lobbyists", 5)
+    code, said = await do("first", never=frozenset({"V_Lobbyist"}))
+    assert code == 1 and "no table V_Lobbyist" in said and not asked(feed, "V_Lobbyists") and not asked(feed, "KNS_Vote")
+
+
+async def test_a_table_that_is_already_stored_isnt_passed_over_in_silence(do, feed):
+    feed.add("V_Lobbyists", 5)
+    await do("first")
+    code, said = await do("report", never=frozenset({"V_Lobbyists"}))
+    assert code == 1
+    code, said = await do("new", never=frozenset({"V_Lobbyists"}))
+    assert code == 1 and "the archive already has V_Lobbyists" in said
+
+
+async def test_only_the_tables_on_the_list_are_read(do, feed, sql):
+    listed = frozenset(feed.tables)
+    feed.add("KNS_Letters", 5, Sender="Edm.String")
+    for command in (["first"], ["new"], ["again"], ["trial", "--pages", 20], ["verify"], ["tables"]):
+        assert (await do(*command, may_read=listed))[0] == 0
+    assert "not one that may be read" in (await do("first", "--table", "KNS_Letters", may_read=listed))[1]
+    assert not asked(feed, "KNS_Letters") and await sql("SELECT to_regclass('feed.\"KNS_Letters\"') IS NULL") == [(True,)]
+    said = (await do("report", may_read=listed))[1]
+    assert said.startswith("A PERSON MUST LOOK") and "- KNS_Letters, NOT LET IN and not read. Its fields: Id, Name, Sender, LastUpdatedDate" in said
+    code, said = await do("first", may_read=listed | {"KNS_Letters"})
+    assert code == 0 and "MUST LOOK" not in said and "KNS_Letters: 5 rows, complete" in said
+    code, said = await do("again", may_read=listed)
+    assert code == 0 and "KNS_Letters: 5 rows, not let in any more" in said and len(asked(feed, "KNS_Letters")) == 1
+
+
+async def test_a_misspelt_table_that_may_be_read_stops_it(do, feed):
+    code, said = await do("first", may_read=frozenset({"KNS_Vote", "KNS_Positions"}))
+    assert code == 1 and "no table KNS_Positions" in said and not asked(feed, "KNS_Vote")
+
+
+async def test_new_fields_are_named_until_a_person_looked(do, feed):
+    await do("first")
+    feed.tables["KNS_Vote"][1]["Colour"] = "Edm.String"
+    await do("tables")
+    said = (await do("tables"))[1]
+    assert said.startswith("A PERSON MUST LOOK") and "- KNS_Vote, new fields: Colour" in said
+    code, said = await do("seen", "--table", "KNS_Vote")
+    assert code == 0 and "MUST LOOK" not in said
+    assert "has no new fields" in (await do("seen", "--table", "KNS_Vote"))[1]
+
+
+ID, PHONE, MAIL = "an identity number", "a phone number", "an e-mail address"
+
+
+@pytest.mark.parametrize(("value", "text", "links"), [
+    ("ת.ז. 123456782.", {ID}, set()), ("12345678-2", {ID}, set()), ("1234567890", set(), set()), ("12345678", set(), set()),
+    ("050-1234567", {PHONE}, set()), ("(02) 675-3333", {PHONE}, set()), ("+972-50-123-4567", {PHONE}, set()), ("03\u200e-6753333", {PHONE}, set()),
+    ("0501234567", {PHONE}, set()), ("כתבו אל a.b@example.org.il", {MAIL}, set()), ("050-1234567, a@b.co", {PHONE, MAIL}, set()),
+    ("2020-01-01T10:00:00+02:00", set(), set()), ('הצעת חוק התקציב, התשפ"ה-2025', set(), set()), ("פ/1234/25", set(), set()),
+    ("https://fs.example.org/25/law/25_lst_123456782.pdf", set(), {ID}), ("\\\\fs\\שם תיקייה\\123456782.doc", set(), {ID}),
+    ("25/law/123456782.pdf", set(), {ID}), ("123456782.pdf", {ID}, set()), ("ראו https://a.org/123456782 וגם 050-1234567", {PHONE}, {ID}),
+])
+def test_what_looks_private(value, text, links):
+    assert looks(value) == (text, links)
+
+
+async def test_what_looks_private_is_counted_and_never_said(do, feed, sql):
+    feed.add("KNS_Letters", 4, Path="Edm.String")
+    for row, name in zip(feed.rows("KNS_Letters"), ("מאת 123456782", "050-1234567", "123456782 a.b@example.org", "דבר")):
+        row["Name"], row["Path"] = name, "https://example.org/987654321.pdf"
+    await do("first")
+    feed.rows("KNS_Vote")[0]["Name"] = "054-7654321"
+    await do("again")
+    feed.rows("KNS_Vote")[0]["Name"] = "דבר"
+    await do("again")
+    feed.asked.clear()
+    code, said = await do("private")
+    assert code == 0 and feed.asked == []
+    text, links = said.split("The same inside links")
+    assert "- KNS_Letters.Name: 2 like an identity number, 1 like a phone number, 1 like an e-mail address (of 4)" in text
+    assert "- KNS_Vote.Name: 1 like a phone number (of 252)" in text, "also what a row said before"
+    assert "Path" not in text and "- KNS_Letters.Path: 4 like an identity number (of 4)" in links
+    said += (await do("trial", "--pages", 20))[1]
+    assert said.count("What looks private") == 2
+    for value in ("123456782", "1234567", "7654321", "987654321", "example.org"):
+        assert value not in said
+
+
+def test_what_we_really_leave_out():
+    assert LEFT_OUT == {"KNS_Person": {"Email", "GenderID", "GenderDesc"},
+                        "KNS_LawCorrections": {"LastUpdatedBy"}, "KNS_IsraelLawLawCorrections": {"LastUpdatedBy"}}
+    assert NEVER == LOBBYISTS
+    assert len(MAY_READ) == 46 and not MAY_READ & NEVER and LEFT_OUT.keys() <= MAY_READ

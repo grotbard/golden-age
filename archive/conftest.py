@@ -108,14 +108,18 @@ async def address():
 @pytest.fixture
 def do(feed, address, capsys):
     """Runs a command as a person would. Returns its code and all that it said."""
-    async def run(*command, left_out=None, busy=lambda: False):
+    met = set()
+
+    async def run(*command, left_out=None, never=frozenset(), may_read=None, busy=lambda: False):
         waits = []
+        met.update(feed.tables)
+        may_read = met - never if may_read is None else may_read
 
         async def wait(seconds):
             waits.append(seconds)
         run.waits = waits
         client = httpx.AsyncClient(transport=httpx.MockTransport(feed))
-        code = await archive.run(archive.arguments(["--to", address, *map(str, command)]), client, left_out or {}, wait=wait, busy=busy)
+        code = await archive.run(archive.arguments(["--to", address, *map(str, command)]), client, left_out or {}, never, frozenset(may_read), wait=wait, busy=busy)
         said = capsys.readouterr()
         return code, said.out + said.err
     return run

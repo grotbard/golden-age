@@ -26,6 +26,7 @@ CREATE TABLE archive.tables (
     found_at timestamptz NOT NULL,
     ever text[] NOT NULL,           -- every field that they ever described
     got text[] NOT NULL DEFAULT '{}', -- the fields that rows really came with
+    new_fields text[] NOT NULL DEFAULT '{}', -- since a person last looked
     gone_since timestamptz,         -- the description doesn't name it any more
     missing_at timestamptz,         -- it does, but there is nothing at its address
     counted bigint,                 -- the rows that the feed said it has, and when
@@ -62,6 +63,7 @@ CREATE TABLE archive.versions (     -- what a row said before it changed
     replaced_at timestamptz NOT NULL
 );
 CREATE INDEX ON archive.versions (name, row_id);
+CREATE TABLE archive.never_asked (name text PRIMARY KEY); -- of those tables, the ones that the feed has or had
 CREATE TABLE archive.problems (at timestamptz NOT NULL, what text NOT NULL);
 """
 
@@ -71,11 +73,11 @@ def now() -> datetime:
 
 
 class Store:
-    def __init__(self, db: asyncpg.Connection, left_out: dict[str, frozenset[str]]):
-        self.db, self.left_out = db, left_out
+    def __init__(self, db: asyncpg.Connection, left_out: dict[str, frozenset[str]], never: frozenset[str], may_read: frozenset[str]):
+        self.db, self.left_out, self.never, self.may_read = db, left_out, never, may_read - never
 
     @classmethod
-    async def open(cls, address: str, left_out: dict[str, frozenset[str]]) -> "Store":
+    async def open(cls, address: str, left_out: dict[str, frozenset[str]], never: frozenset[str], may_read: frozenset[str]) -> "Store":
         db = await asyncpg.connect(address)
         try:
             await db.set_type_codec("jsonb", encoder=lambda value: json.dumps(value, ensure_ascii=False), decoder=json.loads, schema="pg_catalog")
@@ -87,7 +89,7 @@ class Store:
                     raise Stopped("this database has other tables, and the archive needs one of its own")
                 async with db.transaction():
                     await db.execute(OURS)
-            store = cls(db, left_out)
+            store = cls(db, left_out, never, may_read)
             await store._remove_what_is_left_out()
             return store
         except BaseException:
@@ -99,7 +101,8 @@ class Store:
 
     async def _remove_what_is_left_out(self) -> None:
         # Also of a table that the feed doesn't name any more.
-        for table in await self.db.fetch("SELECT name, key FROM archive.tables WHERE name = ANY($1::text[])", [*self.left_out]):
+        for table in await self.db.fetch(
+                "SELECT name, key FROM archive.tables WHERE name = ANY($1::text[]) AND to_regclass(format('feed.%I', name)) IS NOT NULL", [*self.left_out]):
             name, fields = table["name"], self.left_out[table["name"]]
             if fields & set(table["key"]):
                 raise Stopped(f"left_out.py: {name}: a field that tells its rows apart can't be left out")
@@ -111,6 +114,11 @@ class Store:
     async def check_what_is_left_out(self) -> None:
         """A misspelt name would leave nothing out, and the report would say that it did."""
         known = {row["name"]: row for row in await self.db.fetch("SELECT name, key, ever FROM archive.tables")}
+        met = {row["name"] for row in await self.db.fetch("SELECT name FROM archive.never_asked")}
+        if unknown := (self.never - met) | (self.may_read - known.keys()):
+            raise Stopped(f"left_out.py: the feed has no table {', '.join(sorted(unknown))}")
+        if stored := self.never & known.keys():
+            raise Stopped(f"left_out.py: the archive already has {', '.join(sorted(stored))}. A person must remove what is stored")
         for name, fields in self.left_out.items():
             if name not in known:
                 raise Stopped(f"left_out.py: the feed has no table {name}")
@@ -126,8 +134,11 @@ class Store:
 
     async def know(self, tables: list[Table], *, all_of_them: bool = True) -> list[str]:
         """Save what the feed's description says. Returns what is new in it."""
+        met = [(table.name,) for table in tables if table.name in self.never]
+        await self.db.executemany("INSERT INTO archive.never_asked VALUES ($1) ON CONFLICT DO NOTHING", met)
+        tables = [table for table in tables if table.name not in self.never]
         news, first = [], not await self.db.fetchval("SELECT count(*) FROM archive.tables")
-        known = {table.name: table for table in await self.tables()}
+        known = {table.name: table for table in await self.tables(all_of_them=True)}
         async with self.db.transaction():
             for table in tables:
                 if old := known.get(table.name):
@@ -136,6 +147,11 @@ class Store:
                     if old.fields != table.fields:
                         news += [f"{table.name}: {'a new field' if field in table.fields else 'no longer has the field'} {field}"
                                  for field in sorted(old.fields.keys() ^ table.fields.keys())]
+                        await self.db.execute(
+                            "UPDATE archive.tables SET new_fields = ARRAY(SELECT unnest(new_fields) UNION SELECT unnest($2::text[]) ORDER BY 1) WHERE name = $1",
+                            table.name, [*(table.fields.keys() - old.fields.keys())])
+                elif table.name not in self.may_read:
+                    news.append(f"{table.name}: a table that nobody has let in, so it isn't read")
                 elif not first:
                     news.append(f"{table.name}: a new table")
                 await self.db.execute(
@@ -143,9 +159,10 @@ class Store:
                     " ON CONFLICT (name) DO UPDATE SET fields = excluded.fields, gone_since = NULL,"
                     " ever = ARRAY(SELECT unnest(t.ever) UNION SELECT unnest(excluded.ever) ORDER BY 1)",
                     table.name, [*table.key], table.fields, now(), [*table.fields])
-                await self.db.execute(
-                    f'CREATE TABLE IF NOT EXISTS feed."{table.name}" (id {"bigint" if table.by_number else "text"} PRIMARY KEY, row jsonb NOT NULL,'
-                    " last_updated timestamptz, first_read_at timestamptz NOT NULL, last_read_at timestamptz NOT NULL, gone_since timestamptz)")
+                if table.name in self.may_read:
+                    await self.db.execute(
+                        f'CREATE TABLE IF NOT EXISTS feed."{table.name}" (id {"bigint" if table.by_number else "text"} PRIMARY KEY, row jsonb NOT NULL,'
+                        " last_updated timestamptz, first_read_at timestamptz NOT NULL, last_read_at timestamptz NOT NULL, gone_since timestamptz)")
             if all_of_them:
                 gone = await self.db.fetch(
                     "UPDATE archive.tables SET gone_since = $2 WHERE name <> ALL($1::text[]) AND gone_since IS NULL RETURNING name",
@@ -155,8 +172,10 @@ class Store:
             await self.problem(one)
         return news
 
-    async def tables(self) -> list[Table]:
-        rows = await self.db.fetch("SELECT * FROM archive.tables WHERE gone_since IS NULL ORDER BY name")
+    async def tables(self, *, all_of_them: bool = False) -> list[Table]:
+        """Those that may be read, or also those that nobody has let in."""
+        rows = await self.db.fetch(
+            "SELECT * FROM archive.tables WHERE gone_since IS NULL AND ($1 OR name = ANY($2::text[])) ORDER BY name", all_of_them, [*self.may_read])
         return [Table(row["name"], tuple(row["key"]), row["fields"]) for row in rows]
 
     async def table(self, name: str) -> Table | None:
@@ -275,3 +294,9 @@ class Store:
             await self.db.execute("UPDATE archive.passes SET gone = $2 WHERE id = $1", last["id"], len(done))
             await self.db.execute("UPDATE archive.tables SET held_back = NULL WHERE name = $1", name)
             await self.problem(f"{name}: {len(done)} rows were marked as gone by hand")
+
+    async def seen(self, name: str) -> None:
+        """A person looked at the new fields of a table."""
+        if not await self.db.fetchval("UPDATE archive.tables SET new_fields = '{}' WHERE name = $1 AND new_fields <> '{}' RETURNING name", name):
+            raise Stopped(f"{name}: has no new fields")
+        await self.problem(f"{name}: a person looked at the new fields")

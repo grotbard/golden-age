@@ -56,7 +56,7 @@ class Reader:
     async def _chosen(self, only: list[str] | None) -> list[Table]:
         tables = await self.store.tables()
         if unknown := set(only or ()) - {table.name for table in tables}:
-            raise Stopped(f"the feed has no such table: {', '.join(sorted(unknown))}")
+            raise Stopped(f"no such table, or not one that may be read: {', '.join(sorted(unknown))}")
         return [table for table in tables if not only or table.name in only]
 
     async def first(self, only: list[str] | None = None) -> None:
