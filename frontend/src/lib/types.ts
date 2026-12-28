@@ -204,6 +204,8 @@ export interface LawDetail extends Law {
   analysis_partial: boolean
   /** What the Knesset's own list says became of an older law. Null when it says nothing clear. */
   official_status?: OfficialStatus | null
+  /** Why it has our own topic. */
+  our_topic_reason?: string | null
 }
 export interface OfficialStatus {
   status: 'valid' | 'repealed' | 'expired' | 'outdated'

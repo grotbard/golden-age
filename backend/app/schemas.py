@@ -226,6 +226,8 @@ class DecisionDetail(DecisionListItem):
     analysis_partial: bool
     # Null for the covered Knessets, for amendments, and where the list says nothing clear.
     official_status: OfficialStatusOut | None = None
+    # Why it has our own topic.
+    our_topic_reason: str | None = None
 
 
 class Period(BaseModel):

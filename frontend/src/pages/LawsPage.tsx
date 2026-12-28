@@ -9,7 +9,7 @@ import { VERDICTS } from '../components/VerdictBadge'
 import { basicLaw } from '../lib/basicLaw'
 import { isOlder, OLDER_IN_LIST } from '../lib/covered'
 import { analysedOf, countLaws } from '../lib/format'
-import { BASIC_LAW, ENDINGS, OUR_TOPIC_RULE, TOPIC_KEYS, topicsOf } from '../lib/labels'
+import { BASIC_LAW, ENDINGS, OUR_TOPIC_MORE, OUR_TOPIC_RULE, TOPIC_KEYS, topicsOf } from '../lib/labels'
 import { readOutcome, readPlace, writeOutcome, writePlace } from '../lib/listState'
 import { useSummaries } from '../lib/queries'
 import { useSession } from '../lib/session'
@@ -132,7 +132,15 @@ export function LawsPage() {
           value={search} onChange={(e) => filter('q', e.target.value)} />
       </div>
       {topicCounts[NO_TOPIC] < rows.length && <TopicFilter value={about} counts={topicCounts} onChange={(v) => filter('about', v)} />}
-      {about === 'women' && topicCounts.women > 0 && <p className="mt-2 max-w-[42rem]">{OUR_TOPIC_RULE}</p>}
+      {about === 'women' && topicCounts.women > 0 && (
+        <div className="mt-3 max-w-[42rem]">
+          <p>{OUR_TOPIC_RULE}</p>
+          <details>
+            <summary className="link min-h-11 w-fit cursor-pointer content-center">איך נבחרו החוקים</summary>
+            <p>{OUR_TOPIC_MORE}</p>
+          </details>
+        </div>
+      )}
 
       {/* On a phone these are behind a button, so the laws come sooner. It says when any is on. */}
       {(terms.size > 1 || labels.length > 0) && (

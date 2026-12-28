@@ -61,6 +61,7 @@ async def test_the_daily_check_copies_rulings_even_when_our_other_lists_do_not_f
         raise RuntimeError("no")
     monkeypatch.setattr("app.rulings.KNOWN_RULINGS", (VOID, replace(VOID, bill=99)))
     monkeypatch.setattr(sync, "apply_lists", broken)
+    monkeypatch.setattr("app.our_topics.WOMEN", ())
     run = sync._Run(get_db_handler(), None)
     await run._lists()
     assert run.warnings == ["bills in app/rulings.py that are not stored: [99]", "RuntimeError: no"]

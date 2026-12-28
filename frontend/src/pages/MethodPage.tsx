@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { LoadError, NOT_REVIEWED } from '../components/Notes'
 import { NOT_ACTIVITY } from '../components/Roles'
 import { FIRST_COVERED_TERM } from '../lib/covered'
-import { OUR_SIDES, SIDED } from '../lib/labels'
+import { OUR_SIDES, OUR_TOPIC_MORE, OUR_TOPIC_RULE, SIDED, TOPICS } from '../lib/labels'
 import { useAxes, useCoverage } from '../lib/queries'
 import { useTitle } from '../lib/useTitle'
 import { THRESHOLD } from '../lib/verdict'
@@ -23,6 +23,7 @@ export function MethodPage() {
         <Part title="התגיות הצבעוניות">
           <p>התגיות אומרות באיזה תחום החוק עוסק. הכנסת מסווגת כל חוק לפי נושאים, וחוק באתר מקבל את הנושאים של החוק שהוא קובע או מתקן ישירות. נושאים של חוק שהשתנה רק בעקיפין לא נכללים.</p>
           <p>את נושאי הכנסת קיבצנו לשמונה תחומים. הקיבוץ הוא שלנו, לא של הכנסת. נושאים שלא מתאימים לאף תחום, למשל דתות, בחירות ותחבורה, לא מקבלים תגית. גם חוק ששייך ליותר משלושה תחומים, כמו תוכנית כלכלית, מוצג בלי תגית.</p>
+          <p>התחום התשיעי, „{TOPICS.women.name}”, לא נקבע לפי נושאי הכנסת אלא לפי כלל שלנו: {OUR_TOPIC_RULE} {OUR_TOPIC_MORE} הוא מוצג גם בחוק ששייך ליותר משלושה תחומים.</p>
           <p>תגיות התחום לא אומרות לאן החוק מושך, ולא משפיעות על ההשוואה לעמדות שלך.</p>
           <p>תגית מלאה עם כיתוב לבן היא כיוון בתחום אחד, למשל „כלכלה: ימין”. היא מופיעה רק בחוקים שניתחנו, ולחיצה עליה פותחת את ההגדרה, ההסבר והציטוט. כל ההגדרות נמצאות ב„<a className="link" href="#sides">ימין ושמאל בכל תחום</a>”.</p>
         </Part>

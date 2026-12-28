@@ -1,7 +1,7 @@
 import { Route, Routes } from 'react-router'
 import { expect, it } from 'vitest'
-import { OUR_TOPIC_RULE } from '../lib/labels'
-import type { Law } from '../lib/types'
+import { OUR_TOPIC_MORE, OUR_TOPIC_RULE } from '../lib/labels'
+import type { Law, LawDetail } from '../lib/types'
 import { render } from '../test/render'
 import { LawPage } from './LawPage'
 import { LawsPage } from './LawsPage'
@@ -17,7 +17,7 @@ const laws = [
 ]
 const list = (query = '') => render(<LawsPage />, `/laws${query}`, null, [[['laws'], laws], [['axes'], []], [['summaries'], {}]])
 const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
-const page = (more: Partial<Law>) => render(<Routes><Route path="/laws/:id" element={<LawPage />} /></Routes>, '/laws/1', null, [[['axes'], []], [['law', '1'], {
+const page = (more: Partial<LawDetail>) => render(<Routes><Route path="/laws/:id" element={<LawPage />} /></Routes>, '/laws/1', null, [[['axes'], []], [['law', '1'], {
   ...law(1, 'חוק שני', more), plain_summary: null, official_summary: 'קובע דבר.', initiative: null, source_url: 'https://x', documents: [], analysis_model: null, analysis_partial: false,
 }]])
 const BY = 'הנושאים לפי הסיווג של הכנסת לחוק המקורי.'
@@ -69,10 +69,11 @@ it('shows our own topic beside the others, and says that it is ours', () => {
   expect(listed()).toContain('חוק שני כספים בריאות נשים ושוויון מגדרי')
   expect(listed('?about=women')).toMatch(/ 2 חוקים /)
   expect(listed('?about=women')).toContain(OUR_TOPIC_RULE)
+  expect(listed('?about=women')).toContain(`איך נבחרו החוקים ${OUR_TOPIC_MORE}`)
   expect(listed()).not.toContain(OUR_TOPIC_RULE)
 
-  const both = text(page({ domains: ['finance'], domains_by: 'knesset', our_topics: ['women'] }))
-  expect(both).toContain(`כספים נשים ושוויון מגדרי ${BY} ${OURS} ${OUR_TOPIC_RULE}`)
+  const both = text(page({ domains: ['finance'], domains_by: 'knesset', our_topics: ['women'], our_topic_reason: 'החוק עוסק בנושא.' }))
+  expect(both).toContain(`כספים נשים ושוויון מגדרי ${BY} ${OURS} החוק עוסק בנושא.`)
   const alone = text(page({ our_topics: ['women'] }))
   expect(alone).toContain(OURS)
   expect(alone).not.toContain(BY)

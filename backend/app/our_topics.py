@@ -1,6 +1,6 @@
 """The topic that we give laws ourselves: women and gender equality.
 
-The Knesset has no such subject, so this list is kept by hand. It goes by a law's title, its official
+It isn't taken from the Knesset's subjects: this list is kept by hand. It goes by a law's title, its official
 summary and the committee that prepared it, and most laws have no summary, so it is never complete. It says what a law is
 about, never whom it helps, and it never enters an analysis or a visitor's results.
 
@@ -17,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .models import Decision, DecisionSource
+from .women_laws import FAMILY_VIOLENCE, LEFT_OUT, LISTED
 
 
 class OurTopic(str, enum.Enum):
@@ -26,20 +27,23 @@ class OurTopic(str, enum.Enum):
 class Rule(str, enum.Enum):
     """Why a law is on the list."""
 
-    # By its title or official summary its own subject is women, equality between women and men,
-    # pregnancy, birth or parental leave, or it sets a different rule for women and men.
+    # By its title, official summary or text, its own subject is women, equality between women and
+    # men, pregnancy, birth or parental leave; or its main provision sets a different rule for women
+    # and men, or makes such a rule equal.
     subject = "A"
     # The Knesset's committee on the status of women prepared it, alone or with another.
     committee = "B"
-    # An amendment to a law of its own on one subject, or that law, if A is true of that law or the
-    # committee prepared at least two of its amendments. Never for a general code.
+    # A law of its own on one subject comes with all its amendments, if A is true of it or the
+    # committee prepared at least two of them. Not a general code: there each amendment stands alone.
     whole_law = "C"
 
 
-class RestsOn(str, enum.Enum):
-    title = "title"
-    summary = "title and summary"
-    committee = "committee"
+# What a law's page says, in this order.
+REASONS = {
+    Rule.subject: "החוק עוסק בנושא.",
+    Rule.committee: "הוכן בוועדת הכנסת לקידום מעמד האישה.",
+    Rule.whole_law: "תיקון לחוק שעוסק בנושא.",
+}
 
 
 @dataclass(frozen=True)
@@ -48,18 +52,30 @@ class KnownLaw:
     bill: int
     # One or more.
     rules: frozenset[Rule]
+    # For its page, in Hebrew.
     reason: str
-    rests_on: RestsOn
-    # A role such as "law reviewer (AI)", never a name: this file is public.
-    checked_by: str
-    checked_on: date
+    # A role, never a name: this file is public.
+    checked_by: str = "law reviewer (AI)"
+    checked_on: date = date(2026, 12, 28)
 
 
-# Empty until the list is decided. While it is, the topic isn't on the site or in the report.
-WOMEN: tuple[KnownLaw, ...] = ()
+def _known(bill: int, letters: str) -> KnownLaw:
+    rules = frozenset(Rule(letter) for letter in letters.split("+"))
+    if bill in FAMILY_VIOLENCE:
+        return KnownLaw(bill, rules, "ועדת הכנסת לקידום מעמד האישה הכינה ארבעה תיקונים לחוק הזה.")
+    return KnownLaw(bill, rules, " ".join(text for rule, text in REASONS.items() if rule in rules))
 
-# Bills that the report would name, by the words or the committee, that were read and aren't about this, so the report leaves them out.
-NOT_WOMEN: frozenset[int] = frozenset()
+
+# If this is empty, the topic isn't on the site or in the report.
+WOMEN: tuple[KnownLaw, ...] = tuple(_known(bill, letters) for bill, letters in LISTED.items())
+NOT_WOMEN: frozenset[int] = LEFT_OUT
+
+
+def reason_of(law: Decision) -> str | None:
+    """For the page of a law that has the topic."""
+    if law.source != DecisionSource.knesset_law:
+        return None
+    return next((known.reason for known in WOMEN if str(known.bill) == law.external_id), None)
 
 
 async def our_topics(db: AsyncSession) -> dict[int, list[OurTopic]]:

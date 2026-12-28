@@ -1,11 +1,16 @@
-"""The topic that we give ourselves. The laws here are made up; the real list is in app/our_topics.py."""
-from datetime import date
+"""The topic that we give ourselves. Its laws are in app/women_laws.py."""
+import hashlib
+import re
+from collections import Counter
+from pathlib import Path
 
 import pytest
+from sqlalchemy import select
 
-from app import our_topics
-from app.models import DecisionDomain, DecisionSubject, SyncOutcome
-from app.our_topics import NOT_WOMEN, WOMEN, KnownLaw, RestsOn, Rule, signs
+from app import our_topics, women_laws
+from app.models import Decision, DecisionDomain, DecisionSubject, SyncOutcome
+from app.our_topics import NOT_WOMEN, WOMEN, KnownLaw, Rule, signs
+from app.women_laws import FAMILY_VIOLENCE, LEFT_OUT, LISTED
 from scripts.sync import lines
 
 from .test_sync import count, feed, law, lists  # noqa: F401
@@ -23,8 +28,8 @@ OTHER_NAMES = (
 )
 
 
-def known(bill, *rules):
-    return KnownLaw(bill, frozenset(rules or {Rule.subject}), "Made up.", RestsOn.title, "law reviewer (AI)", date(2026, 12, 28))
+def known(bill):
+    return KnownLaw(bill, frozenset({Rule.subject}), "Made up.")
 
 
 @pytest.fixture
@@ -35,11 +40,42 @@ def listed(monkeypatch):
     return fill
 
 
-def test_the_real_list_is_whole():
-    bills = [one.bill for one in WOMEN]
-    assert len(set(bills)) == len(bills) and not NOT_WOMEN & set(bills)
-    assert all(one.rules and one.reason.strip() and one.checked_by.strip() for one in WOMEN)
-    assert all((Rule.committee in one.rules) or one.rests_on is not RestsOn.committee for one in WOMEN)
+def test_the_real_list_is_the_one_that_was_decided():
+    """183 laws, by the file of 28 December 2026. A change to the list has to change this too."""
+    assert Counter(LISTED.values()) == {"A": 86, "A+B": 40, "B": 27, "C": 30}
+    said = "\n".join(sorted(f"{bill},{letters}" for bill, letters in LISTED.items()))
+    assert hashlib.sha256(said.encode()).hexdigest() == "f3c3dd7ed5f5506466e3210efa3065f893015231085aeafd3625b37e65777488"
+    assert [law.bill for law in WOMEN] == list(LISTED) and not NOT_WOMEN & LISTED.keys()
+    # Python drops a key that is written twice without a word.
+    source = Path(women_laws.__file__).read_text()
+    assert len(re.findall(r'^    \d+: "', source, re.M)) == 183 and len(re.findall(r"^    \d+,  #", source, re.M)) == len(LEFT_OUT)
+
+
+def test_the_reason_on_the_page():
+    reasons = {law.bill: law.reason for law in WOMEN}
+    by_letters = {letters: {reasons[b] for b, of in LISTED.items() if of == letters and b not in FAMILY_VIOLENCE} for letters in ("A", "A+B", "B", "C")}
+    assert by_letters == {
+        "A": {"החוק עוסק בנושא."}, "B": {"הוכן בוועדת הכנסת לקידום מעמד האישה."},
+        "A+B": {"החוק עוסק בנושא. הוכן בוועדת הכנסת לקידום מעמד האישה."}, "C": {"תיקון לחוק שעוסק בנושא."}}
+    assert len(FAMILY_VIOLENCE) == 9 and {LISTED[b] for b in FAMILY_VIOLENCE} == {"C"}
+    assert {reasons[b] for b in FAMILY_VIOLENCE} == {"ועדת הכנסת לקידום מעמד האישה הכינה ארבעה תיקונים לחוק הזה."}
+
+
+async def test_the_site_shows_exactly_the_list(client, db):
+    others = [*LEFT_OUT][:20]
+    db.add_all(Decision(source="knesset_law", external_id=str(bill), title=f"חוק {bill}", term=10 if bill % 2 else 25, source_url="https://x")
+               for bill in [*LISTED, *others])
+    # A law of another source with the same number isn't on the list.
+    db.add(Decision(source="government_decision", external_id=str([*LISTED][0]), title="החלטה", term=25, source_url="https://x"))
+    await db.commit()
+    bills = {id_: int(bill) for id_, bill in (await db.execute(select(Decision.id, Decision.external_id).where(Decision.source == "knesset_law"))).tuples()}
+    shown = [law["id"] for law in (await client.get("/api/laws")).json() if "our_topics" in law]
+    assert len(shown) == 183 and {bills[id_] for id_ in shown} == LISTED.keys()
+    assert await our_topics.laws_to_read(db) == [] == await our_topics.not_stored(db)
+    page = next(id_ for id_, bill in bills.items() if bill == 163378)
+    assert (await client.get(f"/api/laws/{page}")).json()["our_topic_reason"] == "החוק עוסק בנושא. הוכן בוועדת הכנסת לקידום מעמד האישה."
+    out = next(id_ for id_, bill in bills.items() if bill == others[0])
+    assert (await client.get(f"/api/laws/{out}")).json()["our_topic_reason"] is None
 
 
 def test_the_committee_by_all_its_names():

@@ -15,7 +15,7 @@ from ..excerpt import official_excerpt
 from ..kept import kept
 from ..models import Decision, DecisionDomain, DecisionSource, DecisionSubject, Effect, Ruling, Scope, Validity, domains_of
 from ..knesset import as_utc
-from ..our_topics import our_topics
+from ..our_topics import our_topics, reason_of
 from ..official_status import Status, official_status, statuses_read_at
 from ..schemas import CoverageOut, DecisionDetail, DecisionListItem, OfficialStatusOut, PathId
 from ..votes import israeli_day
@@ -154,6 +154,7 @@ async def get_law(decision_id: PathId, db: AsyncSession = Depends(get_db)):
         raise HTTPException(404, "החוק לא נמצא")
     detail = DecisionDetail.model_validate(decision)
     detail.our_topics = (await our_topics(db)).get(decision.id, [])
+    detail.our_topic_reason = reason_of(decision)
     if (found := await official_status(db, decision, israeli_day(datetime.now(timezone.utc)))) and (read_at := await statuses_read_at(db)):
         detail.official_status = OfficialStatusOut(
             status=found.status, ended_on=found.finish_date if found.status is Status.expired else None, read_on=israeli_day(read_at))
