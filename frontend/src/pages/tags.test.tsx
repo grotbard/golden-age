@@ -1,5 +1,6 @@
 import { Route, Routes } from 'react-router'
 import { expect, it } from 'vitest'
+import { OUR_TOPIC_RULE } from '../lib/labels'
 import type { Law } from '../lib/types'
 import { render } from '../test/render'
 import { LawPage } from './LawPage'
@@ -56,6 +57,32 @@ it('says when AI chose the topics of a law that has no analysis', () => {
   for (const by of ['knesset', 'person'] as const) expect(page({ domains: ['finance'], domains_by: by })).not.toContain(BY_AI)
   expect(page({ domains: ['finance'], domains_by: 'ai', analyzed_at: '2026-01-01T00:00:00Z' })).not.toContain(BY_AI)
   expect(page({})).not.toContain(BY_AI)
+})
+
+it('shows our own topic beside the others, and says that it is ours', () => {
+  const OURS = 'הנושא „נשים ושוויון מגדרי” נבחר על ידינו, לא בסיווג של הכנסת.'
+  const listed = (query = '') => text(render(<LawsPage />, `/laws${query}`, null, [
+    [['laws'], [laws[0], { ...laws[1], our_topics: ['women'] }, { ...laws[2], our_topics: ['women'] }]], [['axes'], []], [['summaries'], {}]]))
+  expect(listed()).toContain('כספים 1 בריאות 1 משפט 1 נשים ושוויון מגדרי 2')
+  // A law with only our topic has one, so none is left without.
+  expect(listed()).not.toContain('בלי נושא')
+  expect(listed()).toContain('חוק שני כספים בריאות נשים ושוויון מגדרי')
+  expect(listed('?about=women')).toMatch(/ 2 חוקים /)
+  expect(listed('?about=women')).toContain(OUR_TOPIC_RULE)
+  expect(listed()).not.toContain(OUR_TOPIC_RULE)
+
+  const both = text(page({ domains: ['finance'], domains_by: 'knesset', our_topics: ['women'] }))
+  expect(both).toContain(`כספים נשים ושוויון מגדרי ${BY} ${OURS} ${OUR_TOPIC_RULE}`)
+  const alone = text(page({ our_topics: ['women'] }))
+  expect(alone).toContain(OURS)
+  expect(alone).not.toContain(BY)
+})
+
+it('has no sign of our own topic while its list is empty', () => {
+  for (const html of [list(), list('?about=women'), page({ domains: ['finance'], domains_by: 'knesset', our_topics: [] })]) {
+    expect(html).not.toContain('שוויון מגדרי')
+    expect(html).not.toContain(OUR_TOPIC_RULE)
+  }
 })
 
 it('shows them on the page of a member', () => {

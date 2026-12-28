@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validat
 
 from .axes import AXES_BY_KEY
 from .domains import Domain
+from .our_topics import OurTopic
 from .models import Basis, ConsentKind, Effect, RoleKind, Scope, Step, Validity, VoteMethod, VoteResult
 from .official_status import Status
 
@@ -176,6 +177,8 @@ class DecisionListItem(_Orm):
     # move the visitor's result.
     domains: list[Domain]
     domains_by: Literal["person", "knesset", "ai"] | None
+    # Topics that only we give, from a list kept by hand. Apart from `domains`.
+    our_topics: list[OurTopic] = []
     repeal: RepealOut | None
     repeals: list[RepealedOut]
     rulings: list[RulingOut]

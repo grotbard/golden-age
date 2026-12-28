@@ -17,9 +17,17 @@ export const TOPICS = {
   justice: { name: 'משפט', colour: '#E44FDD' },
   security: { name: 'ביטחון', colour: '#00A57D' },
   interior: { name: 'פנים', colour: '#AE887D' },
+  // Ours, from a list kept by hand: the Knesset has no such subject.
+  women: { name: 'נשים ושוויון מגדרי', colour: '#7D47B2' },
 } satisfies Record<string, Label>
 export type Topic = keyof typeof TOPICS
 export const TOPIC_KEYS = Object.keys(TOPICS) as Topic[]
+/** The topics that only we give. */
+export type OurTopic = 'women'
+/** Which laws have our topic, wherever the site says so. */
+export const OUR_TOPIC_RULE = 'חוקים שעוסקים בנשים, בשוויון בין נשים לגברים, בהיריון ובלידה, או שהכינה אותם ועדת הכנסת לקידום מעמד האישה. לפי הכותרת, התקציר והוועדה. ייתכן שחסרים חוקים.'
+/** Everything a law is about: the Knesset's subjects, or a person's or AI's, and then ours. */
+export const topicsOf = (law: { domains: Topic[]; our_topics?: OurTopic[] }): Topic[] => [...law.domains, ...(law.our_topics ?? [])]
 
 const LEFT = { name: 'שמאל', colour: '#C8102E' }
 const RIGHT = { name: 'ימין', colour: '#154DE9' }

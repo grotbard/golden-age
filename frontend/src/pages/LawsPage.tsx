@@ -9,7 +9,7 @@ import { VERDICTS } from '../components/VerdictBadge'
 import { basicLaw } from '../lib/basicLaw'
 import { isOlder, OLDER_IN_LIST } from '../lib/covered'
 import { analysedOf, countLaws } from '../lib/format'
-import { BASIC_LAW, ENDINGS, TOPIC_KEYS } from '../lib/labels'
+import { BASIC_LAW, ENDINGS, OUR_TOPIC_RULE, TOPIC_KEYS, topicsOf } from '../lib/labels'
 import { readOutcome, readPlace, writeOutcome, writePlace } from '../lib/listState'
 import { useSummaries } from '../lib/queries'
 import { useSession } from '../lib/session'
@@ -73,7 +73,7 @@ export function LawsPage() {
       const searched = `${law.title} ${text?.plain ?? text?.official ?? ''} ${law.committee ?? ''}`
       return (
         words.every((w) => searched.includes(w)) &&
-        (!about || (about === NO_TOPIC ? law.domains.length === 0 : law.domains.some((d) => d === about))) &&
+        (!about || (about === NO_TOPIC ? topicsOf(law).length === 0 : topicsOf(law).some((d) => d === about))) &&
         (!topic || law.tags.some((t) => t.axis === topic)) &&
         // Counted apart, so an outcome never includes them.
         (!outcome || (verdict.kind === outcome && groups.get(law.id) === 'standing')) &&
@@ -95,7 +95,10 @@ export function LawsPage() {
   }, [rows])
   const topicCounts = useMemo(() => {
     const counts: Record<string, number> = { [NO_TOPIC]: 0, ...Object.fromEntries(TOPIC_KEYS.map((key) => [key, 0])) }
-    for (const { law } of rows) for (const key of law.domains.length ? law.domains : [NO_TOPIC]) counts[key]++
+    for (const { law } of rows) {
+      const topics = topicsOf(law)
+      for (const key of topics.length ? topics : [NO_TOPIC]) counts[key]++
+    }
     return counts
   }, [rows])
   const basicCount = useMemo(() => rows.filter((r) => basicLaw(r.law.title)).length, [rows])
@@ -129,6 +132,7 @@ export function LawsPage() {
           value={search} onChange={(e) => filter('q', e.target.value)} />
       </div>
       {topicCounts[NO_TOPIC] < rows.length && <TopicFilter value={about} counts={topicCounts} onChange={(v) => filter('about', v)} />}
+      {about === 'women' && topicCounts.women > 0 && <p className="mt-2 max-w-[42rem]">{OUR_TOPIC_RULE}</p>}
 
       {/* On a phone these are behind a button, so the laws come sooner. It says when any is on. */}
       {(terms.size > 1 || labels.length > 0) && (

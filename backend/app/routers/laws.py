@@ -15,6 +15,7 @@ from ..excerpt import official_excerpt
 from ..kept import kept
 from ..models import Decision, DecisionDomain, DecisionSource, DecisionSubject, Effect, Ruling, Scope, Validity, domains_of
 from ..knesset import as_utc
+from ..our_topics import our_topics
 from ..official_status import Status, official_status, statuses_read_at
 from ..schemas import CoverageOut, DecisionDetail, DecisionListItem, OfficialStatusOut, PathId
 from ..votes import israeli_day
@@ -61,16 +62,18 @@ async def list_laws(db: AsyncSession):
     for law, subject in await db.execute(select(DecisionSubject.decision_id, DecisionSubject.subject)):
         subjects[law].append(subject)
 
+    ours = await our_topics(db)
+
     def about(id_: int) -> dict:
         domains, by = domains_of(given[id_], subjects[id_])
         return {"domains": domains, "domains_by": by}
 
-    laws = [(law.published_at, law.id, DecisionListItem.model_validate(law).model_dump(mode="json")) for law in covered]
+    laws = [(law.published_at, law.id, DecisionListItem.model_validate(law).model_dump(mode="json") | {"our_topics": ours.get(law.id)}) for law in covered]
     laws += [
         (law.published_at, law.id, {
             "id": law.id, "title": law.title, "term": law.term, "committee": law.committee,
             "published_at": law.published_at and f"{as_utc(law.published_at).astimezone(timezone.utc):%Y-%m-%dT%H:%M:%SZ}",
-            "missing": law.missing_since is not None, **about(law.id),
+            "missing": law.missing_since is not None, "our_topics": ours.get(law.id), **about(law.id),
         })
         for law in older
     ]
@@ -150,6 +153,7 @@ async def get_law(decision_id: PathId, db: AsyncSession = Depends(get_db)):
     if decision is None:
         raise HTTPException(404, "החוק לא נמצא")
     detail = DecisionDetail.model_validate(decision)
+    detail.our_topics = (await our_topics(db)).get(decision.id, [])
     if (found := await official_status(db, decision, israeli_day(datetime.now(timezone.utc)))) and (read_at := await statuses_read_at(db)):
         detail.official_status = OfficialStatusOut(
             status=found.status, ended_on=found.finish_date if found.status is Status.expired else None, read_on=israeli_day(read_at))
