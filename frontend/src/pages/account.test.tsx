@@ -104,7 +104,7 @@ beforeEach(() => {
   account = null
   revision = 1
   agreed = text = 'v1'
-  config = { google_enabled: true, methods: ['google'], storing: true, notice: ['מה שומרים בחשבון'], joining: 'מה שהלחיצה מאשרת', contact: 'contact@example.com', emptied_at: null }
+  config = { google_enabled: true, methods: ['google'], storing: true, notice: ['מה שומרים בחשבון'], joining: 'מה שהלחיצה מאשרת', joining_version: '3-abc', contact: 'contact@example.com', emptied_at: null }
   puts = []
   deletes = []
 })
@@ -123,6 +123,7 @@ it('offers an account before the questionnaire once, and never insists', async (
   const [before, google] = [find('לפני ההצטרפות: מה נשמר ולמה')!, find('להמשיך עם Google')!]
   expect(before.compareDocumentPosition(google) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(document.getElementById(google.getAttribute('aria-describedby')!)!.textContent).toBe('מה שהלחיצה מאשרת')
+  expect(google.getAttribute('href'), 'which text it was').toContain('/api/auth/google/login?agreed=3-abc')
   expect(document.querySelector(before.getAttribute('href')!)!.textContent).toContain('מה שומרים בחשבון')
   for (const line of ['לראות אותן בכל מכשיר', 'רק בדפדפן הזה']) expect(page()).toContain(line)
   await press('להמשיך בלי חשבון')
@@ -156,7 +157,7 @@ it.each(['answers in the browser', 'joining closed'])('leads straight to the que
 
 it('says when joining is closed, and that every account was removed', async () => {
   user = null
-  config = { google_enabled: false, methods: [], storing: false, notice: [], joining: null, contact: null, emptied_at: '2026-12-20T10:00:00Z' }
+  config = { google_enabled: false, methods: [], storing: false, notice: [], joining: null, joining_version: null, contact: null, emptied_at: '2026-12-20T10:00:00Z' }
   await open('/login')
   expect(page()).toContain('ההצטרפות עוד לא פתוחה')
   expect(page()).not.toContain('בכל מכשיר')
@@ -293,7 +294,7 @@ it("shows the server's own texts on the privacy page, linked from every page", a
 
 it('says on the privacy page what holds while joining is closed', async () => {
   user = null
-  config = { google_enabled: false, methods: [], storing: false, notice: [], joining: null, contact: null, emptied_at: null }
+  config = { google_enabled: false, methods: [], storing: false, notice: [], joining: null, joining_version: null, contact: null, emptied_at: null }
   await open('/privacy')
   expect(page()).toContain('כרגע אי אפשר להצטרף')
   expect(page()).toContain('עודכן ב־')

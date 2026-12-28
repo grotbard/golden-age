@@ -1,5 +1,6 @@
 import logging
 import secrets
+from datetime import datetime, timezone
 from urllib.parse import urlencode
 
 import httpx
@@ -12,10 +13,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..configuration import settings
 from ..db import get_db
-from ..consent import JOINING, account_notice, joining_allowed, storing_allowed
+from ..consent import JOINING, account_notice, consent_version, joining_allowed, storing_allowed
 from ..forgetting import delete_citizen
 from ..home import accounts_open
-from ..models import Citizen, CitizenAnswers, CitizenConsent, CitizenHome
+from ..models import Citizen, CitizenAnswers, CitizenConsent, CitizenHome, ConsentKind
 from ..schemas import CitizenOut, ConsentOut, EverythingOut
 from ..security import (
     clear_session_cookie,
@@ -42,7 +43,7 @@ class SignInFailed(Exception):
 
 def _back_to_site(outcome: str) -> RedirectResponse:
     """The visitor came by a link, so every outcome is a page, never raw JSON.
-    The site turns `outcome` (ok, cancelled, failed) into a message."""
+    The site turns `outcome` (ok, cancelled, failed, read_first) into a message."""
     response = RedirectResponse(f"{settings.frontend_url}/login?login={outcome}")
     response.delete_cookie(OAUTH_STATE_COOKIE, path="/")
     return response
@@ -61,6 +62,7 @@ async def auth_config(db: AsyncSession = Depends(get_db)) -> dict:
     google = here and _google_open()
     return {"google_enabled": google, "methods": ["google"] if google else [], "storing": here and storing_allowed(),
             "notice": account_notice() if google else [], "joining": JOINING if google else None,
+            "joining_version": consent_version() if google else None,
             # Also for whoever has no account, and while joining is closed.
             "contact": settings.operator.contact.strip() or None,
             # Every account was removed then, and people have to join again.
@@ -68,10 +70,14 @@ async def auth_config(db: AsyncSession = Depends(get_db)) -> dict:
 
 
 @router.get("/google/login")
-async def google_login() -> RedirectResponse:
+async def google_login(agreed: str | None = None) -> RedirectResponse:
+    """`agreed` is the version of the text beside the button. Without it nobody can join, only sign in."""
     if not _google_open():
         log.error("Google sign-in requested, but it or the operator's details are not configured")
         return _back_to_site("failed")
+    # A page that was open since before the text changed.
+    if agreed is not None and agreed != consent_version():
+        return _back_to_site("read_first")
     state = secrets.token_urlsafe(24)
     params = {
         "client_id": settings.google.client_id,
@@ -86,7 +92,8 @@ async def google_login() -> RedirectResponse:
     # CSRF guard: the state we get back must match this cookie.
     response.set_cookie(
         OAUTH_STATE_COOKIE,
-        state,
+        # What they agreed to waits here until they are back. Neither part has a dot.
+        f"{state}.{agreed or ''}",
         httponly=True,
         secure=settings.cookie_secure,
         samesite="lax",
@@ -94,6 +101,14 @@ async def google_login() -> RedirectResponse:
         path="/",
     )
     return response
+
+
+async def _record_joining(db: AsyncSession, citizen: Citizen, version: str) -> None:
+    """Once for each text. The caller commits, together with the account."""
+    last = await db.scalar(select(CitizenConsent.version).where(
+        CitizenConsent.citizen_id == citizen.id, CitizenConsent.kind == ConsentKind.joining).order_by(CitizenConsent.id.desc()).limit(1))
+    if last != version:
+        db.add(CitizenConsent(citizen_id=citizen.id, kind=ConsentKind.joining, version=version, given_at=datetime.now(timezone.utc)))
 
 
 async def _verify_google_id_token(id_token: str) -> dict:
@@ -116,9 +131,8 @@ async def _verify_google_id_token(id_token: str) -> dict:
         raise SignInFailed(f"invalid identity token: {exc}") from exc
 
 
-async def _google_claims(request: Request, code: str | None, state: str | None) -> dict:
+async def _google_claims(expected_state: str, code: str | None, state: str | None) -> dict:
     """Exchange the callback's code for the verified identity behind it."""
-    expected_state = request.cookies.get(OAUTH_STATE_COOKIE)
     if not expected_state or not state or not secrets.compare_digest(state, expected_state):
         raise SignInFailed("state mismatch")
     if not code:
@@ -159,8 +173,9 @@ async def google_callback(
         return _back_to_site("failed")
     if error:
         return _back_to_site("cancelled" if error == "access_denied" else "failed")
+    expected_state, _, agreed = request.cookies.get(OAUTH_STATE_COOKIE, "").partition(".")
     try:
-        claims = await _google_claims(request, code, state)
+        claims = await _google_claims(expected_state, code, state)
     except (SignInFailed, httpx.HTTPError, ValueError) as exc:
         log.warning("Google sign-in failed: %s", exc)
         return _back_to_site("failed")
@@ -172,11 +187,17 @@ async def google_callback(
         # Only ever by Google's own id, never by email.
         citizen = await db.scalar(select(Citizen).where(Citizen.google_sub == claims["sub"]))
         if citizen is None:
+            # No account without the text. It may also have changed while they were at Google.
+            if agreed != consent_version():
+                return _back_to_site("read_first")
             citizen = Citizen(google_sub=claims["sub"])
             db.add(citizen)
         citizen.email = claims["email"].strip().lower()
         # Google sends a picture with the name. We don't show it, so we don't keep it.
         citizen.full_name = claims.get("name", "")
+        if agreed == consent_version():
+            await db.flush()
+            await _record_joining(db, citizen, agreed)
         await db.commit()
     except SQLAlchemyError as exc:
         # Its text can hold the email.

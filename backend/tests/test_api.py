@@ -3,6 +3,7 @@ import pytest
 from sqlalchemy import func, select
 
 from app.configuration import settings
+from app.consent import consent_version
 from app.models import CitizenAnswers
 from app.routers import auth as auth_router
 
@@ -69,6 +70,6 @@ async def test_google_sign_in_opens_a_session(client, monkeypatch, storing):
         return {"sub": "g9", "email": "New@example.com"}
 
     monkeypatch.setattr(auth_router, "_google_claims", claims)
-    res = await client.get("/api/auth/google/callback?code=x&state=y")
+    res = await client.get("/api/auth/google/callback?code=x&state=y", headers={"Cookie": f"golden_oauth_state=y.{consent_version()}"})
     assert res.headers["location"].endswith("/login?login=ok")
     assert (await client.get("/api/auth/me")).json()["email"] == "new@example.com"

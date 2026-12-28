@@ -35,4 +35,6 @@ export const api = {
   del: (path: string) => request<void>(path, 'DELETE'),
 }
 
+/** Signs in. To join, add which text was beside the button: joinUrl. */
 export const googleLoginUrl = `${BASE}/api/auth/google/login`
+export const joinUrl = (version: string | null) => `${googleLoginUrl}?agreed=${encodeURIComponent(version ?? '')}`

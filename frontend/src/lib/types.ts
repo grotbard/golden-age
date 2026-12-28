@@ -14,6 +14,7 @@ export interface Config {
   notice: string[]
   /** What a click on Google's button agrees to. */
   joining: string | null
+  joining_version: string | null
   /** How to write to whoever runs the site. */
   contact: string | null
   /** Every account was removed then. */
@@ -40,7 +41,7 @@ export interface Everything {
   joined_at: string
   signs_in_with_google: boolean
   answers: Profile | null
-  consents: { kind: 'answers'; version: string; given_at: string; withdrawn_at: string | null }[]
+  consents: { kind: 'answers' | 'joining'; version: string; given_at: string; withdrawn_at: string | null }[]
 }
 
 export interface Axis {

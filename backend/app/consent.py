@@ -10,13 +10,13 @@ from .sealing import can_seal
 
 # Raise it when the meaning of the text below changes, such as the purpose. Then everyone is asked
 # again. Another operator, contact, receiver or country changes the version by itself.
-TEXT_VERSION = 2
+TEXT_VERSION = 3
 
 # Most of the sentences here are the law reviewer's. Change one only together with them.
 STATEMENT = "אני בן או בת 18 ומעלה, ומסכים או מסכימה לשמירת תשובותיי ולאחסונן מחוץ לישראל כמפורט כאן."
 
 # Beside the button that leads to Google, before the click.
-JOINING = "בלחיצה על „להמשיך עם Google” הסכמת לשמירת השם, האימייל והמספר הפנימי שלך מחוץ לישראל, כמפורט כאן."
+JOINING = "בלחיצה על „להמשיך עם Google” אישרת שגילך 18 ומעלה, והסכמת לשמירת השם, האימייל והמספר הפנימי שלך מחוץ לישראל, כמפורט כאן."
 
 
 def _operator() -> dict[str, str]:
@@ -86,9 +86,10 @@ def account_notice() -> list[str]:
         f"את המאגר מנהל: {who.name}. ליצירת קשר: {who.contact}.",
         *_where(),
         "הכניסה נעשית דרך Google. לכן Google יודעת שנכנסת לאתר הזה ומתי, ומטפלת במידע הזה לפי מדיניות הפרטיות שלה. היא מוסרת לנו את השם, האימייל והמספר הפנימי שלך. היא שולחת גם קישור לתמונה, ואנחנו לא שומרים אותו. את התשובות לשאלון אנחנו לא מוסרים לה.",
-        "אפשר לפתוח חשבון גם מתחת לגיל 18, אבל תשובות לשאלון אפשר לשמור בו רק מגיל 18.",
-        "אפשר לראות את המידע ולמחוק את החשבון בכל רגע, בדף החשבון.",
+        "חשבון אפשר לפתוח רק מגיל 18. מתחת לגיל הזה אפשר להשתמש באתר בלי חשבון, והתשובות נשמרות רק בדפדפן.",
+        "אפשר לראות את המידע ולמחוק את החשבון בכל רגע, בדף החשבון. לפני מחיקה ייתכן שנבקש להיכנס שוב.",
         RIGHTS,
         "השם והאימייל מתעדכנים מ־Google בכל כניסה. כדי לתקן אותם, צריך לשנות אותם שם ולהיכנס שוב.",
+        "אנחנו שומרים גם מתי הסכמת ולאיזה נוסח. הרישום הזה נמחק עם החשבון.",
         _after_deleting("שהחשבון נמחק"),
     ]

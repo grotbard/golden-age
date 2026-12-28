@@ -69,14 +69,14 @@ async def test_joining_is_open_only_when_the_operator_is_named(client, google, m
     config = (await client.get("/api/auth/config")).json()
     assert config["google_enabled"] is True and config["methods"] == ["google"] and "מפעיל לדוגמה" in str(config["notice"])
     # All that an account keeps, who has it and where, and what stays after deleting it.
-    for said_of in ("השם", "האימייל", "המספר הפנימי שלך ב־Google", "מועד ההצטרפות", "חברה לדוגמה, חברה דמיונית", "ארץ לדוגמה", "עד 7 ימים", "8 ימים", "סעיף 13", "קישור לתמונה", "מתחת לגיל 18", "לשנות אותם שם"):
+    for said_of in ("השם", "האימייל", "המספר הפנימי שלך ב־Google", "מועד ההצטרפות", "חברה לדוגמה, חברה דמיונית", "ארץ לדוגמה", "עד 7 ימים", "8 ימים", "סעיף 13", "קישור לתמונה", "רק מגיל 18", "לשנות אותם שם", "ולאיזה נוסח"):
         assert said_of in " ".join(config["notice"])
     monkeypatch.setattr(settings.operator, "host_country", " ")
     closed = (await client.get("/api/auth/config")).json()
     # Whoever has no account can still write to us.
     assert (closed["google_enabled"], closed["contact"]) == (False, "contact@example.com")
     monkeypatch.setattr(settings.operator, "contact", "")
-    assert (await client.get("/api/auth/config")).json() == {"google_enabled": False, "methods": [], "storing": False, "notice": [], "joining": None, "contact": None, "emptied_at": None}
+    assert (await client.get("/api/auth/config")).json() == {"google_enabled": False, "methods": [], "storing": False, "notice": [], "joining": None, "joining_version": None, "contact": None, "emptied_at": None}
     assert (await client.get("/api/auth/google/login")).headers["location"].endswith("/login?login=failed")
     assert (await client.get("/api/auth/google/callback?code=c&state=s")).headers["location"].endswith("/login?login=failed")
 

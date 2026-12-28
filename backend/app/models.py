@@ -75,6 +75,8 @@ class CitizenAnswers(Base):
 
 class ConsentKind(str, enum.Enum):
     answers = "answers"
+    # The click on Google's button that opened the account, or a later one on a newer text.
+    joining = "joining"
 
 
 class CitizenConsent(Base):
