@@ -202,7 +202,7 @@ async def import_roles() -> int:
     if result is None:
         print("Nothing was done: another sync is running.")
         return 1
-    for part, title in (("covered", "From the 25th Knesset on"), ("older", "Before the 25th Knesset, of our members")):
+    for part, title in (("covered", "From the 25th Knesset on"), ("older", "Before the 25th Knesset, of everyone since the first")):
         print(f"\n{title}")
         if isinstance(done := result[part], Exception):
             print(f"FAILED, and nothing of this part was saved. {type(done).__name__}: {done}")

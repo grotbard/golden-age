@@ -324,7 +324,7 @@ PathId = Annotated[int, Path(le=2**63 - 1, ge=-(2**63))]
 
 
 class MaybePage(BaseModel):
-    """A committee or a ministry. No id: it has no page, since we know only our members' part in it."""
+    """A committee or a ministry. No id: those of the Knessets before the covered ones have no page."""
 
     id: int | None
     name: str
