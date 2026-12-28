@@ -10,7 +10,7 @@ ANALYSIS_VERSION.
 
 from dataclasses import asdict, dataclass
 
-ANALYSIS_VERSION = 2
+ANALYSIS_VERSION = 3
 
 
 @dataclass(frozen=True)
