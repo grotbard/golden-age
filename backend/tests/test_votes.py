@@ -12,6 +12,7 @@ import httpx
 import pytest
 from sqlalchemy import event, func, select
 
+from app import votes
 from app.models import Decision, DecisionSource, FinalVote, Person, VoteRecord
 from app.votes import Period, UnexpectedVotes, check_factions, import_votes, merge
 
@@ -238,3 +239,23 @@ def test_only_a_real_overlap_between_two_factions_fails():
 def test_a_vote_after_midnight_belongs_to_the_israeli_day():
     from app.votes import israeli_day
     assert israeli_day(datetime(2023, 2, 13, 23, 5, tzinfo=timezone.utc)) == date(2023, 2, 14)
+    # Midnight in UTC is a moment like any other: in summer it is already three at night, and in a
+    # summer-time offset that Israel didn't use it is still the day before.
+    assert israeli_day(datetime(2023, 7, 4, 0, 0, tzinfo=timezone.utc)) == date(2023, 7, 4)
+    assert israeli_day("1993-09-14T00:00:00+03:00") == date(1993, 9, 13)
+
+
+async def test_service_and_factions_keep_the_days_the_feed_says(monkeypatch):
+    """Midnight with a summer-time offset that Israel didn't use on that day."""
+    period = {"PersonID": 1, "KNS_Person": {"FirstName": "דנה", "LastName": "כהן"}, "KnessetNum": 13, "FactionID": 7,
+              "FactionName": "א", "StartDate": "1993-09-14T00:00:00+03:00", "FinishDate": "1995-09-20T00:00:00+03:00"}
+    feed = {
+        "KNS_Position": [{"Id": 43, "Description": "חבר הכנסת"}, {"Id": 61, "Description": "חברת הכנסת"}, {"Id": 54, "Description": "חבר/ת סיעה"}],
+        "KNS_PersonToPosition": [period | {"PositionID": 43}, period | {"PositionID": 54}],
+    }
+
+    async def read_list(client, name, **query):
+        return feed[name]
+    monkeypatch.setattr(votes, "read_list", read_list)
+    member, = await votes._read_members(None, [13])
+    assert [(str(p.start_date), str(p.end_date)) for p in (*member.service, *member.factions)] == [("1993-09-14", "1995-09-20")] * 2

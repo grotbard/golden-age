@@ -4,7 +4,7 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, time, timezone
+from datetime import date, datetime, time, timezone
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -107,6 +107,12 @@ def published_at(value: str) -> datetime:
     if moment.time() == time(0):
         moment = moment.replace(tzinfo=ISRAEL)
     return moment.astimezone(timezone.utc)
+
+
+def feed_day(value: str) -> date:
+    """The Israeli day of a date in the feed, such as the start of a role. For a real moment, such as
+    a vote or a time of ours, it is `israeli_day`: there midnight is a time like any other."""
+    return published_at(value).astimezone(ISRAEL).date()
 
 
 def to_fields(bill: dict) -> dict:

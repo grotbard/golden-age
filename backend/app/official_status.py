@@ -15,9 +15,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .covered import is_covered
-from .knesset import MAX_MISSING_SHARE, as_utc, published_at, read_list
+from .knesset import MAX_MISSING_SHARE, as_utc, feed_day, read_list
 from .models import Decision, DecisionSource, Effect, OfficialStatus, Scope, StatusRead
-from .votes import israeli_day
 
 # The kind of row that joins a law to the bill that created it. The others are amendments.
 ORIGINAL = 6012
@@ -69,7 +68,7 @@ async def read_statuses(client: httpx.AsyncClient) -> StatusesRead:
     bindings = await read_list(client, "KNS_LawBinding", filter=f"BindingType eq {ORIGINAL}")
     return StatusesRead(
         {law["Id"]: Entry(law["LawValidityID"], " ".join((law["LawValidityDesc"] or "").split()),
-                          israeli_day(published_at(finish)) if (finish := law["ValidityFinishDate"]) else None) for law in laws},
+                          feed_day(finish) if (finish := law["ValidityFinishDate"]) else None) for law in laws},
         {(row["LawID"], row["IsraelLawID"]) for row in bindings if row["BindingType"] == ORIGINAL},
     )
 
