@@ -120,6 +120,6 @@ it('lists one Knesset with the factions of that time', () => {
 
 it('folds the factions from before for whoever also has newer ones', () => {
   const html = render(<Routes><Route path="/legislators/:id" element={<LegislatorPage />} /></Routes>, '/legislators/1', null, [
-    [['legislator', '1'], { ...MEMBER, factions: [faction(3, 24, 'סיעה ישנה'), ...MEMBER.factions] }], [['laws'], []], [['axes'], []]])
-  expect(html).toMatch(/סיעה א<.*<details[^>]*><summary[^>]*>לפני הכנסת ה־25<\/summary>.*סיעה ישנה.*הכנסת ה־24/)
+    [['legislator', '1'], { ...MEMBER, factions: [faction(2, 23, 'סיעה א'), faction(3, 24, 'סיעה ישנה'), faction(4, 24, 'סיעה א'), ...MEMBER.factions] }], [['laws'], []], [['axes'], []]])
+  expect(html).toMatch(/סיעה א<.*<details[^>]*><summary[^>]*>לפני הכנסת ה־25<\/summary>.*24: <span[^>]*>סיעה א<.*24: <span[^>]*>סיעה ישנה<.*23: <span[^>]*>סיעה א<.*שם חדש לא אומר/) // In the order of time, never grouped.
 })

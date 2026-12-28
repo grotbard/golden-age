@@ -72,10 +72,10 @@ export function LegislatorPage() {
                 <h2 className="font-semibold">סיעות, מהאחרונה לראשונה</h2>
                 {recent.length > 0 && <Factions factions={recent} />}
                 {/* Folded like the older roles, for whoever also has newer ones. */}
-                {older.length > 0 && (recent.length === 0 ? <Factions factions={older} past /> : (
+                {older.length > 0 && (recent.length === 0 ? <OlderFactions factions={older} /> : (
                   <details className="mt-2">
                     <summary className="min-h-11 cursor-pointer content-center font-medium">לפני הכנסת ה־{FIRST_COVERED_TERM}</summary>
-                    <Factions factions={older} past />
+                    <OlderFactions factions={older} />
                   </details>
                 ))}
               </section>
@@ -199,12 +199,12 @@ function List({ votes }: { votes: LawVoteItem[] }) {
   )
 }
 
-function Factions({ factions, past = false }: { factions: FactionPeriod[]; past?: boolean }) {
+function Factions({ factions }: { factions: FactionPeriod[] }) {
   return (
     <ul className="mt-1 space-y-3">
       {partiesOf(factions).map((party) => (
         <li key={party.name}>
-          <PartyLabel name={party.name} plain={past} />
+          <PartyLabel name={party.name} />
           {/* A line for each Knesset: its new faction ids are not a member switching. */}
           <ul>{party.periods.map((f) => (
             <li key={`${f.id} ${f.start}`}>הכנסת ה־{f.term}: {f.name !== party.name && `${f.name}, `}{dates(f)}</li>
@@ -212,5 +212,20 @@ function Factions({ factions, past = false }: { factions: FactionPeriod[]; past?
         </li>
       ))}
     </ul>
+  )
+}
+
+/**
+ * As they are in the data, the last one first. Which names of the past are one party we don't know, so
+ * none gets a label of its own: a new name must not look like a member who switched.
+ */
+function OlderFactions({ factions }: { factions: FactionPeriod[] }) {
+  return (
+    <>
+      <ul className="mt-1">
+        {[...factions].reverse().map((f) => <li key={`${f.id} ${f.start}`} className="py-0.5">הכנסת ה־{f.term}: <span className="font-medium">{f.name}</span>, {dates(f)}</li>)}
+      </ul>
+      {new Set(factions.map((f) => f.name)).size > 1 && <p className="mt-1 text-sm">השמות הם של אותו זמן. שם חדש לא אומר בהכרח מעבר לסיעה אחרת.</p>}
+    </>
   )
 }
