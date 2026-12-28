@@ -51,7 +51,7 @@ def test_sealed_answers_open_only_for_whom_and_as_they_were(storing, monkeypatch
 @pytest.mark.parametrize("group, name, value", [
     ("security", "answers_key", SecretStr("")), ("security", "answers_key", SecretStr("too short")),
     ("security", "answers_key", SecretStr(base64.b64encode(b"x" * 31).decode())),
-    ("operator", "name", ""), ("operator", "contact", " "), ("operator", "host", ""), ("operator", "host_country", ""),
+    ("operator", "name", ""), ("operator", "contact", " "), ("operator", "host", ""), ("operator", "host_country", ""), ("operator", "host_company", ""),
 ])
 async def test_keeps_nothing_when_anything_is_missing(client, auth, storing, db, monkeypatch, group, name, value):
     body = said()
@@ -69,12 +69,14 @@ async def test_joining_is_open_only_when_the_operator_is_named(client, google, m
     config = (await client.get("/api/auth/config")).json()
     assert config["google_enabled"] is True and config["methods"] == ["google"] and "מפעיל לדוגמה" in str(config["notice"])
     # All that an account keeps, who has it and where, and what stays after deleting it.
-    for said_of in ("השם", "האימייל", "המספר הפנימי שלך ב־Google", "מועד ההצטרפות", "חברה לדוגמה", "ארץ לדוגמה", "עד 7 ימים", "8 ימים"):
+    for said_of in ("השם", "האימייל", "המספר הפנימי שלך ב־Google", "מועד ההצטרפות", "חברה לדוגמה, חברה דמיונית", "ארץ לדוגמה", "עד 7 ימים", "8 ימים", "סעיף 13", "קישור לתמונה", "מתחת לגיל 18", "לשנות אותם שם"):
         assert said_of in " ".join(config["notice"])
     monkeypatch.setattr(settings.operator, "host_country", " ")
-    assert (await client.get("/api/auth/config")).json()["google_enabled"] is False
+    closed = (await client.get("/api/auth/config")).json()
+    # Whoever has no account can still write to us.
+    assert (closed["google_enabled"], closed["contact"]) == (False, "contact@example.com")
     monkeypatch.setattr(settings.operator, "contact", "")
-    assert (await client.get("/api/auth/config")).json() == {"google_enabled": False, "methods": [], "storing": False, "notice": [], "emptied_at": None}
+    assert (await client.get("/api/auth/config")).json() == {"google_enabled": False, "methods": [], "storing": False, "notice": [], "joining": None, "contact": None, "emptied_at": None}
     assert (await client.get("/api/auth/google/login")).headers["location"].endswith("/login?login=failed")
     assert (await client.get("/api/auth/google/callback?code=c&state=s")).headers["location"].endswith("/login?login=failed")
 
@@ -82,7 +84,7 @@ async def test_joining_is_open_only_when_the_operator_is_named(client, google, m
 async def test_consent(client, auth, storing, db, monkeypatch):
     shown = (await client.get("/api/profile/consent")).json()
     assert shown["statement"] == "אני בן או בת 18 ומעלה, ומסכים או מסכימה לשמירת תשובותיי ולאחסונן מחוץ לישראל כמפורט כאן."
-    for said_of in ("מפעיל לדוגמה", "contact@example.com", "חברה לדוגמה", "ארץ לדוגמה", "עד 7 ימים", "8 ימים"):
+    for said_of in ("מפעיל לדוגמה", "contact@example.com", "חברה לדוגמה", "חברה דמיונית", "ארץ לדוגמה", "עד 7 ימים", "8 ימים", "סעיף 14", "לאיזה נוסח"):
         assert said_of in " ".join(shown["notice"])
 
     for body, code in ((said(consent=False), 400), (said(consent_version="1-other"), 409)):
@@ -95,6 +97,10 @@ async def test_consent(client, auth, storing, db, monkeypatch):
 
     # Another host: they are asked again, and the old yes doesn't count for a save.
     old = said(VIEWS, saved["revision"])
+    monkeypatch.setattr(settings.operator, "host_company", "אחרת")
+    assert (await client.get("/api/profile", headers=auth)).json()["ask_again"] is True
+    monkeypatch.setattr(settings.operator, "host_company", "דמיונית")
+    assert (await client.get("/api/profile", headers=auth)).json()["ask_again"] is False
     monkeypatch.setattr(settings.operator, "host_country", "ארץ אחרת")
     assert (await client.get("/api/profile", headers=auth)).json()["ask_again"] is True
     refused = await client.put("/api/profile", headers=auth, json=old)

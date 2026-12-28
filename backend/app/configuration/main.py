@@ -123,7 +123,8 @@ class SecuritySettings(BaseSettings):
     # The one before it, which only reads.
     answers_old_key: SecretStr = SecretStr("")
     session_cookie_name: str = "golden_session"
-    session_ttl_hours: int = Field(default=24 * 14, ge=1)
+    # The privacy page says 14 days at most, so a longer time needs another text there.
+    session_ttl_hours: int = Field(default=24 * 14, ge=1, le=24 * 14)
     # Force the Secure cookie flag independently of app_env, for a proxy
     # that terminates TLS (Render, Fly, Heroku) while the app sees plain HTTP.
     cookie_secure: bool | None = Field(
@@ -133,8 +134,8 @@ class SecuritySettings(BaseSettings):
 
 
 class OperatorSettings(BaseSettings):
-    """Who runs the site, for the notices about personal data. Without a name and a contact nobody can
-    join, and without all of them answers aren't kept. The site owner decides what they say."""
+    """Who runs the site, for the notices about personal data. Without all of them nobody can join,
+    and answers aren't kept. The site owner decides what they say."""
 
     model_config = _BASE_CONFIG | SettingsConfigDict(env_prefix="GOLDEN_OPERATOR__")
 
@@ -143,6 +144,8 @@ class OperatorSettings(BaseSettings):
     # Who holds the database for us, and where.
     host: str = ""
     host_country: str = ""
+    # The company itself, as in "חברה אמריקאית": only the second word.
+    host_company: str = ""
     # The longest that any backup is kept.
     backup_days: int = Field(default=7, ge=1, le=7)
 

@@ -24,7 +24,7 @@ export function Consent({ text, checked, onChange, changed }: {
 }
 
 export function Notice({ id, lines }: { id?: string; lines: string[] }) {
-  return <ul id={id} className="mt-3 list-disc space-y-1.5 ps-5 text-sm text-ink-soft">{lines.map((line) => <li key={line}>{line}</li>)}</ul>
+  return <ul id={id} className="mt-3 list-disc space-y-1.5 ps-5">{lines.map((line) => <li key={line}>{line}</li>)}</ul>
 }
 
 /** The text as the server has it now. undefined: loading. null: it couldn't be loaded. */

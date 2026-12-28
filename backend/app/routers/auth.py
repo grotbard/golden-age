@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..configuration import settings
 from ..db import get_db
-from ..consent import account_notice, joining_allowed, storing_allowed
+from ..consent import JOINING, account_notice, joining_allowed, storing_allowed
 from ..forgetting import delete_citizen
 from ..home import accounts_open
 from ..models import Citizen, CitizenAnswers, CitizenConsent, CitizenHome
@@ -60,7 +60,9 @@ async def auth_config(db: AsyncSession = Depends(get_db)) -> dict:
         log.error("The accounts are closed: this looks like a restored backup. Run scripts/after_restore.py")
     google = here and _google_open()
     return {"google_enabled": google, "methods": ["google"] if google else [], "storing": here and storing_allowed(),
-            "notice": account_notice() if google else [],
+            "notice": account_notice() if google else [], "joining": JOINING if google else None,
+            # Also for whoever has no account, and while joining is closed.
+            "contact": settings.operator.contact.strip() or None,
             # Every account was removed then, and people have to join again.
             "emptied_at": await db.scalar(select(CitizenHome.emptied_at))}
 
