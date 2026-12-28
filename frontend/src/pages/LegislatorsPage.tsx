@@ -1,11 +1,13 @@
 import { useDeferredValue } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { ListSkeleton, LoadError } from '../components/Notes'
+import { LogoNotes, PartyLabel } from '../components/PartyLabel'
+import { Photo } from '../components/Photo'
 import { FIRST_COVERED_DAY, FIRST_COVERED_TERM } from '../lib/covered'
 import { useCommittees, useLegislators, useMinistersWithoutPage } from '../lib/queries'
 import type { LegislatorItem } from '../lib/types'
 import { useTitle } from '../lib/useTitle'
-import { latestFaction } from '../lib/votes'
+import { partiesOf } from '../lib/votes'
 
 const GOVERNMENT = [
   { value: 'members', label: 'בממשלה', has: (m: LegislatorItem) => m.in_government },
@@ -34,12 +36,12 @@ export function LegislatorsPage() {
     }, { replace: true })
   }
 
-  // By name: the same faction has another id in every Knesset.
-  const factions = [...new Set((data ?? []).flatMap((m) => m.factions).map((f) => f.name))].sort((a, b) => a.localeCompare(b, 'he'))
+  // By the name on the label: a faction has another id in every Knesset, and often another name.
+  const factions = [...new Set((data ?? []).flatMap((m) => m.factions).map((f) => f.party))].sort((a, b) => a.localeCompare(b, 'he'))
   const words = query.trim().split(/\s+/).filter(Boolean)
   const found = (data ?? []).filter((m) =>
     words.every((w) => `${m.first_name} ${m.last_name}`.includes(w)) &&
-    (!faction || m.factions.some((f) => f.name === faction)) &&
+    (!faction || m.factions.some((f) => f.party === faction)) &&
     (!committee || m.committees.includes(Number(committee))) &&
     (!government || GOVERNMENT.find((g) => g.value === government)?.has(m)))
 
@@ -104,16 +106,24 @@ export function LegislatorsPage() {
             )}
             <ul className="mt-3 grid border-t-2 border-ink sm:grid-cols-2 sm:gap-x-10 lg:grid-cols-3">
               {found.map((m) => (
-                <li key={m.id} className="border-b border-line py-3">
-                  <Link to={`/legislators/${m.id}`} className="inline-block py-1 text-lg font-semibold decoration-gold decoration-[3px] underline-offset-4 hover:underline">
-                    {m.first_name} {m.last_name}
-                  </Link>
-                  {m.government_titles.length > 0 ? <p>{m.government_titles.join(' · ')}</p>
-                    : m.role && <p>{m.role.title}{m.role.kind === 'committee_chair' && `, ${m.role.at}`}</p>}
-                  <p className="text-sm text-ink-soft">{latestFaction(m.factions)?.name}</p>
+                <li key={m.id} className="flex gap-3 border-b border-line py-3">
+                  <Photo address={m.small_photo} name={`${m.first_name} ${m.last_name}`} size="small" />
+                  <div className="min-w-0">
+                    <Link to={`/legislators/${m.id}`} className="inline-block py-1 text-lg font-semibold decoration-gold decoration-[3px] underline-offset-4 hover:underline">
+                      {m.first_name} {m.last_name}
+                    </Link>
+                    {m.government_titles.length > 0 ? <p>{m.government_titles.join(' · ')}</p>
+                      : m.role && <p>{m.role.title}{m.role.kind === 'committee_chair' && `, ${m.role.at}`}</p>}
+                    {m.factions.length > 0 && (
+                      <ul aria-label="סיעות, מהאחרונה לראשונה" className="mt-1 flex flex-wrap gap-1.5 text-sm">
+                        {partiesOf(m.factions).map((p) => <li key={p.name} className="max-w-full"><PartyLabel name={p.name} /></li>)}
+                      </ul>
+                    )}
+                  </div>
                 </li>
               ))}
             </ul>
+            <div className="mt-6"><LogoNotes names={found.flatMap((m) => m.factions.map((f) => f.party))} /></div>
             {government === 'members' && missing.length > 0 && (
               <p className="mt-4">
                 בממשלה גם, בלי פרופיל באתר כי לא כיהנו בכנסת מאז הכנסת ה־{FIRST_COVERED_TERM}: {missing.map((p) => `${p.name} (${p.titles.join(' · ')})`).join(', ')}.

@@ -15,5 +15,8 @@ export const NOT_RECORDED = 'ללא רישום בהצבעה'
 export const WHY_NOT_RECORDED =
   '„ללא רישום” לא אומר התנגדות או היעדרות. הרישום לא מציין סיבה, ויש גם הסכמי קיזוז, שבהם חברי כנסת משני הצדדים מסכימים לא להצביע.'
 
-/** Periods come in order of time. */
-export const latestFaction = (factions: FactionPeriod[]) => factions.at(-1)
+/** The party of today, or the last one, comes first. Periods come in order of time. */
+export function partiesOf(factions: FactionPeriod[]) {
+  const latestFirst = [...factions].reverse()
+  return [...new Set(latestFirst.map((f) => f.party))].map((name) => ({ name, periods: latestFirst.filter((f) => f.party === name) }))
+}

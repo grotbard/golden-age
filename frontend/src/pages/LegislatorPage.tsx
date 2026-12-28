@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { Link, useLocation, useNavigationType, useParams, useSearchParams } from 'react-router'
 import { Choices } from '../components/Choices'
 import { ListSkeleton, LoadError } from '../components/Notes'
+import { LogoNotes, PartyLabel } from '../components/PartyLabel'
+import { Photo, PhotoCredit } from '../components/Photo'
 import { MAY_LEAVE, RoleHistory } from '../components/Roles'
 import { EndedLabel } from '../components/RulingNotice'
 import { LawTags } from '../components/Tags'
@@ -15,7 +17,7 @@ import { splitTitle } from '../lib/title'
 import type { LawVoteItem, Legislator, Period } from '../lib/types'
 import { historyEntry } from '../lib/useScroll'
 import { useTitle } from '../lib/useTitle'
-import { NOT_RECORDED, RESULT_NAME, RESULTS, WHY_NOT_RECORDED } from '../lib/votes'
+import { NOT_RECORDED, partiesOf, RESULT_NAME, RESULTS, WHY_NOT_RECORDED } from '../lib/votes'
 
 const PAGE = 30
 const NONE = 'none'
@@ -51,15 +53,33 @@ export function LegislatorPage() {
       <header className="bg-gold">
         <div className="wrap pb-7 pt-2">
           <Link to="/legislators" className="link inline-block min-h-11 content-center decoration-ink/60">לכל חברי הכנסת</Link>
-          <h1 className="text-title">{name}</h1>
-          {offices.length > 0 && <p className="mt-2 max-w-4xl text-lg font-semibold">{offices.join(' · ')}</p>}
-          {/* Two separate facts: a minister can go on without being a member. */}
-          {outside && <p className="mt-1">כעת לא בין חברי הכנסת.{offices.length > 0 && ` ${MAY_LEAVE}`}</p>}
+          <div className="flex flex-col gap-x-6 gap-y-3 sm:flex-row">
+            <Photo address={member.photo?.address} name={name!} size="large" />
+            <div className="min-w-0">
+              <h1 className="text-title">{name}</h1>
+              {offices.length > 0 && <p className="mt-2 max-w-4xl text-lg font-semibold">{offices.join(' · ')}</p>}
+              {/* Two separate facts: a minister can go on without being a member. */}
+              {outside && <p className="mt-1">כעת לא בין חברי הכנסת.{offices.length > 0 && ` ${MAY_LEAVE}`}</p>}
+            </div>
+          </div>
+          {member.photo && <PhotoCredit photo={member.photo} />}
           <div className="mt-3 grid gap-x-12 gap-y-4 sm:grid-cols-2">
-            {/* Apart for each Knesset: its new faction ids are not a member switching. */}
-            {[...new Set(member.factions.map((f) => f.term))].map((term) => (
-              <History key={term} title={`סיעות בכנסת ה־${term}`} rows={member.factions.filter((f) => f.term === term).map((f) => [f.name, dates(f)])} />
-            ))}
+            {member.factions.length > 0 && (
+              <section>
+                <h2 className="font-semibold">סיעות, מהאחרונה לראשונה</h2>
+                <ul className="mt-1 space-y-3">
+                  {partiesOf(member.factions).map((party) => (
+                    <li key={party.name}>
+                      <PartyLabel name={party.name} />
+                      {/* A line for each Knesset: its new faction ids are not a member switching. */}
+                      <ul>{party.periods.map((f) => (
+                        <li key={`${f.id} ${f.start}`}>הכנסת ה־{f.term}: {f.name !== party.name && `${f.name}, `}{dates(f)}</li>
+                      ))}</ul>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
             {/* What was before is known only once it was read. */}
             {member.older_checked_on ? <History title="כהונה בכנסת" rows={member.service.map((p) => [dates(p)])} /> : (
               <div>
@@ -70,7 +90,10 @@ export function LegislatorPage() {
           </div>
         </div>
       </header>
-      <div className="wrap pt-10"><RoleHistory member={member} /></div>
+      <div className="wrap pt-10">
+        <RoleHistory member={member} />
+        <div className="mt-6"><LogoNotes names={member.factions.map((f) => f.party)} /></div>
+      </div>
       <div className="wrap pt-12">
         <h2 className="text-heading">ההצבעות הסופיות על חוקים</h2>
         {held === 0 ? <p className="mt-3 text-lg">מאז הכנסת ה־{FIRST_COVERED_TERM} לא נערכה הצבעה סופית שנרשמה לפי שמות בזמן הכהונה.</p> : (

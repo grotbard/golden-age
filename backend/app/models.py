@@ -6,7 +6,7 @@ from collections.abc import Iterable
 from datetime import date, datetime
 
 from sqlalchemy import (
-    BigInteger, Boolean, CheckConstraint, Date, DateTime, Enum, ForeignKey, Integer, SmallInteger,
+    BigInteger, Boolean, CheckConstraint, Date, DateTime, Enum, ForeignKey, Integer, LargeBinary, SmallInteger,
     String, Text, UniqueConstraint, and_, event, exists, false, func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -854,6 +854,49 @@ class BillCounts(Base):
 
 # Whoever is or was a member of the Knesset. Last, since it needs every class above.
 MEMBERS = Person.service.any()
+
+
+class PictureFile(Base):
+    """The bytes of one picture, in WebP. Read one at a time by its address, and by nothing else."""
+
+    __tablename__ = "picture_files"
+
+    # The start of the SHA-256 of the bytes.
+    tag: Mapped[str] = mapped_column(String(32), primary_key=True)
+    body: Mapped[bytes] = mapped_column(LargeBinary)
+    logo: Mapped[bool] = mapped_column(Boolean)
+
+
+class Picture(Base):
+    """A member's photo or a party's logo, and whose work it is. Only scripts/pictures.py writes them."""
+
+    __tablename__ = "pictures"
+    __table_args__ = (
+        CheckConstraint("(person_id IS NULL) <> (party IS NULL)", name="a_person_or_a_party"),
+        UniqueConstraint("party", "place"),
+    )
+
+    id: Mapped[int] = mapped_column(BigIntPK, primary_key=True)
+    # Without a link, so that a sync which adds the person anew doesn't lose the photo.
+    person_id: Mapped[int | None] = mapped_column(BigInteger, unique=True)
+    # app/parties.py. A joint list has several logos, side by side in the order of `place`.
+    party: Mapped[str | None] = mapped_column(String(32))
+    place: Mapped[int] = mapped_column(SmallInteger, default=0)
+    tag: Mapped[str] = mapped_column(ForeignKey("picture_files.tag"))
+    # For lists. Only of a photo.
+    small_tag: Mapped[str | None] = mapped_column(ForeignKey("picture_files.tag"))
+    width: Mapped[int] = mapped_column(Integer)
+    height: Mapped[int] = mapped_column(Integer)
+    # Empty: nobody knows, and the licence doesn't ask for it.
+    author: Mapped[str] = mapped_column(String(255))
+    # Also "לפני 2020". Null: unknown.
+    year: Mapped[str | None] = mapped_column(String(32))
+    # app/pictures.py
+    licence: Mapped[str] = mapped_column(String(32))
+    # The number of its page on Wikimedia Commons, and of the file we made ours from.
+    page: Mapped[int] = mapped_column(BigInteger)
+    source_sha256: Mapped[str] = mapped_column(String(64))
+    read_on: Mapped[date] = mapped_column(Date)
 
 
 class DataVersion(Base):

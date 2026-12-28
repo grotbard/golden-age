@@ -220,6 +220,24 @@ export interface FactionPeriod extends Period {
   /** The Knesset. Each one gives its factions new ids. */
   term: number
   name: string
+  /** The name on the label of its party: one for all the names a party had. */
+  party: string
+}
+
+/** Whose work a picture is. */
+export interface Credit {
+  address: string
+  /** null: nobody knows, and the licence doesn't ask for it. */
+  author: string | null
+  year: string | null
+  licence: string
+  licence_url: string | null
+  source: string
+}
+export interface Party {
+  name: string
+  /** Several for a joint list. None: the name is written. */
+  logos: (Credit & { width: number; height: number })[]
 }
 
 export type VoteResult = 'for' | 'against' | 'abstained' | 'present'
@@ -330,6 +348,8 @@ export interface LegislatorItem {
   in_government: boolean
   /** Those they are on now, by id. */
   committees: number[]
+  /** The address of a small photo. */
+  small_photo: string | null
 }
 export interface LawVoteItem {
   law_id: number
@@ -338,6 +358,7 @@ export interface LawVoteItem {
   result: VoteResult | null
 }
 export interface Legislator extends LegislatorItem {
+  photo: Credit | null
   service: Period[]
   /** In the order of display. */
   roles: Role[]

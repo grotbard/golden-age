@@ -9,7 +9,9 @@ from sqlalchemy.orm import selectinload
 
 from ..db import get_db
 from ..kept import kept
-from ..models import MEMBERS, Decision, EarlierService, FinalVote, Person, Role, VoteMethod, VoteRecord, VoteResult
+from ..models import MEMBERS, Decision, EarlierService, FinalVote, Person, Picture, Role, VoteMethod, VoteRecord, VoteResult
+from ..parties import party_of
+from ..pictures import address, photo_out
 from ..role_history import Held, government_titles, history, in_government, main_role, together
 from ..schemas import (
     CommitteeRef, MainRole, MaybePage, RoleOut,
@@ -48,7 +50,7 @@ def _totals(results: Iterable[VoteResult | None]) -> VoteTotals:
 def _factions(member: Person) -> list[FactionPeriod]:
     return [
         FactionPeriod(
-            id=m.faction_id, term=m.term, name=m.faction_name,
+            id=m.faction_id, term=m.term, name=m.faction_name, party=party_of(m.faction_name),
             start=m.start_date, end=_end(m.end_date),
         )
         for m in member.factions
@@ -129,9 +131,11 @@ async def list_legislators(db: AsyncSession):
     now: dict[int, list[Role]] = defaultdict(list)
     for role in await db.scalars(select(Role).where(Role.end_date == date.max)):
         now[role.person_id].append(role)
+    photos = {id_: address(tag) for id_, tag in await db.execute(select(Picture.person_id, Picture.small_tag).where(Picture.person_id.is_not(None)))}
     return [
         LegislatorListItem(
-            id=m.id, first_name=m.first_name, last_name=m.last_name, factions=_factions(m), **_now(history(now[m.id]))
+            id=m.id, first_name=m.first_name, last_name=m.last_name, factions=_factions(m), small_photo=photos.get(m.id),
+            **_now(history(now[m.id])),
         )
         for m in sorted(await db.scalars(select(Person).where(MEMBERS)), key=_by_name)
     ]
@@ -158,6 +162,7 @@ async def get_legislator(legislator_id: PathId, db: AsyncSession = Depends(get_d
     service += [(p.start_date, p.end_date) for p in await db.scalars(
         select(EarlierService).where(EarlierService.person_id == legislator_id))]
     with_page = await ministries_with_a_page(db)
+    photo = await db.scalar(select(Picture).where(Picture.person_id == legislator_id))
     votes, replaced = [], []
     for voted_at, law_id, title, result in rows:
         day = israeli_day(voted_at)
@@ -168,7 +173,7 @@ async def get_legislator(legislator_id: PathId, db: AsyncSession = Depends(get_d
         (replaced if served == "replaced" and result is None else votes).append(item)
     return LegislatorOut(
         id=member.id, first_name=member.first_name, last_name=member.last_name,
-        factions=_factions(member),
+        factions=_factions(member), photo=photo_out(photo), small_photo=photo and address(photo.small_tag),
         service=[Period(start=start, end=_end(end)) for start, end in together(service)],
         totals=_totals(v.result for v in votes),
         votes=votes, replaced=replaced,
