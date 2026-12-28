@@ -9,8 +9,9 @@ from sqlalchemy.orm import selectinload
 
 from ..db import get_db
 from ..kept import kept
-from ..models import MEMBERS, Decision, EarlierService, FinalVote, Person, Picture, Role, VoteMethod, VoteRecord, VoteResult
+from ..models import Decision, EarlierService, FinalVote, Person, Picture, Role, VoteMethod, VoteRecord, VoteResult
 from ..parties import party_of
+from ..people import COULD_VOTE, HAS_PAGE
 from ..pictures import address, photo_out
 from ..role_history import Held, government_titles, history, in_government, main_role, together
 from ..schemas import (
@@ -75,7 +76,7 @@ async def get_law_vote(decision_id: PathId, db: AsyncSession = Depends(get_db)):
     if vote.method is not VoteMethod.show_of_hands:
         results = {record.legislator_id: record.result for record in vote.records}
         groups: dict[tuple, list[MemberVote]] = defaultdict(list)
-        for member in sorted(await db.scalars(select(Person).where(MEMBERS)), key=_by_name):
+        for member in sorted(await db.scalars(select(Person).where(COULD_VOTE)), key=_by_name):
             served, result = service_on(day, member.service), results.get(member.id)
             if served is None:
                 continue
@@ -138,7 +139,7 @@ async def list_legislators(db: AsyncSession):
             id=m.id, first_name=m.first_name, last_name=m.last_name, factions=_factions(m), small_photo=photo, photo_year=year,
             **_now(history(now[m.id])),
         )
-        for m in sorted(await db.scalars(select(Person).where(MEMBERS)), key=_by_name)
+        for m in sorted(await db.scalars(select(Person).where(HAS_PAGE)), key=_by_name)
         for photo, year in [photos.get(m.id, (None, None))]
     ]
 

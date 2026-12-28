@@ -7,16 +7,18 @@ import re
 from dataclasses import dataclass, field
 
 from datetime import date, datetime, timezone
-from itertools import batched
 
 import httpx
-from sqlalchemy import delete, select
+from sqlalchemy import Row, delete, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .covered import FIRST_COVERED_TERM
-from .knesset import feed_day, read_list
-from .models import MEMBERS, Committee, EarlierService, Ministry, MinistryId, Person, Role, RoleKind, RoleRead
-from .role_corrections import correct, missing, spelled
+from .knesset import LONG_PAUSES, feed_day, read_list
+from .models import (
+    Base, Committee, EarlierFaction, EarlierService, Ministry, MinistryId, Person, Role, RoleKind, RoleRead,
+)
+from .people import forget_people
+from .role_corrections import MINISTRY_NAMES, correct, missing, spelled
 
 # The feed's ids of its positions.
 POSITIONS: dict[RoleKind, tuple[int, ...]] = {
@@ -38,15 +40,22 @@ POSITIONS: dict[RoleKind, tuple[int, ...]] = {
     RoleKind.committee_observer: (663,),
 }
 KINDS = {position: kind for kind, positions in POSITIONS.items() for position in positions}
-# A member of the Knesset and of a faction: service_periods and faction_memberships have them.
-ELSEWHERE = {43, 61, 54}
+# A member of the Knesset and of a faction. In the covered Knessets the votes' import has them.
 IN_THE_KNESSET = {43, 61}
+IN_A_FACTION = 54
+# What the feed's rows bring of a person. It also has their e-mail address and gender, which we don't ask for.
+PERSON = "KNS_Person($select=Id,FirstName,LastName)"
 
 HEADS = {RoleKind.prime_minister, RoleKind.alternate_prime_minister, RoleKind.acting_prime_minister,
          RoleKind.deputy_prime_minister}
 MINISTERS = {RoleKind.minister, RoleKind.deputy_minister}
 IN_COMMITTEE = {RoleKind.committee_chair, RoleKind.committee_member, RoleKind.committee_substitute,
                 RoleKind.committee_observer}
+
+# The feed's number for the council that sat before the first Knesset. Of its rows we keep only
+# these kinds of roles: the provisional government went on into the first one.
+BEFORE_THE_FIRST = 0
+KEPT_FROM_BEFORE = HEADS | MINISTERS
 
 # Ministries that go on under another name, without "משרד". Only these are joined: one name of the
 # ministry, and its other names. Beside each is the government's decision that AI read in a copy,
@@ -89,14 +98,18 @@ FIELD_MOVED_TO = {"משרד העבודה": "משרד העבודה והרווחה
 
 # More than this share of the rows gone at once is a fault in the feed, not news.
 MOST_GONE = 0.02
-# In one request, so that its address isn't too long.
-PEOPLE_AT_ONCE = 9
 
 _STANDS_IN = r"ממלאת? מקום "
+SUBSTITUTE = "מילוי מקום בוועדה"
+_DEPUTY_PRIME = r"ה?משנה לראש הממשלה|(?:סגן|סגנית) ראש הממשלה"
+# Titles that we take from the feed's own text of the row. Any other is shown as its position.
 _FITS = {
+    RoleKind.prime_minister: re.compile(r"ראש הממשלה(?: בפועל)?$"),
+    RoleKind.acting_prime_minister: re.compile(rf"{_STANDS_IN}ראש הממשלה$"),
+    RoleKind.deputy_prime_minister: re.compile(rf"(?:{_DEPUTY_PRIME})(?: |$)"),
     # A prime minister's row as a minister says "ראש הממשלה".
-    RoleKind.minister: re.compile(rf"(?:{_STANDS_IN})?ה?שר[הת]?(?: |$)|ראש הממשלה$"),
-    RoleKind.deputy_minister: re.compile(rf"(?:{_STANDS_IN})?סג(?:ן|נית) ה?שרה?(?: |$)"),
+    RoleKind.minister: re.compile(rf"(?:{_STANDS_IN})?(?:ה?שר[הת]?|{_DEPUTY_PRIME}|אחראי על)(?: |$)|ראש הממשלה$"),
+    RoleKind.deputy_minister: re.compile(rf"(?:{_STANDS_IN})?סג(?:ן|נית) ה?שר[הת]?(?: |$)"),
 }
 
 
@@ -119,11 +132,14 @@ class RolesRead:
     roles: dict[int, dict]
     # Whether these are the roles from before the covered Knessets. The two never touch each other.
     older: bool = False
-    # When people were members of the Knesset. Kept only of the older part: service_periods has the other.
+    # When people were members of the Knesset and of factions. Written only of the older part.
     service: dict[int, dict] = field(default_factory=dict)
+    factions: dict[int, dict] = field(default_factory=dict)
     # Rows that were left out, and titles that we didn't take. For the report.
     left_out: list[str] = field(default_factory=list)
     odd_titles: list[str] = field(default_factory=list)
+    # Rows without an end, of a covered Knesset that isn't the latest. Kept, since the feed may be late.
+    still_open: list[str] = field(default_factory=list)
     # What we know to be wrong in the feed, by role_corrections.
     corrections: list[str] = field(default_factory=list)
 
@@ -132,10 +148,16 @@ def _same_words(text: str) -> str:
     return re.sub(r"[–־-]", " ", text).removeprefix("ה")
 
 
-def _title(kind: RoleKind, row: dict, position: str, woman: bool) -> tuple[str, bool]:
+def _title(kind: RoleKind, row: dict, position: str) -> tuple[str, bool]:
     """The title in the feed's words, without its spelling mistakes, and whether its own duty text was refused."""
     duty = spelled(" ".join((row["DutyDesc"] or "").split()))
-    own = spelled(" ".join(position.split())).replace('מ"מ', "ממלאת מקום" if woman else "ממלא מקום")
+    own = spelled(" ".join(position.split()))
+    if kind is RoleKind.committee_substitute:
+        # Said the same of everyone, since we don't know who is a man and who is a woman.
+        own = SUBSTITUTE
+    elif own.startswith('מ"מ '):
+        # For a row whose own text doesn't say it.
+        own = own.replace('מ"מ ', "מילוי מקום של ")
     title, odd = _words(kind, row, duty, own)
     # A temporary role is never shown as the full one.
     if (temporary := re.search(r"\bזמנית?\b", duty)) and not re.search(r"\bזמנית?\b", title):
@@ -144,7 +166,7 @@ def _title(kind: RoleKind, row: dict, position: str, woman: bool) -> tuple[str, 
 
 
 def _words(kind: RoleKind, row: dict, duty: str, own: str) -> tuple[str, bool]:
-    if kind in MINISTERS:
+    if kind in _FITS:
         title, odd = (duty, False) if _FITS[kind].match(duty) else (own, bool(duty))
         # "שר משרד הבריאות" is the minister. "שר במשרד האוצר" is another title.
         if (short := re.sub(r"^((?:ממלאת? מקום )?ה?שר[הת]?) משרד ה", r"\1 ה", title)) != title:
@@ -152,6 +174,9 @@ def _words(kind: RoleKind, row: dict, duty: str, own: str) -> tuple[str, bool]:
         if row["GovMinistryName"] == WITHOUT_PORTFOLIO and WITHOUT_PORTFOLIO not in title:
             title += f" {WITHOUT_PORTFOLIO}"
         return title, odd
+    if duty == "סגן יושבת-ראש הכנסת":
+        # A man and his chairwoman.
+        return duty, False
     # The feed's texts for committees are clumsy, so nobody compares them.
     odd = bool(duty) and kind not in IN_COMMITTEE and _same_words(duty) != _same_words(own)
     return own, odd
@@ -168,39 +193,54 @@ def place(rows: list[dict], positions: list[dict], committees: list[dict]) -> Ro
         if committee["parent_id"] not in read.committees:
             committee["parent_id"] = None
 
+    latest = max((row["KnessetNum"] or 0 for row in rows), default=0)
+    from_before = 0
     for row in rows:
         id_, position, person = row["Id"], row["PositionID"], row["KNS_Person"]
-        gender = (person["GenderDesc"] or "").strip() or None
-        about = {"first_name": person["FirstName"].strip(), "last_name": person["LastName"].strip(), "gender": gender}
+        about = {"first_name": person["FirstName"].strip(), "last_name": person["LastName"].strip()}
         who = f"row {id_}, {about['first_name']} {about['last_name']} ({row['PersonID']})"
-        kind = KINDS.get(position)
-        if position in ELSEWHERE:
-            read.people[row["PersonID"]] = about
-            if position not in IN_THE_KNESSET:
-                continue
-        elif kind is None:
-            read.left_out.append(f"{who}: unknown position {position}, {names.get(position) or row['DutyDesc'] or 'no name'}")
+        kind, term = KINDS.get(position), row["KnessetNum"]
+        what = names.get(position) or row["DutyDesc"] or "no name"
+        if term is None:
+            read.left_out.append(f"{who}: {what}, without the number of a Knesset")
             continue
-        # The feed has hours, and a role of less than a day can seem to end before it starts.
+        if term == BEFORE_THE_FIRST and kind not in KEPT_FROM_BEFORE:
+            from_before += 1
+            continue
+        if kind is None and position not in IN_THE_KNESSET and position != IN_A_FACTION:
+            read.left_out.append(f"{who}: unknown position {position}, {what}")
+            continue
         start = feed_day(row["StartDate"])
         end = feed_day(row["FinishDate"]) if row["FinishDate"] else date.max
+        # The feed has hours, and a role of less than a day can seem to end before it starts.
         if start > end:
             read.left_out.append(f"{who}: it starts on {start} and ends on {end}")
             continue
-        if kind is None:
-            read.service[id_] = {"person_id": row["PersonID"], "start_date": start, "end_date": end}
-            continue
-        duty = " ".join((row["DutyDesc"] or "").split())
-        if right := correct(id_, row["PersonID"], duty or names.get(position, ""), start, end, row["GovMinistryID"]):
+        title = kind and (" ".join((row["DutyDesc"] or "").split()) or names.get(position, ""))
+        if title and (right := correct(id_, row["PersonID"], title, start, end, row["GovMinistryID"])):
             read.corrections.append(f"{who}: {right.said}")
             if right.end is None:
                 continue
             row, start, end = row | right.fields, right.start, right.end
+        if end == date.max and term < FIRST_COVERED_TERM:
+            # Without an end it would be held now.
+            read.left_out.append(f"{who}: {what}, from {start} and without an end, though Knesset {term} is over")
+            continue
+        if end == date.max and term < latest:
+            read.still_open.append(f"{who}: {what}, from {start}, in Knesset {term}")
+        if kind is None:
+            read.people[row["PersonID"]] = about
+            period = {"person_id": row["PersonID"], "term": term, "start_date": start, "end_date": end}
+            if position == IN_A_FACTION:
+                read.factions[id_] = period | {"faction_id": row["FactionID"], "faction_name": row["FactionName"].strip()}
+            else:
+                read.service[id_] = period
+            continue
         committee = row["CommitteeID"] if kind in IN_COMMITTEE else None
         if kind in IN_COMMITTEE and committee not in read.committees:
             read.left_out.append(f"{who}: unknown committee {committee}, {row['CommitteeName']}")
             continue
-        title, odd = _title(kind, row, names.get(position, ""), gender == "נקבה")
+        title, odd = _title(kind, row, names.get(position, ""))
         ministry = None
         if kind in HEADS | MINISTERS and row["GovMinistryName"] != WITHOUT_PORTFOLIO:
             ministry = row["GovMinistryID"]
@@ -212,16 +252,18 @@ def place(rows: list[dict], positions: list[dict], committees: list[dict]) -> Ro
         if ministry is not None:
             used = (row["GovernmentNum"] or 0, start)
             name, last = read.ministries.get(ministry, ("", (0, date.min)))
-            read.ministries[ministry] = (row["GovMinistryName"].strip(), max(last, used))
+            read.ministries[ministry] = ((MINISTRY_NAMES.get(ministry) or row["GovMinistryName"]).strip(), max(last, used))
         read.people[row["PersonID"]] = about
         read.roles[id_] = {
             "person_id": row["PersonID"], "kind": kind, "title": title, "term": row["KnessetNum"],
             "government": row["GovernmentNum"], "committee_id": committee, "ministry_id": ministry,
-            "acting": kind in MINISTERS and re.match(_STANDS_IN, title) is not None,
+            "acting": kind in MINISTERS and re.match(_STANDS_IN, title) is not None or title == "ראש הממשלה בפועל",
             "faction_id": row["FactionID"] if kind is RoleKind.faction_chair else None,
             "faction_name": row["FactionName"] if kind is RoleKind.faction_chair else None,
             "start_date": start, "end_date": end,
         }
+    if from_before:
+        read.left_out.append(f"{from_before} rows of the council before the first Knesset, all but its government's")
     return read
 
 
@@ -229,26 +271,23 @@ async def read_roles(client: httpx.AsyncClient) -> RolesRead:
     since = f"KnessetNum ge {FIRST_COVERED_TERM}"
     positions = await read_list(client, "KNS_Position")
     committees = await read_list(client, "KNS_Committee", filter=since)
-    rows = await read_list(client, "KNS_PersonToPosition", filter=since, expand="KNS_Person")
+    rows = await read_list(client, "KNS_PersonToPosition", filter=since, expand=PERSON)
     read = place(rows, positions, committees)
     read.corrections += missing({row["Id"] for row in rows}, older=False)
     return read
 
 
-async def read_older_roles(client: httpx.AsyncClient, members: list[int]) -> RolesRead:
-    """What the members did before the covered Knessets. Of others we don't read it."""
+async def read_older_roles(client: httpx.AsyncClient) -> RolesRead:
+    """What everyone did before the covered Knessets, and when they were members."""
     before = f"KnessetNum lt {FIRST_COVERED_TERM}"
-    rows: list[dict] = []
-    for some in batched(sorted(members), PEOPLE_AT_ONCE):
-        them = " or ".join(f"PersonID eq {id_}" for id_ in some)
-        rows += await read_list(client, "KNS_PersonToPosition", filter=f"{before} and ({them})", expand="KNS_Person")
+    # Over 200 pages, so a bad minute of the feed must not end it.
+    rows = await read_list(client, "KNS_PersonToPosition", pauses=LONG_PAUSES, filter=before, expand=PERSON)
     positions = await read_list(client, "KNS_Position")
-    first = min((row["KnessetNum"] for row in rows), default=FIRST_COVERED_TERM)
-    committees = await read_list(client, "KNS_Committee", filter=f"KnessetNum ge {first} and {before}")
+    committees = await read_list(client, "KNS_Committee", pauses=LONG_PAUSES, filter=before)
     read = place(rows, positions, committees)
     read.older = True
     read.corrections += missing({row["Id"] for row in rows}, older=True)
-    # Most committees had none of our members.
+    # Those that nobody was on.
     used = {role["committee_id"] for role in read.roles.values()}
     used |= {read.committees[id_]["parent_id"] for id_ in used if id_}
     read.committees = {id_: fields for id_, fields in read.committees.items() if id_ in used}
@@ -293,60 +332,60 @@ async def _write_ministries(db: AsyncSession, read: RolesRead) -> None:
     await db.flush()
 
 
-async def _write_earlier_service(db: AsyncSession, read: RolesRead) -> None:
-    stored = {row.id: row for row in await db.scalars(select(EarlierService))}
-    gone = stored.keys() - read.service.keys()
+async def _stored(db: AsyncSession, model: type[Base], *which) -> dict[int, Row]:
+    """By id. Plain rows, since the older part has over ten thousand."""
+    return {row.id: row for row in await db.execute(select(model.__table__).where(*which))}
+
+
+def _gone(what: str, stored: dict[int, Row], found: dict[int, dict]) -> set[int]:
+    gone = stored.keys() - found.keys()
     if len(gone) > MOST_GONE * len(stored):
-        raise TooManyGone(f"{len(gone)} of {len(stored)} periods of service are gone from the feed: {sorted(gone)[:10]}")
-    for id_, fields in read.service.items():
-        if id_ in stored:
-            _update(stored[id_], fields)
-        else:
-            db.add(EarlierService(id=id_, **fields))
-    await db.execute(delete(EarlierService).where(EarlierService.id.in_(gone)))
+        raise TooManyGone(f"{len(gone)} of {len(stored)} {what} are gone from the feed: {sorted(gone)[:10]}")
+    return gone
+
+
+async def _write(db: AsyncSession, model: type[Base], stored: dict[int, Row], found: dict[int, dict]) -> tuple[int, int]:
+    """Add what is new and update what changed. Returns how many of each."""
+    new = [{"id": id_} | fields for id_, fields in found.items() if id_ not in stored]
+    changed = [{"id": id_} | fields for id_, fields in found.items()
+               if id_ in stored and any(getattr(stored[id_], name) != value for name, value in fields.items())]
+    if new:
+        await db.execute(insert(model), new)
+    if changed:
+        await db.execute(update(model), changed)
+    return len(new), len(changed)
 
 
 async def write_roles(db: AsyncSession, read: RolesRead) -> dict[str, int]:
     """Make the roles what the feed says: only what changed is written. The caller commits."""
-    part = Role.term < FIRST_COVERED_TERM if read.older else Role.term >= FIRST_COVERED_TERM
-    stored = {role.id: role for role in await db.scalars(select(Role).where(part))}
-    gone = stored.keys() - read.roles.keys()
-    if len(gone) > MOST_GONE * len(stored):
-        raise TooManyGone(f"{len(gone)} of {len(stored)} roles are gone from the feed: {sorted(gone)[:10]}")
+    parts = [(Role, "roles", read.roles, (Role.term < FIRST_COVERED_TERM if read.older else Role.term >= FIRST_COVERED_TERM,))]
+    if read.older:
+        parts += [(EarlierService, "periods of service", read.service, ()), (EarlierFaction, "periods in factions", read.factions, ())]
+    # Every part is looked at before anything is written: if one can't be right, none of them is.
+    work = []
+    for model, what, found, which in parts:
+        stored = await _stored(db, model, *which)
+        work.append((model, stored, found, _gone(what, stored, found)))
 
-    people = {person.id: person for person in await db.scalars(select(Person))}
-    for id_, fields in read.people.items():
-        if id_ in people:
-            _update(people[id_], fields)
-        elif any(role["person_id"] == id_ for role in read.roles.values()):
-            db.add(Person(id=id_, **fields))
-    committees = {committee.id: committee for committee in await db.scalars(select(Committee))}
+    # The others in `read.people` had only rows that the votes' import stores.
+    needed = {fields["person_id"] for _, _, found, _ in work for fields in found.values()}
+    known = await _stored(db, Person)
+    await _write(db, Person, known, {id_: about for id_, about in read.people.items() if id_ in needed or id_ in known})
     # A parent first.
-    for id_, fields in sorted(read.committees.items(), key=lambda c: c[1]["parent_id"] is not None):
-        if id_ in committees:
-            _update(committees[id_], fields)
-        else:
-            db.add(Committee(id=id_, **fields))
-            if fields["parent_id"] is None:
-                await db.flush()
+    await _write(db, Committee, await _stored(db, Committee),
+                 dict(sorted(read.committees.items(), key=lambda c: c[1]["parent_id"] is not None)))
     await _write_ministries(db, read)
 
-    new = changed = 0
-    for id_, fields in read.roles.items():
-        if id_ not in stored:
-            db.add(Role(id=id_, **fields))
-            new += 1
-        else:
-            changed += _update(stored[id_], fields)
-    await db.flush()
-    if gone:
-        await db.execute(delete(Role).where(Role.id.in_(gone)))
+    counts = []
+    for model, stored, found, gone in work:
+        counts.append((*await _write(db, model, stored, found), len(gone)))
+        if gone:
+            await db.execute(delete(model).where(model.id.in_(gone)))
     # What nothing refers to any more.
     await db.execute(delete(MinistryId).where(MinistryId.id.not_in(
         select(Role.ministry_id).where(Role.ministry_id.is_not(None)))))
     await db.execute(delete(Ministry).where(Ministry.id.not_in(select(MinistryId.ministry_id))))
-    await db.execute(delete(Person).where(~MEMBERS, Person.id.not_in(select(Role.person_id))))
-    if read.older:
-        await _write_earlier_service(db, read)
+    await forget_people(db)
     db.add(RoleRead(read_at=datetime.now(timezone.utc), older=read.older))
-    return {"roles": len(read.roles), "new": new, "changed": changed, "gone": len(gone)}
+    new, changed, gone = counts[0]
+    return {"roles": len(read.roles), "new": new, "changed": changed, "gone": gone}

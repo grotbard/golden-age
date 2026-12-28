@@ -186,8 +186,8 @@ async def test_the_roles_alone_wait_for_no_one(handler):
         assert alone and await only_roles() is None
     assert feed.asked == [] and await rows(handler, "SELECT count(*) FROM role_reads") == [(0,)]
     done = await only_roles()
-    assert done["covered"][1]["new"] == 1 and "no members" in str(done["older"])
-    assert await rows(handler, "SELECT older, count(*) FROM role_reads GROUP BY older ORDER BY older") == [(False, 1)]
+    assert done["covered"][1]["new"] == 1 and done["older"][1]["roles"] == 0
+    assert await rows(handler, "SELECT older, count(*) FROM role_reads GROUP BY older ORDER BY older") == [(False, 1), (True, 1)]
 
 
 async def test_two_devices_that_save_at_the_same_moment(handler, storing):

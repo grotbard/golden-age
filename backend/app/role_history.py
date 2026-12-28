@@ -17,7 +17,7 @@ ORDER = {kind: place for place, kind in enumerate(RoleKind)}
 # The feed's types. The arrangements committee is a special one.
 COMMITTEE_ORDER = {"ועדה ראשית": 0, "ועדת הכנסת": 0, "ועדה מיוחדת": 1, "ועדה משותפת": 2, "ועדת משנה": 3}
 # These "ministries" are a title of one minister, so they have no page and are never named.
-NOT_A_MINISTRY = ("הקשר בין הממשלה לכנסת", "המקשרת")
+NOT_A_MINISTRY = ("הקשר בין הממשלה לכנסת", "המקשרת", "המשנה לראש הממשלה")
 
 
 @dataclass(frozen=True)
@@ -54,7 +54,7 @@ class Held:
     @property
     def maybe_earlier(self) -> bool:
         """Whether it may have started before the date we have. The feed starts the rows of a
-        government anew with each Knesset. Of the Knesset before we have only our members'."""
+        government anew with each Knesset. So this is only for a role whose earlier row we don't have."""
         return self.government is not None and self.start == FIRST_COVERED_DAY
 
 

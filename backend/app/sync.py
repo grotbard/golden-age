@@ -22,7 +22,7 @@ from .configuration import settings
 from .covered import COVERED
 from .db import DatabaseHandler, get_db_handler
 from .knesset import LawChange, LawChanges, absent, apply_lists, as_utc, read_laws, read_moved, write_laws
-from .models import ALSO_UNCONFIRMED, MEMBERS, Decision, FinalVote, Person, RoleRead, SyncOutcome, SyncRun
+from .models import ALSO_UNCONFIRMED, Decision, FinalVote, RoleRead, SyncOutcome, SyncRun
 from .older import DAILY_LIMIT_SECONDS, OlderResult, due_in_a_row, due_today, not_read, read_older
 from .official_status import compare, read_statuses, statuses_read_at, write_statuses
 from .open_questions import missing_laws, what_to_check
@@ -250,6 +250,7 @@ class _Run:
             "ends_to_read": [{"bill": bill, "why": why} for bill, why in sorted(self.to_read.items())],
             "votes_changed_without_a_date": self.changed_votes,
             "roles_left_out": self.roles.left_out if self.roles else [],
+            "roles_still_open": self.roles.still_open if self.roles else [],
             "odd_titles": self.roles.odd_titles if self.roles else [],
             "role_corrections": self.roles.corrections if self.roles else [],
             "older_roles": self.older_roles,
@@ -366,7 +367,7 @@ async def run_sync(client: httpx.AsyncClient | None = None) -> SyncRun | None:
             except Exception as exc:  # noqa: BLE001
                 log.exception("Sync: the older laws could not be read")
                 run.warnings.append(f"the older laws: {_said(exc)}")
-            # They belong to people that the votes and the roles brought.
+            # Over 200 pages, so everything else of the day is saved before it.
             if not run.failed:
                 try:
                     await run.read_older_roles()
@@ -490,12 +491,7 @@ async def covered_roles(handler: DatabaseHandler, client: httpx.AsyncClient) -> 
 
 
 async def older_roles(handler: DatabaseHandler, client: httpx.AsyncClient) -> tuple[RolesRead, dict[str, int]]:
-    async with handler.session() as db:
-        members = list(await db.scalars(select(Person.id).where(MEMBERS)))
-    if not members:
-        # Else the pages would say that there is nothing earlier.
-        raise ValueError("no members are stored yet: read the votes first")
-    return await _save_roles(handler, await read_older_roles(client, members))
+    return await _save_roles(handler, await read_older_roles(client))
 
 
 async def _save_roles(handler: DatabaseHandler, read: RolesRead) -> tuple[RolesRead, dict[str, int]]:

@@ -8,7 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..covered import FIRST_COVERED_TERM, is_covered
 from ..db import get_db
 from ..kept import kept
-from ..models import MEMBERS, Committee, Ministry, MinistryId, Person, Role
+from ..models import Committee, Ministry, MinistryId, Person, Role
+from ..people import HAS_PAGE
 from ..role_history import NOT_A_MINISTRY, Held, government_titles, history, in_government, order, without_a_minister
 from ..roles import FIELD_MOVED_TO
 from ..schemas import CommitteeOut, Gap, Holder, MinisterOutside, MinistryOut, Named, PathId
@@ -24,7 +25,7 @@ async def checked_on(db: AsyncSession, older: bool = False) -> date | None:
 
 
 async def ministries_with_a_page(db: AsyncSession) -> set[int]:
-    """Those that someone held in the covered Knessets. Before them we know only our members' roles."""
+    """Those that someone held in the covered Knessets. Those that ended before have none yet, like the members of those days."""
     return set(await db.scalars(select(MinistryId.ministry_id).join(
         Role, Role.ministry_id == MinistryId.id).where(Role.term >= FIRST_COVERED_TERM)))
 
@@ -39,7 +40,7 @@ def _by_person(roles: list[Role]) -> list[tuple[Held, Person]]:
 
 async def _holders(db: AsyncSession, found: list[tuple[Held, Person]]) -> list[Holder]:
     """Who holds a role now first, then the latest."""
-    members = set(await db.scalars(select(Person.id).where(MEMBERS)))
+    members = set(await db.scalars(select(Person.id).where(HAS_PAGE)))
     found = sorted(found, key=lambda f: (
         not f[0].runs, *(order(f[0])[:2] if f[0].runs else (-f[0].end.toordinal(), *order(f[0])[:2])),
         f[1].last_name, f[1].first_name))
@@ -97,7 +98,7 @@ async def get_ministry(ministry_id: PathId, db: AsyncSession = Depends(get_db)):
 async def ministers_without_a_page(db: AsyncSession):
     """Who is in the government now and isn't in the list of members."""
     by_person: dict[int, list[Role]] = defaultdict(list)
-    for role in await db.scalars(select(Role).join(Person).where(Role.end_date == date.max, ~MEMBERS)):
+    for role in await db.scalars(select(Role).join(Person).where(Role.end_date == date.max, ~HAS_PAGE)):
         by_person[role.person_id].append(role)
     found = [(own[0].person, held) for own in by_person.values() if in_government(held := history(own))]
     return [MinisterOutside(name=f"{p.first_name} {p.last_name}", titles=government_titles(held))

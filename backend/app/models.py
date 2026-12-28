@@ -585,8 +585,8 @@ class StatusRead(Base):
 
 
 class Person(Base):
-    """Someone in the Knesset or the government, now or in the past. A member of the Knesset is
-    a person with a service period (`MEMBERS`): ministers who were never members have none."""
+    """Someone in the Knesset or the government, now or in the past. Who of them could vote and
+    who has a page is in app/people.py: ministers who were never members are here too."""
 
     __tablename__ = "people"
 
@@ -594,9 +594,6 @@ class Person(Base):
     id: Mapped[int] = mapped_column(BigIntPK, primary_key=True, autoincrement=False)
     first_name: Mapped[str] = mapped_column(String(128))
     last_name: Mapped[str] = mapped_column(String(128))
-    # The feed's word. Null until the roles were read.
-    gender: Mapped[str | None] = mapped_column(String(16))
-
     # Both in order of time.
     service: Mapped[list[ServicePeriod]] = relationship(
         cascade="all, delete-orphan", order_by="ServicePeriod.start_date", lazy="selectin"
@@ -680,10 +677,30 @@ class EarlierService(Base):
     `service_periods`, which every import of the votes writes anew and which says who could vote."""
 
     __tablename__ = "earlier_service"
+    __table_args__ = (CheckConstraint("end_date < '9999-12-31'", name="it_ended"),)
 
     # The feed's id of the row.
     id: Mapped[int] = mapped_column(BigIntPK, primary_key=True, autoincrement=False)
     person_id: Mapped[int] = mapped_column(ForeignKey("people.id", ondelete="CASCADE"), index=True)
+    # The Knesset. Null in rows from before it was stored, until they are read again.
+    term: Mapped[int | None] = mapped_column(SmallInteger)
+    start_date: Mapped[date] = mapped_column(Date)
+    end_date: Mapped[date] = mapped_column(Date)
+
+
+class EarlierFaction(Base):
+    """Which faction a member belonged to before the covered Knessets, by its name of that time.
+    Apart from `faction_memberships`, like the service."""
+
+    __tablename__ = "earlier_factions"
+    __table_args__ = (CheckConstraint("end_date < '9999-12-31'", name="it_ended"),)
+
+    # The feed's id of the row.
+    id: Mapped[int] = mapped_column(BigIntPK, primary_key=True, autoincrement=False)
+    person_id: Mapped[int] = mapped_column(ForeignKey("people.id", ondelete="CASCADE"), index=True)
+    term: Mapped[int] = mapped_column(SmallInteger)
+    faction_id: Mapped[int] = mapped_column(Integer)
+    faction_name: Mapped[str] = mapped_column(Text)
     start_date: Mapped[date] = mapped_column(Date)
     end_date: Mapped[date] = mapped_column(Date)
 
@@ -735,6 +752,8 @@ class Role(Base):
         CheckConstraint(f"NOT ({_IN_GOVERNMENT}) OR ministry_id IS NOT NULL OR title LIKE '%בלי תיק%'",
                         name="minister_has_ministry"),
         CheckConstraint("faction_id IS NULL OR kind = 'faction_chair'", name="faction_of_its_chair"),
+        # Else a forgotten end would make someone a minister of today.
+        CheckConstraint("term >= 25 OR end_date < '9999-12-31'", name="earlier_ones_ended"),
     )
 
     # The feed's row id.
@@ -850,10 +869,6 @@ class BillCounts(Base):
     merged_into_passed: Mapped[int] = mapped_column(Integer)
     source_url: Mapped[str] = mapped_column(Text)
     checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-
-
-# Whoever is or was a member of the Knesset. Last, since it needs every class above.
-MEMBERS = Person.service.any()
 
 
 class PictureFile(Base):

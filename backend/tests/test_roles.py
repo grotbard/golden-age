@@ -2,8 +2,9 @@ from datetime import date
 
 import pytest
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 
-from app.models import Ministry, MinistryId, Person, Role, RoleKind, ServicePeriod
+from app.models import EarlierFaction, EarlierService, Ministry, MinistryId, Person, Role, RoleKind, RoleRead, ServicePeriod
 from app.role_history import history, in_government, main_role
 from app.role_corrections import CORRECTIONS, SPELLING, missing, spelled
 from app.roles import FIRST_NAME, KINDS, POSITIONS, SAME_MINISTRY, SHARED_NAMES, TooManyGone, ministry_key, place, write_roles
@@ -17,7 +18,7 @@ COMMITTEES = [
     {"Id": 1, "Name": "ועדת הכספים", "KnessetNum": 25, "CommitteeTypeDesc": "ועדה ראשית", "ParentCommitteeID": None},
     {"Id": 2, "Name": "ועדת משנה", "KnessetNum": 25, "CommitteeTypeDesc": "ועדת משנה", "ParentCommitteeID": 1},
     {"Id": 3, "Name": "הוועדה המסדרת", "KnessetNum": 25, "CommitteeTypeDesc": "ועדה מיוחדת", "ParentCommitteeID": None}]
-MAN = {"FirstName": "רון", "LastName": "לוי", "GenderDesc": "זכר"}
+MAN = {"FirstName": "רון", "LastName": "לוי"}
 
 
 def day(text):
@@ -92,13 +93,22 @@ def test_titles():
     titles = {
         "שר האוצר": minister(1, "שר האוצר "),
         "שר בלי תיק": minister(2, "שר", ministry=9, name="בלי תיק"),
-        "ממלאת מקום חבר ועדה": row(3, 67, CommitteeID=1, DutyDesc="ממלא מקום חבר ועדה המשותפת של"),
-        "ממלא מקום חבר ועדה": row(4, 67, CommitteeID=1, KNS_Person=MAN),
+        "מילוי מקום בוועדה": row(3, 67, CommitteeID=1, DutyDesc="ממלא מקום חבר ועדה המשותפת של"),
         "סגן ראש הממשלה": minister(5, "סדן ראש הממשלה", position=50),
-        "משנה לראש הממשלה": minister(6, "המשנה לראש הממשלה", position=31),
+        "המשנה לראש הממשלה": minister(6, "המשנה לראש הממשלה", position=31),
+        "משנה לראש הממשלה": minister(18, None, position=31),
+        "המשנה לראש הממשלה והשר לפיתוח הנגב": minister(19, "המשנה לראש הממשלה והשר לפיתוח הנגב "),
+        "סגן ראש הממשלה ושר הפנים": minister(20, "סגן ראש הממשלה ושר הפנים"),
+        "ממלא מקום המשנה לראש הממשלה": minister(21, "ממלא מקום המשנה לראש הממשלה"),
+        # Never as an ordinary prime minister.
+        "ראש הממשלה בפועל": minister(22, "ראש הממשלה בפועל", position=45),
+        "סגן יושבת-ראש הכנסת": row(23, 70, DutyDesc="סגן יושבת-ראש הכנסת"),
         "ממלא מקום שר האוצר": minister(7, "ממלא מקום שר האוצר"),
-        "ממלא מקום ראש הממשלה": minister(8, "ממלא מקום ראש הממשלה", position=51, KNS_Person=MAN),
-        "יושב–ראש הכנסת": row(9, 122, DutyDesc="יושב-ראש הכנסת"),
+        "ממלא מקום ראש הממשלה": minister(8, "ממלא מקום ראש הממשלה", position=51),
+        "ממלאת מקום ראש הממשלה": minister(15, "ממלאת מקום  ראש הממשלה ", position=51),
+        "מילוי מקום של ראש הממשלה": minister(16, None, position=51),
+        "סגן שרת החינוך": minister(17, "סגן שרת החינוך ", position=40),
+        "יושב-ראש הכנסת": row(9, 122, DutyDesc="יושב-ראש הכנסת"),
         "סגן שר": minister(10, "משהו אחר", position=40),
         "שר הבריאות": minister(11, "שר משרד הבריאות"),
         "ממלאת מקום שרת החינוך": minister(12, "ממלאת מקום שרת משרד החינוך"),
@@ -107,7 +117,7 @@ def test_titles():
     }
     result = read(*titles.values())
     assert [r["title"] for r in result.roles.values()] == list(titles)
-    assert [id_ for id_, r in result.roles.items() if r["acting"]] == [7, 12]  # the prime minister's stand-in is an office
+    assert [id_ for id_, r in result.roles.items() if r["acting"]] == [21, 22, 7, 12]  # the prime minister's stand-in is an office
     assert [text.split(",")[0] for text in result.odd_titles] == ["row 5", "row 10", "row 11", "row 12"]
     assert result.roles[2]["ministry_id"] is None
 
@@ -253,7 +263,7 @@ async def test_the_list_names_deputies_and_keeps_the_main_role_of_others(client,
 @pytest.mark.parametrize("missing", [0, 1, 2])
 async def test_ministers_without_a_page_are_named(client, db, missing):
     ron = {"PersonID": 2, "KNS_Person": MAN}
-    noa = {"PersonID": 3, "KNS_Person": {"FirstName": "נועה", "LastName": "אור", "GenderDesc": "נקבה"}}
+    noa = {"PersonID": 3, "KNS_Person": {"FirstName": "נועה", "LastName": "אור"}}
     rows = [
         minister(1, "שרת האוצר"),
         # Neither a deputy, nor a minister of the past, nor someone on a committee.
@@ -606,3 +616,149 @@ def test_a_chair_who_started_later_than_the_feed_says():
     result = place([chair], [{"Id": 41, "Description": known.title}], COMMITTEES)
     assert (result.roles[14376]["start_date"], result.roles[14376]["end_date"]) == (date(2015, 1, 1), date(2015, 3, 31))
     assert "LOOK AGAIN" not in result.corrections[0]
+
+
+def belonged(id_, start, end, faction=901, **more):
+    return row(id_, 54, start, end, FactionID=faction, FactionName="סיעה ישנה ", **more)
+
+
+def test_an_earlier_row_without_an_end_is_never_held_now():
+    """One forgotten end from 1950 would make a minister of today."""
+    result = older(row(1, 43, "1950-01-01"), belonged(2, "1950-01-01", None), minister(3, "שר האוצר", "1950-01-01", government=1),
+                   row(4, 43, "1950-01-01", "1951-01-01"))
+    assert (list(result.service), result.factions, result.roles) == ([4], {}, {})
+    assert [line.split(",")[0] for line in result.left_out] == ["row 1", "row 2", "row 3"]
+    assert all("without an end, though Knesset 24 is over" in line for line in result.left_out)
+
+
+@pytest.mark.parametrize("wrong", [
+    lambda: EarlierService(id=1, person_id=1, start_date=date(1950, 1, 1), end_date=date.max),  # without a number too
+    lambda: EarlierService(id=1, person_id=1, term=1, start_date=date(1950, 1, 1), end_date=date.max),
+    lambda: EarlierFaction(id=1, person_id=1, term=1, faction_id=1, faction_name="א", start_date=date(1950, 1, 1), end_date=date.max),
+    lambda: Role(id=1, person_id=1, kind=RoleKind.speaker, title="א", term=24, acting=False, start_date=date(1950, 1, 1), end_date=date.max),
+])
+async def test_the_database_refuses_an_earlier_row_without_an_end(db, wrong):
+    db.add(Person(id=1, first_name="א", last_name="ב"))
+    await db.commit()
+    db.add(wrong())
+    with pytest.raises(IntegrityError):
+        await db.commit()
+
+
+def test_an_open_row_of_a_covered_knesset_that_is_over_is_kept_and_named():
+    result = read(minister(1, "שר האוצר"), minister(2, "שר האוצר", start="2026-12-10", KnessetNum=26))
+    assert list(result.roles) == [1, 2] and [line.split(",")[0] for line in result.still_open] == ["row 1"]
+
+
+def test_before_the_first_knesset_only_the_government_counts():
+    def then(id_, position, **more):
+        return row(id_, position, "1948-05-14", "1949-02-14", **more) | {"KnessetNum": 0}
+    rows = [then(1, 43), then(2, 54, FactionID=1, FactionName="א"), then(3, 42, CommitteeID=1),
+            then(4, 39, DutyDesc="שר האוצר", GovMinistryID=5, GovMinistryName="משרד האוצר", GovernmentNum=0), row(5, 43) | {"KnessetNum": None}]
+    result = place(rows, POSITION_NAMES, COMMITTEES)
+    assert (list(result.roles), result.service, result.factions) == ([4], {}, {})
+    assert "without the number of a Knesset" in result.left_out[0]
+    assert result.left_out[1:] == ["3 rows of the council before the first Knesset, all but its government's"]
+
+
+async def test_everyone_is_stored_and_a_second_read_changes_nothing(db):
+    await write_roles(db, older(row(1, 43, "2021-05-01", "2022-01-01"), row(2, 42, "2021-05-01", "2022-01-01", CommitteeID=90)))
+    await db.commit()
+    everyone = [r for n in range(1, 401) for r in (
+        row(n, 43, "2021-05-01", "2022-01-01", PersonID=n), belonged(1000 + n, "2021-05-01", "2022-01-01", PersonID=n))]
+    everyone += [row(2000 + n, 42, "2021-05-01", "2022-01-01", CommitteeID=90, PersonID=n) for n in range(1, 101)]
+    everyone += [row(2, 42, "2021-05-01", "2022-01-01", CommitteeID=90)]
+    # From one person to many isn't a fault.
+    assert await write_roles(db, older(*everyone)) == {"roles": 101, "new": 100, "changed": 0, "gone": 0}
+    await db.commit()
+
+    async def all_rows():
+        return [(await db.execute(select(model.__table__).order_by(model.__table__.c.id))).all() for model in (Person, EarlierService, EarlierFaction, Role)]
+    stored = await all_rows()
+    assert [len(rows) for rows in stored] == [400, 400, 400, 101]
+    assert (stored[1][0].term, stored[2][0].faction_name) == (24, "סיעה ישנה")
+    assert await write_roles(db, older(*everyone)) == {"roles": 101, "new": 0, "changed": 0, "gone": 0}
+    await db.commit()
+    assert await all_rows() == stored
+
+
+@pytest.mark.parametrize("position", [43, 54, 42])
+async def test_when_one_part_lacks_too_much_nothing_of_the_read_is_written(db, position):
+    rows = [r for n in range(1, 101) for r in (
+        row(n, 43, "2021-05-01", "2022-01-01", PersonID=n), belonged(1000 + n, "2021-05-01", "2022-01-01", PersonID=n),
+        row(2000 + n, 42, "2021-05-01", "2022-01-01", CommitteeID=90, PersonID=n))]
+    await write_roles(db, older(*rows))
+    await db.commit()
+    fewer = [r | {"FinishDate": day("2022-02-01")} for r in rows if r["PositionID"] != position or r["Id"] % 1000 > 3]
+    with pytest.raises(TooManyGone, match="3 of 100"):
+        await write_roles(db, older(*fewer))
+    # Even if someone went on and committed.
+    await db.commit()
+    for model in (EarlierService, EarlierFaction, Role):
+        assert (await db.execute(select(func.count(), func.max(model.end_date)).select_from(model))).one() == (100, date(2022, 1, 1))
+    assert await db.scalar(select(func.count()).select_from(RoleRead)) == 1
+
+
+def as_in_the_feed(id_, **changes):
+    """A row that we correct, as the feed had it."""
+    known = CORRECTIONS[id_]
+    in_committee = id_ == 16524
+    fields = {
+        "PersonID": known.person_id, "DutyDesc": known.title, "StartDate": day(known.start),
+        "FinishDate": None if known.end == date.max else day(known.end), "KnessetNum": 24, "KNS_Person": MAN,
+    } | changes
+    position = 42 if in_committee else 40 if (known.shown or "").startswith("סגנ") or id_ in (4109, 22825) else 39
+    given = {"CommitteeID": 1} if in_committee else {"GovMinistryID": known.ministry_id or 5, "GovMinistryName": "משרד", "GovernmentNum": 34}
+    return row(id_, position) | given | fields
+
+
+def test_the_reviewed_rows_of_the_past():
+    ids = [id_ for id_, known in CORRECTIONS.items() if known.shown or known.left_out or known.ended_on or known.ministry_id == 1077]
+    result = read(*map(as_in_the_feed, ids))
+    assert len(ids) == len(result.corrections) == 21 and not any("LOOK AGAIN" in line for line in result.corrections)
+    assert 16524 not in result.roles and not result.left_out and not result.odd_titles
+    assert {id_: role["title"] for id_, role in result.roles.items() if CORRECTIONS[id_].shown} == {
+        id_: known.shown for id_, known in CORRECTIONS.items() if known.shown}
+    assert {id_ for id_, role in result.roles.items() if role["acting"]} == {23282, 23726, 30176}
+    assert result.roles[22425]["end_date"] == date(1969, 11, 17)
+    assert result.roles[23726]["end_date"] == date(2021, 4, 8)
+    # Everything else keeps the feed's days.
+    assert all(role["end_date"] == CORRECTIONS[id_].end for id_, role in result.roles.items() if id_ not in (22425, 23726, 30176))
+    assert {role["ministry_id"] for id_, role in result.roles.items() if CORRECTIONS[id_].ministry_id == 1077} == {1303}
+
+
+def test_a_reviewed_row_that_the_feed_has_changed_is_said():
+    result = read(as_in_the_feed(16524, FinishDate=day("2014-01-01")), as_in_the_feed(4109, DutyDesc="סגן שר התיירות"),
+                  as_in_the_feed(23726, FinishDate=day("2021-04-07")))
+    assert all("LOOK AGAIN" in line for line in result.corrections) and list(result.roles) == [4109, 23726]
+    assert result.roles[23726]["end_date"] == date(2021, 4, 7)
+
+
+async def test_one_post_that_the_feed_has_twice_is_one(db):
+    twin = as_in_the_feed(18051, GovMinistryName="משרד ההסברה")
+    await write_roles(db, older(twin, twin | {"Id": 17291, "GovMinistryID": 1303, "GovMinistryName": "המשרד לנושאים אסטרטגיים והסברה"}))
+    await db.commit()
+    assert len(history(await db.scalars(select(Role)))) == 1
+    assert [m.name for m in await db.scalars(select(Ministry))] == ["המשרד לנושאים אסטרטגיים והסברה"]
+
+
+async def test_a_title_is_no_ministry_and_a_ministry_has_the_name_of_its_time(db):
+    await write_roles(db, older(minister(1, "המשנה לראש הממשלה", "2005-01-10", "2005-11-23", ministry=1392, name="המשנה לראש הממשלה", government=30),
+                                minister(2, "שר האנרגיה", "2015-05-14", "2019-04-30", ministry=1202, name="משרד האנרגיה והמים", government=34)))
+    await db.commit()
+    assert {h.title: h.ministry_name for h in history(await db.scalars(select(Role)))} == {
+        "המשנה לראש הממשלה": None, "שר האנרגיה": "משרד האנרגיה"}
+
+
+async def test_the_stand_ins_of_2021_at_water_and_social_equality(db):
+    water, equality = dict(GovMinistryID=1203, GovMinistryName="משרד האנרגיה"), dict(GovMinistryID=1295, GovMinistryName="המשרד לשוויון חברתי")
+    result = older(*(as_in_the_feed(id_, GovernmentNum=35, **ministry) for id_, ministry in (
+        (23502, water), (23722, water), (24044, water), (23504, equality), (23726, equality))))
+    assert not any("LOOK AGAIN" in line for line in result.corrections)
+    await write_roles(db, result)
+    await db.commit()
+    held = {pid: history(await db.scalars(select(Role).where(Role.person_id == pid))) for pid in (477, 23568)}
+    assert [(h.title, str(h.start), str(h.end), h.at_the_latest, h.ministry_name) for own in held.values() for h in own] == [
+        ("שר משאבי המים", "2021-05-03", "2021-06-13", False, None),
+        ("ממלא מקום שר משאבי המים", "2021-01-08", "2021-03-27", False, None),
+        ("ממלא מקום השרה לשוויון חברתי", "2021-01-08", "2021-04-08", False, "המשרד לשוויון חברתי")]

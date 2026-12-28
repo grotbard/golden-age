@@ -24,7 +24,8 @@ from sqlalchemy import delete, select
 
 from app.configuration import DatabaseSettings, settings
 from app.db import DatabaseHandler
-from app.models import MEMBERS, Person, Picture, PictureFile
+from app.models import Person, Picture, PictureFile
+from app.people import HAS_PAGE
 from app.parties import PARTIES
 from app.pictures import LICENCES, NAMELESS
 from scripts.target import add_target, confirm_target
@@ -116,7 +117,7 @@ async def main(folder: Path, write: bool) -> int:
         handler = DatabaseHandler(DatabaseSettings(url=settings.database.url))
         try:
             async with handler.session() as db, db.begin():
-                members = set(await db.scalars(select(Person.id).where(MEMBERS)))
+                members = set(await db.scalars(select(Person.id).where(HAS_PAGE)))
                 unknown = {p.person_id for p in pictures if p.person_id} - members
                 need(not unknown, f"no such members in this database: {sorted(unknown)}")
                 if write:
