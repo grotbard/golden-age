@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, Navigate, useSearchParams } from 'react-router'
 import { Notice } from '../components/Consent'
 import { LoadError } from '../components/Notes'
-import { googleLoginUrl } from '../lib/api'
+import { joinUrl } from '../lib/api'
 import { goWithout } from '../lib/browserViews'
 import { formatDate } from '../lib/format'
 import { clearListState } from '../lib/listState'
@@ -13,6 +13,7 @@ import { useTitle } from '../lib/useTitle'
 const MESSAGES: Record<string, string> = {
   cancelled: 'הכניסה עם Google בוטלה.',
   failed: 'הכניסה עם Google לא הצליחה. אפשר לנסות שוב.',
+  read_first: 'עוד לא נכנסת. הנוסח שכאן התעדכן, או שעוד לא אישרת אותו. אפשר לקרוא אותו וללחוץ שוב על „להמשיך עם Google”.',
 }
 
 const WITH_ACCOUNT = [
@@ -73,7 +74,7 @@ export function LoginPage() {
           : googleEnabled ? (
             <>
               <p id="agreeing" className="mb-3">{config?.joining}</p>
-              <a className="btn-primary w-full justify-center text-center" href={googleLoginUrl} aria-describedby="agreeing">להמשיך עם Google</a>
+              <a className="btn-primary w-full justify-center text-center" href={joinUrl(config?.joining_version ?? null)} aria-describedby="agreeing">להמשיך עם Google</a>
             </>
           )
           : <p>ההצטרפות עוד לא פתוחה. האתר עובד במלואו גם בלי חשבון.</p>}

@@ -78,11 +78,12 @@ function Account() {
 
           <section className="mt-10 border-t-2 border-ink pt-5">
             <h2 className="text-heading">ההסכמות</h2>
-            {all.consents.length === 0 ? <p className="mt-3">לא נתת הסכמה לשמור תשובות.</p> : (
+            {!all.consents.some((c) => c.kind === 'answers') && <p className="mt-3">לא נתת הסכמה לשמור תשובות.</p>}
+            {all.consents.length > 0 && (
               <ul className="mt-3 space-y-1">
                 {all.consents.map((c) => (
-                  <li key={c.given_at}>
-                    שמירת התשובות: ניתנה ב־{formatMoment(c.given_at)}{c.withdrawn_at && `, בוטלה ב־${formatMoment(c.withdrawn_at)}`}
+                  <li key={c.kind + c.given_at}>
+                    {c.kind === 'joining' ? 'פתיחת החשבון' : 'שמירת התשובות'}: ניתנה ב־{formatMoment(c.given_at)}{c.withdrawn_at && `, בוטלה ב־${formatMoment(c.withdrawn_at)}`}
                   </li>
                 ))}
               </ul>

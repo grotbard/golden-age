@@ -319,6 +319,18 @@ Answers are kept in an account only after consent, and encrypted (`app/sealing.p
 `GOLDEN_SECURITY__ANSWERS_KEY` and all of `GOLDEN_OPERATOR__*`; `app/consent.py` has the text people
 agree to. The names of all tables about citizens begin with `citizen`.
 
+Accounts are only for people aged 18 and over. When the site's owner learns that one belongs to someone
+younger, the owner deletes it by hand, with `psql` in a terminal of their own and never through an AI agent.
+This also keeps a restored backup from bringing it back. It must say `INSERT 0 1`; any other number means
+that another account has the same address, or none has, so run `ROLLBACK;` instead of `COMMIT;`:
+
+```sql
+BEGIN;
+WITH gone AS (DELETE FROM citizens WHERE email = 'address@example.com' RETURNING id)
+INSERT INTO citizen_deletions (citizen_id, what, deleted_at) SELECT id, 'account', now() FROM gone;
+COMMIT;
+```
+
 The home page explains the site with one law. Set `GOLDEN_EXAMPLE_BILL` to the
 Knesset bill id of an analysed law to choose it; without one the page has no example.
 

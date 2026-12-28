@@ -15,7 +15,7 @@ from sqlalchemy import func, select, text
 from app import security
 from app.configuration import settings
 from app.consent import consent_version
-from app.models import Citizen, CitizenAnswers
+from app.models import Citizen, CitizenAnswers, CitizenConsent
 from app.routers import auth as auth_router
 
 VIEWS = {"economy": {"position": -2, "importance": 1}}
@@ -51,9 +51,9 @@ def google(monkeypatch, storing):
     return fake
 
 
-async def sign_in(client) -> str:
-    """The whole way round, and how it ended."""
-    start = await client.get("/api/auth/google/login")
+async def sign_in(client, agreed=True) -> str:
+    """The whole way round, and how it ended. `agreed`: by the button beside the text."""
+    start = await client.get("/api/auth/google/login", params={"agreed": consent_version()} if agreed else None)
     state = parse_qs(urlsplit(start.headers["location"]).query)["state"][0]
     back = await client.get(f"/api/auth/google/callback?code=c&state={state}")
     return back.headers["location"].removeprefix(f"{settings.frontend_url}/login?login=")
@@ -101,6 +101,42 @@ async def test_the_same_email_never_opens_another_persons_account(client, google
     google.claims.update(sub="g1", email="new@example.com")
     assert await sign_in(client) == "ok"
     assert (await client.get("/api/profile")).json()["positions"] == VIEWS
+
+
+async def test_records_the_click_that_opened_the_account_once_for_each_text(client, google, db, monkeypatch):
+    async def recorded():
+        return [(c["kind"], c["version"], c["withdrawn_at"]) for c in (await client.get("/api/auth/me/everything")).json()["consents"]]
+    first = consent_version()
+    assert (await client.get("/api/auth/config")).json()["joining_version"] == first
+    for _ in range(2):
+        assert await sign_in(client) == "ok"
+    assert await recorded() == [("joining", first, None)]
+    # Signing in again to delete the account shows no text, so it records nothing.
+    monkeypatch.setattr(settings.operator, "host_company", "אחרת")
+    assert await sign_in(client, agreed=False) == "ok"
+    assert len(await recorded()) == 1
+    assert await sign_in(client) == "ok"
+    assert await recorded() == [("joining", first, None), ("joining", consent_version(), None)]
+    # It isn't a consent to keep answers, and withdrawing that one leaves it.
+    assert (await client.put("/api/profile", json=said())).json()["ask_again"] is False
+    await client.delete("/api/profile")
+    assert [(kind, bool(gone)) for kind, _, gone in await recorded()] == [("joining", False), ("joining", False), ("answers", True)]
+    assert (await client.delete("/api/auth/me")).status_code == 204
+    assert await db.scalar(select(func.count()).select_from(CitizenConsent)) == 0
+
+
+async def test_opens_no_account_without_the_text_as_it_is_now(client, google, db, monkeypatch):
+    assert await sign_in(client, agreed=False) == "read_first"
+    old = await client.get("/api/auth/google/login?agreed=2-old")
+    assert old.headers["location"].endswith("/login?login=read_first")
+    # Changed while they were at Google.
+    start = await client.get("/api/auth/google/login", params={"agreed": consent_version()})
+    monkeypatch.setattr(settings.operator, "host_company", "אחרת")
+    state = parse_qs(urlsplit(start.headers["location"]).query)["state"][0]
+    back = await client.get(f"/api/auth/google/callback?code=c&state={state}")
+    assert back.headers["location"].endswith("/login?login=read_first")
+    assert await db.scalar(select(func.count()).select_from(Citizen)) == 0
+    assert (await client.get("/api/auth/me")).status_code == 401
 
 
 async def test_signing_in_saves_no_views(client, google, db):

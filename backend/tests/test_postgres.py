@@ -15,14 +15,14 @@ from pathlib import Path
 import httpx
 import pytest
 from pydantic import SecretStr
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.configuration import DatabaseSettings, settings
 from app.db import DatabaseHandler, set_db_handler
 from app.knesset import write_laws
 from app.main import app
-from app.models import Citizen
+from app.models import Citizen, CitizenDeletion, Deleted
 from app.security import create_session_token
 from app.sync import only_one, run_roles
 
@@ -69,6 +69,22 @@ async def owner(handler, monkeypatch):
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test", headers={"X-Admin-Key": KEY}) as client:
         yield client
+
+
+async def test_the_owners_way_to_delete_an_account_works_as_the_readme_says(handler):
+    readme = (Path(__file__).parents[2] / "README.md").read_text()
+    command = readme.split("```sql\nBEGIN;\n", 1)[1].split("COMMIT;", 1)[0]
+    async with handler.session() as db:
+        db.add_all([Citizen(google_sub="a", email="address@example.com"), Citizen(google_sub="b", email="other@example.com")])
+        await db.flush()
+        await db.execute(text("INSERT INTO citizen_consents (citizen_id, kind, version, given_at) SELECT id, 'joining', 'v', now() FROM citizens"))
+        await db.commit()
+    async with handler.engine.begin() as connection:
+        assert (await connection.execute(text(command))).rowcount == 1
+    assert await rows(handler, "SELECT email FROM citizens") == [("other@example.com",)]
+    assert await rows(handler, "SELECT count(*) FROM citizen_consents") == [(1,)]
+    async with handler.session() as db:
+        assert [d.what for d in await db.scalars(select(CitizenDeletion))] == [Deleted.account]
 
 
 async def rows(handler, query: str) -> list[tuple]:
