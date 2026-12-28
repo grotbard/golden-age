@@ -18,6 +18,8 @@ PAUSE = 1.5
 TRIES = (10, 30, 60, 300, 900, 1800, 3600)
 # While the site itself asks the feed, we don't. Seconds before we look again.
 BUSY = 60
+# The same wrong page so many times isn't an accident.
+WRONG = 3
 # It holds this file then: backend/app/feed_lock.py has the same one.
 FEED_LOCK = "/tmp/golden-age-feed.lock"
 
@@ -121,7 +123,10 @@ class Feed:
 
     async def page(self, table: Table, *, place: list | None = None, only: str | None = None, last_first: bool = False,
                    size: int = PAGE, fields: list[str] | None = None) -> Page:
-        """Rows in the order of the key. `fields`: only these; None asks for all, also those that are new to us."""
+        """Rows in the order of the key. `fields`: only these; None asks for all, also those that are new to us.
+
+        The feed's keys aren't always unique. So a page that isn't the last comes without the rows of its
+        last key: another row with it may be on the next page, and going on after the key would miss it."""
         filters = [f"({one})" for one in (only, place and after(table, place)) if one]
         query = {"$orderby": ",".join(f"{k} desc" if last_first else k for k in table.key), "$top": str(size), "$count": "true"}
         if filters:
@@ -136,15 +141,20 @@ class Feed:
                 keys = [tuple(row[k] for k in table.key) for row in page.rows]
             except (ValueError, KeyError, TypeError) as exc:
                 raise Refused(f"{table.name}: the answer isn't a page of the feed") from exc
-            wrong = len(keys) != min(page.left, size) or len(set(keys)) != len(keys)
+            wrong = len(keys) != min(page.left, size)
             if table.by_number:
                 wrong |= keys != sorted(keys, reverse=last_first) or bool(place and keys and keys[0][0] <= place[0])
             if wrong or (place and tuple(place) in keys):
                 raise ValueError(f"a wrong page, {len(keys)} rows of {page.left}")
+            if size == PAGE and page.left > size:
+                page = Page(page.left, [row for row, key in zip(page.rows, keys) if key != keys[-1]])
+                if not page.rows:
+                    raise Stopped(f"{table.name}: {size} rows have the same key")
             return page
         return await self._ask(table.name, query, read)
 
     async def _ask[T](self, path: str, query: dict[str, str], read: Callable[[httpx.Response], T]) -> T:
+        wrong = 0
         for pause in (*TRIES, None):
             while self.busy():
                 await self.wait(BUSY)
@@ -162,11 +172,11 @@ class Feed:
             except httpx.TransportError as exc:
                 problem = type(exc).__name__
             except ValueError as exc:
-                problem = str(exc)
+                problem, wrong = str(exc), wrong + 1
             if self.failed:
                 await self.failed(f"{path}: {problem}")
-            if pause is None:
-                raise Stopped(f"{path}: {problem}, {len(TRIES) + 1} times")
+            if pause is None or wrong == WRONG:
+                raise Stopped(f"{path}: {problem}, {wrong if wrong == WRONG else len(TRIES) + 1} times")
             print(f"{path}: {problem}, again in {pause} s", flush=True)
             await self.wait(pause)
         raise AssertionError

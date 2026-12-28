@@ -35,6 +35,9 @@ async def report(store: Store) -> list[str]:
             "SELECT coalesce(sum(changed), 0) AS changed, coalesce(sum(silent), 0) AS silent, coalesce(sum(returned), 0) AS returned,"
             " count(*) FILTER (WHERE kind IN ('all', 'file') AND ended_at IS NOT NULL) AS whole,"
             " max(ended_at) FILTER (WHERE kind <> 'sample') AS last, bool_or(ended_at IS NULL AND kind = 'all') AS open FROM archive.passes WHERE name = $1", name)
+        # Only the same row again: with rows that differ, the table isn't complete.
+        repeated = await db.fetchval(
+            "SELECT repeated FROM archive.passes WHERE name = $1 AND kind = 'all' AND ended_at IS NOT NULL ORDER BY id DESC LIMIT 1", name) or 0
         counted, at = table["counted"], table["counted_at"]
         if table["gone_since"]:
             state = f"the feed doesn't name it any more since {_day(table['gone_since'])}"
@@ -46,7 +49,7 @@ async def report(store: Store) -> list[str]:
             state = "not begun"
         elif not sums["whole"]:
             state = f"NOT COMPLETE, {here:,} of {counted:,} rows"
-        elif here == counted:
+        elif here + repeated == counted:
             state = f"complete on {_day(at)}"
         else:
             state = f"NOT COMPLETE, the feed had {counted:,} rows on {_day(at)}"
@@ -55,7 +58,7 @@ async def report(store: Store) -> list[str]:
             line += ", being read again"
         if sums["last"]:
             line += f", last read {_day(sums['last'])}"
-        for what, count in (("changed", sums["changed"]), ("of them without a new date", sums["silent"]), ("came back", sums["returned"]), ("gone", gone)):
+        for what, count in (("changed", sums["changed"]), ("of them without a new date", sums["silent"]), ("came back", sums["returned"]), ("came twice and are kept once", repeated), ("gone", gone)):
             if count:
                 line += f", {count:,} {what}"
         if table["held_back"]:

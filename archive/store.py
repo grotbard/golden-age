@@ -49,6 +49,7 @@ CREATE TABLE archive.passes (       -- one read of one table
     silent bigint NOT NULL DEFAULT 0,   -- of those: without a new LastUpdatedDate
     filled bigint NOT NULL DEFAULT 0,   -- only had new fields
     returned bigint NOT NULL DEFAULT 0,
+    repeated bigint NOT NULL DEFAULT 0, -- the same row under the same key again, kept once
     gone bigint NOT NULL DEFAULT 0
 );
 CREATE UNIQUE INDEX one_open_pass ON archive.passes (name) WHERE ended_at IS NULL AND kind IN ('all', 'since');
@@ -217,16 +218,25 @@ class Store:
             place = [clean(page.rows[-1][k]) for k in table.key] if page.rows else one["place"]
             return await self.db.fetchrow(
                 "UPDATE archive.passes SET place = $2, pages = pages + 1, seconds = seconds + $3, new = new + $4, changed = changed + $5,"
-                " silent = silent + $6, filled = filled + $7, returned = returned + $8 WHERE id = $1 RETURNING *",
-                one["id"], place, seconds, *(tally[k] for k in ("new", "changed", "silent", "filled", "returned")))
+                " silent = silent + $6, filled = filled + $7, returned = returned + $8, repeated = repeated + $9 WHERE id = $1 RETURNING *",
+                one["id"], place, seconds, *(tally[k] for k in ("new", "changed", "silent", "filled", "returned", "repeated")))
 
     async def _rows(self, table: Table, rows: list[dict], at: datetime) -> Counter:
         tally, where = Counter(), f'feed."{table.name}"'
         out = self.left_out.get(table.name, frozenset())
-        came = {self._id(table, clean(row)): {k: v for k, v in row.items() if k not in out} for row in rows}
-        given = {id_: clean(row) for id_, row in came.items()}
+        by_key: dict[int | str, list[dict]] = {}
+        for row in rows:
+            by_key.setdefault(self._id(table, clean(row)), []).append({k: v for k, v in row.items() if k not in out})
         kind = "bigint" if table.by_number else "text"
-        had = {row["id"]: row for row in await self.db.fetch(f"SELECT * FROM {where} WHERE id = ANY($1::{kind}[])", [*given])}
+        had = {row["id"]: row for row in await self.db.fetch(f"SELECT * FROM {where} WHERE id = ANY($1::{kind}[])", [*by_key])}
+        came = {}
+        for id_, twins in by_key.items():
+            # Of rows that differ, the one that we have, so that it doesn't change with every read.
+            came[id_] = min(twins, key=lambda row: (id_ not in had or clean(row) != had[id_]["row"], json.dumps(row, sort_keys=True)))
+            tally["repeated"] += sum(row == came[id_] for row in twins) - 1
+            if other := sorted({k for row in twins for k in row if row[k] != came[id_].get(k, ...)}):
+                await self.problem(f"{table.name} {id_}: the feed has different rows with this key, and only one is kept. They differ in {', '.join(other)}")
+        given = {id_: clean(row) for id_, row in came.items()}
         fresh, seen, told = [], [], []
         for id_, row in given.items():
             updated, old = moment(row.get("LastUpdatedDate")), had.get(id_)

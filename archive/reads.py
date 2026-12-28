@@ -19,7 +19,8 @@ AT_ONCE = 9
 
 
 def pages_of(rows: int | None) -> int:
-    return max(1, -(-(rows or 0) // PAGE))
+    # A page that isn't the last keeps one row less: see Feed.page.
+    return max(1, 1 - (-((rows or 0) - PAGE) // (PAGE - 1)))
 
 
 class Reader:
@@ -42,7 +43,7 @@ class Reader:
             one, done = await self.store.save(table, one, page, time.monotonic() - begun), done + 1
             if whole:
                 await self.store.counted(table.name, page.left)
-            left = max(page.left - PAGE, 0)
+            left = page.left - len(page.rows)
             print(f"{table.name}: page {one['pages']}, {left} rows to go", flush=True)
             if not left or one["pages"] == one["most_pages"]:
                 counted = None

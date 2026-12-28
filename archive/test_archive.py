@@ -23,7 +23,7 @@ def asked(feed, name):
 async def test_reads_every_table_to_its_end(do, feed, sql):
     code, said = await do("first")
     # The last one counts again, since a long read began long ago.
-    assert code == 0 and asked(feed, "KNS_Vote") == [None, "(Id gt 300)", "(Id gt 600)", None] and asked(feed, "KNS_Position") == [None]
+    assert code == 0 and asked(feed, "KNS_Vote") == [None, "(Id gt 297)", "(Id gt 594)", None] and asked(feed, "KNS_Position") == [None]
     assert do.waits == [PAUSE] * len(feed.asked), "a pause before every request"
     assert "KNS_Vote: 250 rows, complete on" in said and "KNS_Position: 3 rows, complete on" in said and "Left out: no field" in said
     row, updated = (await sql('SELECT row::text, last_updated::text FROM feed."KNS_Vote" WHERE id = 3'))[0]
@@ -36,11 +36,11 @@ async def test_a_read_that_is_stopped_goes_on_from_its_place(do, feed, sql):
     feed.wrong[5] = KeyboardInterrupt()
     with pytest.raises(KeyboardInterrupt):
         await do("first")
-    assert await sql('SELECT count(*) FROM feed."KNS_Vote"') == [(200,)]
-    assert "KNS_Vote: 200 rows, NOT COMPLETE, 200 of 250 rows" in (await do("report"))[1]
+    assert await sql('SELECT count(*) FROM feed."KNS_Vote"') == [(198,)]
+    assert "KNS_Vote: 198 rows, NOT COMPLETE, 198 of 250 rows" in (await do("report"))[1]
     feed.asked.clear()
     code, said = await do("first")
-    assert code == 0 and asked(feed, "KNS_Vote") == ["(Id gt 600)", None] and not asked(feed, "KNS_Position") and "250 rows, complete" in said
+    assert code == 0 and asked(feed, "KNS_Vote") == ["(Id gt 594)", None] and not asked(feed, "KNS_Position") and "250 rows, complete" in said
 
 
 async def test_a_page_is_saved_with_its_place_or_not_at_all(do, feed, sql):
@@ -49,7 +49,7 @@ async def test_a_page_is_saved_with_its_place_or_not_at_all(do, feed, sql):
     await sql("CREATE TRIGGER no BEFORE UPDATE ON archive.passes FOR EACH ROW EXECUTE FUNCTION no()")
     code, said = await do("first")
     assert code == 1 and "STOPPED: no" in said
-    assert await sql('SELECT count(*) FROM feed."KNS_Vote"') == [(100,)]
+    assert await sql('SELECT count(*) FROM feed."KNS_Vote"') == [(99,)]
 
 
 @pytest.mark.parametrize("answer", [
@@ -60,7 +60,7 @@ async def test_a_refusal_stops_it_at_once(do, feed, sql, answer):
     feed.wrong[4] = answer
     code, said = await do("first")
     assert code == 1 and "STOPPED" in said and len(feed.asked) == 4 and set(do.waits) == {PAUSE}
-    assert await sql('SELECT count(*) FROM feed."KNS_Vote"') == [(100,)]
+    assert await sql('SELECT count(*) FROM feed."KNS_Vote"') == [(99,)]
     assert "STOPPED" in (await sql("SELECT what FROM archive.problems"))[0][0]
 
 
@@ -197,10 +197,10 @@ async def test_the_trial_keeps_to_its_pages_and_goes_on(do, feed, sql):
         await do("trial", "--pages", 20)
     code, said = await do("trial", "--pages", 20)
     assert code == 0 and (await sql("SELECT sum(pages) FROM archive.passes"))[0][0] <= 20
-    assert "KNS_Vote: 250 rows, complete" in said and "KNS_Result: 1,050 rows, NOT COMPLETE, 1,050 of 5,000 rows" in said
+    assert "KNS_Vote: 250 rows, complete" in said and "KNS_Result: 1,042 rows, NOT COMPLETE, 1,042 of 5,000 rows" in said
     assert "bytes a row with its index" in said and "when everything is read" in said and "Time: 15 pages" in said
     # The start, the middle and the end.
-    assert await sql('SELECT min(id), max(id) FROM feed."KNS_Result" WHERE id BETWEEN 7000 AND 13000') == [(7503, 9600)]
+    assert await sql('SELECT min(id), max(id) FROM feed."KNS_Result" WHERE id BETWEEN 7000 AND 13000') == [(7503, 9579)]
     before = len(feed.asked)
     await do("trial", "--pages", 20)
     assert len(feed.asked) == before + 1, "it is over"
@@ -459,3 +459,31 @@ def test_what_we_really_leave_out():
                         "KNS_LawCorrections": {"LastUpdatedBy"}, "KNS_IsraelLawLawCorrections": {"LastUpdatedBy"}}
     assert NEVER == LOBBYISTS
     assert len(MAY_READ) == 46 and not MAY_READ & NEVER and LEFT_OUT.keys() <= MAY_READ
+
+
+@pytest.mark.parametrize("at", [50, 98, 99])
+async def test_a_key_that_comes_twice(do, feed, sql, at):
+    """Also when the two are on both sides of the end of a page."""
+    votes = feed.rows("KNS_Vote")
+    votes.insert(at, dict(votes[at]))
+    code, said = await do("first")
+    assert code == 0 and "KNS_Vote: 250 rows, complete" in said and "1 came twice and are kept once" in said and "Problems and news: 0" in said
+    said = (await do("again"))[1]
+    assert "KNS_Vote: 250 rows, complete" in said and "changed" not in said
+    assert (await do("verify", "--rows", 253))[0] == 0
+
+
+async def test_different_rows_with_one_key_are_named_and_the_table_isnt_complete(do, feed, sql):
+    votes = feed.rows("KNS_Vote")
+    votes.insert(99, votes[99] | {"Name": "אחרת"})
+    code, said = await do("first")
+    assert code == 0 and "KNS_Vote: 250 rows, NOT COMPLETE" in said
+    assert "KNS_Vote 300: the feed has different rows with this key, and only one is kept. They differ in Name" in said
+    votes[99], votes[100] = votes[100], votes[99]
+    assert "changed" not in (await do("again"))[1], "whichever comes first"
+
+
+async def test_a_page_that_stays_wrong_is_not_asked_for_eight_times(do, feed):
+    feed.wrong = {n: httpx.Response(200, json={"@odata.count": 5, "value": [{"Id": 3}]}) for n in range(2, 12)}
+    code, said = await do("first", "--table", "KNS_Vote")
+    assert code == 1 and "a wrong page, 1 rows of 5, 3 times" in said and len(asked(feed, "KNS_Vote")) == 3
