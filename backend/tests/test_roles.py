@@ -6,7 +6,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.models import EarlierFaction, EarlierService, Ministry, MinistryId, Person, Role, RoleKind, RoleRead, ServicePeriod
 from app.role_history import history, in_government, main_role
-from app.role_corrections import CORRECTIONS, SPELLING, ends_at_the_latest, missing, spelled
+from app.role_corrections import CORRECTIONS, SPELLING, missing, spelled
 from app.roles import FIRST_NAME, KINDS, POSITIONS, SAME_MINISTRY, SHARED_NAMES, TooManyGone, ministry_key, place, write_roles
 
 from .test_sync import Feed
@@ -108,7 +108,7 @@ def test_titles():
         "ממלאת מקום ראש הממשלה": minister(15, "ממלאת מקום  ראש הממשלה ", position=51),
         "מילוי מקום של ראש הממשלה": minister(16, None, position=51),
         "סגן שרת החינוך": minister(17, "סגן שרת החינוך ", position=40),
-        "יושב–ראש הכנסת": row(9, 122, DutyDesc="יושב-ראש הכנסת"),
+        "יושב-ראש הכנסת": row(9, 122, DutyDesc="יושב-ראש הכנסת"),
         "סגן שר": minister(10, "משהו אחר", position=40),
         "שר הבריאות": minister(11, "שר משרד הבריאות"),
         "ממלאת מקום שרת החינוך": minister(12, "ממלאת מקום שרת משרד החינוך"),
@@ -584,7 +584,17 @@ async def test_an_alternate_prime_minister_has_one_role_under_one_name(db):
 def test_an_acting_minister_whose_two_rows_end_by_one_day():
     result = read(*(closed(id_, government=35) for id_ in (23505, 23692, 23713)))
     assert {id_: r["end_date"] for id_, r in result.roles.items()} == {23505: date(2021, 4, 1), 23713: date(2021, 4, 12)}
-    assert all("3290" not in line and "24(ג)" in line for line in result.corrections)
+    assert all("gov.il/he/pages/gov35" in line and "at the latest" not in line for line in result.corrections)
+
+
+def test_a_stand_in_that_started_later_and_one_that_ended_later_than_the_feed_says():
+    result = read(closed(23503, government=35), closed(23721, government=35), closed(30176))
+    assert {id_: (str(r["start_date"]), str(r["end_date"])) for id_, r in result.roles.items()} == {
+        23503: ("2021-01-08", "2021-03-27"), 30176: ("2022-05-15", "2022-08-15")}
+    assert not any("LOOK AGAIN" in line for line in result.corrections)
+    # When the feed changes the row, it isn't made longer any more.
+    changed = read(closed(30176, end="2022-07-01"))
+    assert changed.roles[30176]["end_date"] == date(2022, 7, 1) and "LOOK AGAIN" in changed.corrections[0]
 
 
 async def test_a_role_in_the_wrong_ministry_or_government(db):
@@ -705,15 +715,15 @@ def as_in_the_feed(id_, **changes):
 def test_the_reviewed_rows_of_the_past():
     ids = [id_ for id_, known in CORRECTIONS.items() if known.shown or known.left_out or known.ended_on or known.ministry_id == 1077]
     result = read(*map(as_in_the_feed, ids))
-    assert len(ids) == len(result.corrections) == 20 and not any("LOOK AGAIN" in line for line in result.corrections)
+    assert len(ids) == len(result.corrections) == 21 and not any("LOOK AGAIN" in line for line in result.corrections)
     assert 16524 not in result.roles and not result.left_out and not result.odd_titles
     assert {id_: role["title"] for id_, role in result.roles.items() if CORRECTIONS[id_].shown} == {
         id_: known.shown for id_, known in CORRECTIONS.items() if known.shown}
-    assert {id_ for id_, role in result.roles.items() if role["acting"]} == {23282, 23726}
+    assert {id_ for id_, role in result.roles.items() if role["acting"]} == {23282, 23726, 30176}
     assert result.roles[22425]["end_date"] == date(1969, 11, 17)
-    assert result.roles[23726]["end_date"] == date(2021, 4, 8) and ends_at_the_latest(23726, date(2021, 4, 8))
+    assert result.roles[23726]["end_date"] == date(2021, 4, 8)
     # Everything else keeps the feed's days.
-    assert all(role["end_date"] == CORRECTIONS[id_].end for id_, role in result.roles.items() if id_ not in (22425, 23726))
+    assert all(role["end_date"] == CORRECTIONS[id_].end for id_, role in result.roles.items() if id_ not in (22425, 23726, 30176))
     assert {role["ministry_id"] for id_, role in result.roles.items() if CORRECTIONS[id_].ministry_id == 1077} == {1303}
 
 
@@ -721,7 +731,7 @@ def test_a_reviewed_row_that_the_feed_has_changed_is_said():
     result = read(as_in_the_feed(16524, FinishDate=day("2014-01-01")), as_in_the_feed(4109, DutyDesc="סגן שר התיירות"),
                   as_in_the_feed(23726, FinishDate=day("2021-04-07")))
     assert all("LOOK AGAIN" in line for line in result.corrections) and list(result.roles) == [4109, 23726]
-    assert result.roles[23726]["end_date"] == date(2021, 4, 7) and not ends_at_the_latest(23726, date(2021, 4, 7))
+    assert result.roles[23726]["end_date"] == date(2021, 4, 7)
 
 
 async def test_one_post_that_the_feed_has_twice_is_one(db):
@@ -750,5 +760,5 @@ async def test_the_stand_ins_of_2021_at_water_and_social_equality(db):
     held = {pid: history(await db.scalars(select(Role).where(Role.person_id == pid))) for pid in (477, 23568)}
     assert [(h.title, str(h.start), str(h.end), h.at_the_latest, h.ministry_name) for own in held.values() for h in own] == [
         ("שר משאבי המים", "2021-05-03", "2021-06-13", False, None),
-        ("ממלא מקום שר משאבי המים", "2020-12-27", "2021-03-27", True, None),
-        ("ממלא מקום השרה לשוויון חברתי", "2021-01-08", "2021-04-08", True, "המשרד לשוויון חברתי")]
+        ("ממלא מקום שר משאבי המים", "2021-01-08", "2021-03-27", False, None),
+        ("ממלא מקום השרה לשוויון חברתי", "2021-01-08", "2021-04-08", False, "המשרד לשוויון חברתי")]

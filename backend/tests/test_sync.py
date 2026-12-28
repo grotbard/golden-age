@@ -13,8 +13,8 @@ from app.configuration import settings
 from app.known_validity import KnownValidity
 from app.main import app, lifespan
 from app.models import (
-    BillCounts, Citizen, CitizenAnswers, Decision, DecisionAnalysis, EarlierFaction, EarlierService, FinalVote, KnessetSession, Person, Repeal, Role, RoleRead, Scope, SyncOutcome, SyncRun,
-    Validity, VoteRecord, VoteResult,
+    BillCounts, Citizen, CitizenAnswers, Decision, DecisionAnalysis, EarlierFaction, EarlierService, FactionMembership, FinalVote, KnessetSession,
+    Ministry, Person, Repeal, Role, RoleRead, Scope, ServicePeriod, SyncOutcome, SyncRun, Validity, VoteRecord, VoteResult,
 )
 from app.repeals import KnownRepeal
 from app.sync import failing, next_run_at, run_roles, run_sync
@@ -786,3 +786,23 @@ async def test_the_older_roles_need_nothing_else(client, db):
     result = await run_roles(httpx.AsyncClient(transport=httpx.MockTransport(feed.answer)))
     assert result["covered"][1]["new"] == 1 and result["older"][1]["roles"] == 0
     assert await count(db, EarlierFaction) == 1
+
+
+async def test_no_answer_has_the_day_that_stands_for_an_open_end(feed, db, client):
+    """What still runs is stored until 9999-12-31, which nobody may see."""
+    feed.roles += [
+        feed.role(42, 66, CommitteeID=1),
+        feed.role(40, 39, DutyDesc="שר האוצר", GovMinistryName="משרד האוצר", GovMinistryID=9),
+        feed.role(41, 39, PersonID=2, DutyDesc="שר בלי תיק", GovMinistryName="בלי תיק", GovMinistryID=8)]
+    assert not (await feed.sync()).failed
+    for model in (Role, ServicePeriod, FactionMembership):
+        assert await db.scalar(select(func.max(model.end_date))) == date.max
+    committees = list(await db.scalars(select(Role.committee_id).where(Role.committee_id.is_not(None)).distinct()))
+    ministry = await db.scalar(select(Ministry.id).where(Ministry.name == "משרד האוצר"))
+    paths = ["/api/legislators", "/api/legislators/1", "/api/committees", *[f"/api/committees/{id_}" for id_ in committees],
+             f"/api/ministries/{ministry}", "/api/government/without-a-page",
+             *[f"/api/laws/{(await law(db, bill)).id}/vote" for bill in (1, 2, 3)]]
+    assert committees and ministry
+    for path in paths:
+        answer = await client.get(path)
+        assert answer.status_code == 200 and len(answer.json()) and "9999" not in answer.text, path
