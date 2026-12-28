@@ -711,7 +711,7 @@ def test_the_reviewed_rows_of_the_past():
         id_: known.shown for id_, known in CORRECTIONS.items() if known.shown}
     assert {id_ for id_, role in result.roles.items() if role["acting"]} == {23282, 23726}
     assert result.roles[22425]["end_date"] == date(1969, 11, 17)
-    assert result.roles[23726]["end_date"] == date(2021, 5, 3) and ends_at_the_latest(23726, date(2021, 5, 3))
+    assert result.roles[23726]["end_date"] == date(2021, 4, 8) and ends_at_the_latest(23726, date(2021, 4, 8))
     # Everything else keeps the feed's days.
     assert all(role["end_date"] == CORRECTIONS[id_].end for id_, role in result.roles.items() if id_ not in (22425, 23726))
     assert {role["ministry_id"] for id_, role in result.roles.items() if CORRECTIONS[id_].ministry_id == 1077} == {1303}
@@ -719,9 +719,9 @@ def test_the_reviewed_rows_of_the_past():
 
 def test_a_reviewed_row_that_the_feed_has_changed_is_said():
     result = read(as_in_the_feed(16524, FinishDate=day("2014-01-01")), as_in_the_feed(4109, DutyDesc="סגן שר התיירות"),
-                  as_in_the_feed(23726, FinishDate=day("2021-04-08")))
+                  as_in_the_feed(23726, FinishDate=day("2021-04-07")))
     assert all("LOOK AGAIN" in line for line in result.corrections) and list(result.roles) == [4109, 23726]
-    assert result.roles[23726]["end_date"] == date(2021, 4, 8) and not ends_at_the_latest(23726, date(2021, 4, 8))
+    assert result.roles[23726]["end_date"] == date(2021, 4, 7) and not ends_at_the_latest(23726, date(2021, 4, 7))
 
 
 async def test_one_post_that_the_feed_has_twice_is_one(db):
@@ -738,3 +738,17 @@ async def test_a_title_is_no_ministry_and_a_ministry_has_the_name_of_its_time(db
     await db.commit()
     assert {h.title: h.ministry_name for h in history(await db.scalars(select(Role)))} == {
         "המשנה לראש הממשלה": None, "שר האנרגיה": "משרד האנרגיה"}
+
+
+async def test_the_stand_ins_of_2021_at_water_and_social_equality(db):
+    water, equality = dict(GovMinistryID=1203, GovMinistryName="משרד האנרגיה"), dict(GovMinistryID=1295, GovMinistryName="המשרד לשוויון חברתי")
+    result = older(*(as_in_the_feed(id_, GovernmentNum=35, **ministry) for id_, ministry in (
+        (23502, water), (23722, water), (24044, water), (23504, equality), (23726, equality))))
+    assert not any("LOOK AGAIN" in line for line in result.corrections)
+    await write_roles(db, result)
+    await db.commit()
+    held = {pid: history(await db.scalars(select(Role).where(Role.person_id == pid))) for pid in (477, 23568)}
+    assert [(h.title, str(h.start), str(h.end), h.at_the_latest, h.ministry_name) for own in held.values() for h in own] == [
+        ("שר משאבי המים", "2021-05-03", "2021-06-13", False, None),
+        ("ממלא מקום שר משאבי המים", "2020-12-27", "2021-03-27", True, None),
+        ("ממלא מקום השרה לשוויון חברתי", "2021-01-08", "2021-04-08", True, "המשרד לשוויון חברתי")]

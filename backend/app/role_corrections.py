@@ -101,10 +101,19 @@ def _acting_2025(person_id: int, title: str, ends_on: date, end: date = date(202
         source_url="https://next.obudget.org/i/gov_decisions/c91aff25-2ea9-4d4c-a688-0668c5ecd065")
 
 
-def _acting_2021(person_id: int, title: str, start: date, end: date, ends_on: date, press: str = "", source_url: str = "") -> Correction:
+_THREE_MONTHS = "section 24(ג) of Basic Law: The Government limits it to three months from the day the previous minister left"
+_OWN_MINISTRY = "it was a ministry of its own, and not the ministry of energy"
+_WALLA = dict(
+    press=" Walla wrote on 28 April 2021 that the terms of those who stood in at this ministry and others had expired after three "
+          "months, by the law. It names no days. AI read the article.",
+    source_url="https://www.walla.co.il/news/politics/3432101")
+
+
+def _acting_2021(person_id: int, title: str, start: date, end: date, ends_on: date, press: str, source_url: str,
+                 shown: str | None = None, without_ministry: bool = False) -> Correction:
     return Correction(
-        person_id=person_id, title=title, start=start, end=end, ends_on=ends_on, at_the_latest=True,
-        why="section 24(ג) of Basic Law: The Government limits it to three months from the day the previous minister left",
+        person_id=person_id, title=title, start=start, end=end, ends_on=ends_on, at_the_latest=True, shown=shown,
+        without_ministry=without_ministry, why=_THREE_MONTHS + (f". The feed puts it under energy, but {_OWN_MINISTRY}" if without_ministry else ""),
         basis=f"The day is our own calculation, from the end of the previous minister's role in the feed.{press}",
         source_url=source_url)
 
@@ -112,9 +121,11 @@ def _acting_2021(person_id: int, title: str, start: date, end: date, ends_on: da
 _NEW_KNESSET = date(2021, 4, 6)
 _JUSTICE = dict(
     person_id=_GANTZ, title="ממלא מקום שר המשפטים", ends_on=date(2021, 4, 1),
-    press=" Press reports agree, known to AI from search results only.",
-    source_url="https://www.mako.co.il/news-israel/2021_q2/Article-42d682ab08c8871027.htm")
-_EDUCATION = dict(person_id=_GALANT, title="ממלא מקום שר ההשכלה הגבוהה והמשלימה", ends_on=date(2021, 3, 27))
+    press=" Globes wrote on 22 April 2021 that it expired on 1 April and that the Basic Law allows no longer. AI read the article.",
+    source_url="https://www.globes.co.il/news/article.aspx?did=1001368445")
+_EDUCATION = dict(person_id=_GALANT, title="ממלא מקום שר ההשכלה הגבוהה והמשלימה", ends_on=date(2021, 3, 27), **_WALLA)
+_STEINITZ = dict(person_id=477, title="ממלא מקום שר משאבי המים", ends_on=date(2021, 3, 27), without_ministry=True, **_WALLA)
+_EQUALITY = dict(person_id=23568, ends_on=date(2021, 4, 8), **_WALLA)
 
 
 
@@ -171,11 +182,6 @@ CORRECTIONS = {
         person_id=2513, title="שר במשרד ראש הממשלה", start=date(1969, 3, 17), end=date(1969, 3, 17), ended_on=date(1969, 11, 17),
         why="the feed has it for no time at all, and the next row, 22451, goes on from the later day",
         basis=_in_wikipedia(14), source_url=""),
-    23726: Correction(
-        person_id=23568, title="ממלר מקום השרה לשוויון חברתי", start=date(2021, 4, 6), end=date(2021, 6, 13),
-        shown="ממלא מקום השרה לשוויון חברתי", ends_on=date(2021, 5, 3), at_the_latest=True,
-        why="the title has a typing mistake, and in row 24041 another minister took the ministry on 3 May 2021",
-        basis="The feed itself. The Hebrew Wikipedia ends it on 8 April 2021, and no official document was found.", source_url=""),
     18051: _information(date(2015, 5, 25), date(2019, 4, 30), 17291),
     20340: _information(date(2019, 4, 30), date(2019, 10, 3), 20336),
     20904: _information(date(2019, 10, 3), date(2020, 3, 16), 20906),
@@ -186,7 +192,7 @@ CORRECTIONS = {
     30343: Correction(**_WATER, **_IN_THE_25TH),
     22241: Correction(
         person_id=4397, title="שר משאבי המים", ministry_id=1203, start=date(2020, 5, 17), end=date(2020, 12, 27),
-        without_ministry=True, why="it was a ministry of its own, and not the ministry of energy",
+        without_ministry=True, why=_OWN_MINISTRY,
         basis="Section 4 of government decision 134 of 19 July 2021 closes it by its name. AI read it in a copy.",
         source_url=_DECISION_134),
     32366: _acting_2025(_KATZ, "ממלא מקום שר הבריאות", date(2025, 10, 20)),
@@ -199,7 +205,17 @@ CORRECTIONS = {
     23505: _acting_2021(**_JUSTICE, start=date(2021, 1, 1), end=_NEW_KNESSET),
     23692: _acting_2021(**_JUSTICE, start=_NEW_KNESSET, end=date(2021, 4, 28)),
     # It goes on from row 23506, which ends in time.
-    23713: _acting_2021(_GANTZ, "ממלא מקום שר המדע והטכנולוגיה", _NEW_KNESSET, date(2021, 5, 3), date(2021, 4, 12)),
+    23713: _acting_2021(_GANTZ, "ממלא מקום שר המדע והטכנולוגיה", _NEW_KNESSET, date(2021, 5, 3), date(2021, 4, 12), **_WALLA),
+    23502: _acting_2021(**_STEINITZ, start=date(2020, 12, 27), end=_NEW_KNESSET),
+    23722: _acting_2021(**_STEINITZ, start=_NEW_KNESSET, end=date(2021, 5, 3)),
+    23504: _acting_2021(**_EQUALITY, title="ממלא מקום השרה לשוויון חברתי", start=date(2021, 1, 8), end=_NEW_KNESSET),
+    # The feed's title has a typing mistake.
+    23726: _acting_2021(**_EQUALITY, title="ממלר מקום השרה לשוויון חברתי", shown="ממלא מקום השרה לשוויון חברתי",
+                        start=_NEW_KNESSET, end=date(2021, 6, 13)),
+    24044: Correction(
+        person_id=477, title="שר משאבי המים", ministry_id=1203, start=date(2021, 5, 3), end=date(2021, 6, 13), without_ministry=True,
+        why=_OWN_MINISTRY, basis="Section 4 of government decision 134 of 19 July 2021 closes it by its name. AI read it in a copy.",
+        source_url=_DECISION_134),
     21260: Correction(
         person_id=965, title="ממלא מקום שר החינוך", ministry_id=987, start=date(2019, 6, 4), end=date(2019, 6, 23),
         ministry=(1001, "משרד החינוך"), government=34,
