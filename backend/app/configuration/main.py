@@ -247,6 +247,10 @@ class Settings(BaseSettings):
     # Ask search engines to leave the site out, until it is announced.
     noindex: bool = False
 
+    # Shows the parties' logos. Without it their names are written. The site's owner decides, since many
+    # logos are trademarks.
+    party_logos: bool = False
+
     database: DatabaseSettings = Field(default_factory=DatabaseSettings)
     security: SecuritySettings = Field(default_factory=SecuritySettings)
     google: GoogleOAuthSettings = Field(default_factory=GoogleOAuthSettings)

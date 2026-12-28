@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { api } from './api'
-import type { Axis, Checked, Committee, Coverage, Law, LawDetail, LawVote, Legislator, LegislatorItem, MinisterWithoutPage, Ministry, Named, SentLaw, Summaries, Trends } from './types'
+import type { Axis, Checked, Committee, Coverage, Law, LawDetail, LawVote, Legislator, LegislatorItem, MinisterWithoutPage, Ministry, Named, SentLaw, Summaries, Trends, Party } from './types'
 
 export const useAxes = () =>
   useQuery({ queryKey: ['axes'], queryFn: () => api.get<Axis[]>('/api/axes') })
@@ -40,6 +40,10 @@ export const useLegislators = () =>
   useQuery({ queryKey: ['legislators'], queryFn: () => api.get<LegislatorItem[]>('/api/legislators') })
 export const useLegislator = (id: string) =>
   useQuery({ queryKey: ['legislator', id], queryFn: () => api.get<Legislator>(`/api/legislators/${id}`) })
+
+/** The labels of parties, with their logos if the site shows them. */
+export const useParties = () =>
+  useQuery({ queryKey: ['parties'], queryFn: () => api.get<Party[]>('/api/parties') })
 
 /** The committees of now, for the filter of the members' list. */
 export const useCommittees = () =>

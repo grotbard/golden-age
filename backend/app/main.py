@@ -23,7 +23,7 @@ from .consent import missing_for_storing
 from .db import DatabaseHandler, get_db_handler
 from .forgetting import forget_old_deletions
 from .kept import build_all
-from .routers import admin, auth, laws, profile, roles, sync, trends, votes
+from .routers import admin, auth, laws, pictures, profile, roles, sync, trends, votes
 from .security import from_our_site
 from .site import ASK, add_site
 from .sync import allowed as sync_allowed, sync_forever
@@ -252,6 +252,7 @@ app.include_router(profile.router)
 app.include_router(votes.router)
 app.include_router(roles.router)
 app.include_router(trends.router)
+app.include_router(pictures.router)
 app.include_router(sync.router)
 
 

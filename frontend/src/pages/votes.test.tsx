@@ -38,12 +38,12 @@ it('tells apart a vote not found, one without names, and one never looked for', 
   expect(never).not.toContain('לא נמצאה')
 })
 
-const faction = (id: number, term: number, name: string) => ({ id, term, name, start: '2022-11-15', end: null })
+const faction = (id: number, term: number, name: string) => ({ id, term, name, party: name, start: '2022-11-15', end: null })
 const MEMBER: Legislator = {
   id: 1, first_name: 'דנה', last_name: 'לוי', factions: [faction(5, 25, 'סיעה א'), faction(9, 26, 'סיעה א')],
   service: [{ start: '2022-11-15', end: null }], totals: { for: 1, against: 0, abstained: 0, present: 0, recorded: 1 },
   votes: [{ law_id: 7, title: 'חוק שבע', date: '2024-03-13', result: 'for' }, { law_id: 8, title: 'חוק שמונה', date: '2024-03-12', result: null }],
-  replaced: [], roles: [], checked_on: null, older_checked_on: null, role: null, in_government: false, government_titles: [], committees: [],
+  replaced: [], roles: [], checked_on: null, older_checked_on: null, role: null, in_government: false, government_titles: [], committees: [], photo: null, small_photo: null,
 }
 const VIEWS = { economy: { position: 2, importance: 1 } }
 const page = (query = '', positions: typeof VIEWS | null = null) =>
@@ -65,8 +65,9 @@ it('never compares a member with the visitor', () => {
   expect(page('', VIEWS)).toBe(page('', null))
 })
 
-it('lists the factions of each Knesset apart', () => {
-  expect(page()).toMatch(/סיעות בכנסת ה־25.*סיעות בכנסת ה־26/)
+it('lists the last Knesset first, under one label of the party', () => {
+  expect(page()).toMatch(/סיעות, מהאחרונה לראשונה.*סיעה א.*הכנסת ה־26.*הכנסת ה־25/)
+  expect(page().split('סיעה א')).toHaveLength(2)
 })
 
 it('finds members by name and by any faction they had', () => {

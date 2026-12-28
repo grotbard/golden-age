@@ -38,6 +38,7 @@ If it can't connect, run `./db.sh status`, and `./db.sh start` if the server is 
 | `people` | Members and ministers. `id` is the Knesset's person id |
 | `faction_memberships` | Which party a member was in, and when (`legislator_id`) |
 | `service_periods` | When someone was a member, in the covered Knessets; `earlier_service` has the ones before |
+| `pictures` | Photos of members (`person_id`) and logos of parties (`party`), with author and licence. The bytes are in `picture_files`: never select `body` |
 | `roles` | Ministers, committee members, speakers and so on (`person_id`, `kind`) |
 | `committees`, `ministries`, `ministry_ids` | `roles.ministry_id` points to `ministry_ids`, which points to `ministries` |
 | `decision_subjects` | The Knesset's own subjects of a law, several per law, in Hebrew |

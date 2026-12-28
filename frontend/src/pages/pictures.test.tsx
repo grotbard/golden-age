@@ -1,0 +1,64 @@
+import { Route, Routes } from 'react-router'
+import { expect, it } from 'vitest'
+import type { Credit, FactionPeriod, Legislator, Party } from '../lib/types'
+import { partiesOf } from '../lib/votes'
+import { render } from '../test/render'
+import { LegislatorPage } from './LegislatorPage'
+import { LegislatorsPage } from './LegislatorsPage'
+
+const CREDIT: Credit = {
+  address: '/api/pictures/aa.webp', author: 'צלם לדוגמה', year: '2016', licence: 'CC BY-SA 4.0',
+  licence_url: 'https://creativecommons.org/licenses/by-sa/4.0/', source: 'https://commons.wikimedia.org/?curid=5',
+}
+const faction = (name: string, party: string, start: string, term = 25): FactionPeriod => ({ id: 1, term, name, party, start, end: null })
+const MEMBER: Legislator = {
+  id: 1, first_name: 'דנה', last_name: 'לוי', factions: [faction('אלף', 'אלף', '2022-11-15'), faction('בית בראשות גימל', 'בית', '2024-01-01'), faction('בית', 'בית', '2026-11-10', 26)],
+  service: [{ start: '2022-11-15', end: null }], totals: { for: 0, against: 0, abstained: 0, present: 0, recorded: 0 },
+  votes: [], replaced: [], roles: [], checked_on: null, older_checked_on: null, role: null, in_government: false, government_titles: [], committees: [],
+  photo: CREDIT, small_photo: '/api/pictures/bb.webp',
+}
+const LOGO = { ...CREDIT, width: 200, height: 96, licence: 'Public domain', licence_url: null }
+const PARTIES: Party[] = [{ name: 'אלף', logos: [] }, { name: 'בית', logos: [{ ...LOGO, address: '/api/pictures/c1.webp' }, { ...LOGO, address: '/api/pictures/c2.webp' }] }]
+const profile = (member: Partial<Legislator> = {}, parties = PARTIES) =>
+  render(<Routes><Route path="/legislators/:id" element={<LegislatorPage />} /></Routes>, '/legislators/1', null, [[['legislator', '1'], { ...MEMBER, ...member }], [['parties'], parties]])
+const list = (members: Partial<Legislator>[], parties = PARTIES) =>
+  render(<LegislatorsPage />, '/legislators', null, [[['legislators'], members.map((m) => ({ ...MEMBER, ...m }))], [['parties'], parties]])
+
+it('says whose photo it is, with its year, licence and source', () => {
+  const html = profile()
+  expect(html).toContain('alt="דנה לוי"')
+  for (const said of ['צלם לדוגמה', '2016', CREDIT.licence_url, CREDIT.source, 'התמונה נחתכה והוקטנה']) expect(html).toContain(said)
+  const bare = profile({ photo: { ...CREDIT, author: null, year: null } })
+  expect(bare).toContain('לא ידוע מי צילם')
+  expect(bare).toContain('שנת הצילום לא ידועה')
+})
+
+it('has the same place for everyone without a photo, with nothing about them in it', () => {
+  const place = (name: string) => /<div class="size-16.*?<\/div>/.exec(list([{ first_name: name, small_photo: null }]))![0]
+  expect(place('דנה')).toBe(place('רון'))
+  expect(place('דנה')).not.toMatch(/<img|<svg|דנה|לוי/)
+  expect(profile({ photo: null, small_photo: null })).toContain('אין תמונה')
+})
+
+it('loads a photo of the list only when it comes into view', () => {
+  const images = list([{}]).match(/<img[^>]*>/g)!
+  expect(images.length).toBe(3)
+  for (const image of images) expect(image).toContain('loading="lazy"')
+})
+
+it('has one label for a party of several names, the last party first', () => {
+  expect(partiesOf(MEMBER.factions).map((p) => [p.name, p.periods.length])).toEqual([['בית', 2], ['אלף', 1]])
+  const html = profile()
+  // The name in the Knesset's records is still there.
+  expect(html).toContain('בית בראשות גימל')
+  expect(html.indexOf('c1.webp')).toBeLessThan(html.indexOf('c2.webp'))
+})
+
+it('writes the names alone where there are no logos, without a word about logos', () => {
+  const none = PARTIES.map((p) => ({ ...p, logos: [] }))
+  for (const html of [profile({}, none), list([{}], none)]) {
+    expect(html).toContain('>בית</span>')
+    expect(html).not.toContain('הלוגואים')
+  }
+  for (const html of [profile(), list([{}])]) expect(html).toContain('הלוגואים שייכים למפלגות, והשימוש בהם כאן הוא לזיהוי בלבד.')
+})

@@ -17,7 +17,7 @@ export function LoadError({ text, onRetry, byHand }: { text: string; onRetry: ()
   return (
     <div role="alert" className="mt-6 rounded bg-wash p-5">
       <p>{text}</p>
-      {!byHand && <p className="mt-1">ייתכן שהאתר מתעורר אחרי זמן בלי מבקרים. ננסה שוב מעצמנו בעוד כמה שניות.</p>}
+      {!byHand && <p className="mt-1">ייתכן שהאתר מתעורר אחרי זמן בלי כניסות. ננסה שוב מעצמנו בעוד כמה שניות.</p>}
       <button className="btn-quiet mt-3" disabled={busy} onClick={() => {
         setBusy(true)
         void onRetry().finally(() => setBusy(false))
@@ -36,7 +36,7 @@ export function ListSkeleton({ text = 'טוען…' }: { text?: string }) {
   }, [])
   return (
     <div data-loading className="mt-8 border-t-2 border-line pt-6">
-      <p role="status" className="font-medium">{text}{slow && ' זה לוקח יותר מהרגיל. ייתכן שהאתר מתעורר אחרי זמן בלי מבקרים, וזה יכול לקחת עד דקה.'}</p>
+      <p role="status" className="font-medium">{text}{slow && ' זה לוקח יותר מהרגיל. ייתכן שהאתר מתעורר אחרי זמן בלי כניסות, וזה יכול לקחת עד דקה.'}</p>
       <div aria-hidden className="mt-6 space-y-10 motion-safe:animate-pulse">
         {[0, 1, 2].map((i) => (
           <div key={i} className="space-y-3 md:ms-44">

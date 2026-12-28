@@ -13,9 +13,9 @@ const role = (title: string, more: Partial<Role> = {}): Role => ({
 const on = (name: string, more: Partial<Role> = {}) =>
   role('חברת ועדה', { kind: 'committee_member', government: null, committee: { id: 3, name, parent: null }, ...more })
 const MEMBER: Legislator = {
-  id: 1, first_name: 'דנה', last_name: 'לוי', factions: [{ id: 5, term: 25, name: 'סיעה א', start: '2022-11-15', end: null }],
+  id: 1, first_name: 'דנה', last_name: 'לוי', factions: [{ id: 5, term: 25, name: 'סיעה א', party: 'סיעה א', start: '2022-11-15', end: null }],
   service: [{ start: '2022-11-15', end: null }], totals: { for: 0, against: 0, abstained: 0, present: 0, recorded: 0 }, votes: [], replaced: [],
-  roles: [], checked_on: '2026-12-26', older_checked_on: null, role: null, in_government: false, government_titles: [], committees: [],
+  roles: [], checked_on: '2026-12-26', older_checked_on: null, role: null, in_government: false, government_titles: [], committees: [], photo: null, small_photo: null,
 }
 const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
 const page = (more: Partial<Legislator>, positions: { economy: { position: number; importance: number } } | null = null) =>
@@ -129,12 +129,12 @@ it('does not give the first day we have as the start of a role that may be older
 })
 
 it('never gives the first day of the 25th Knesset as the start of service', () => {
-  const levin = { first_name: 'יריב', last_name: 'לוין', service: [{ start: '2022-11-15', end: null }], factions: [{ id: 5, term: 25, name: 'הליכוד', start: '2022-11-15', end: '2026-11-10' }] }
+  const levin = { first_name: 'יריב', last_name: 'לוין', service: [{ start: '2022-11-15', end: null }], factions: [{ id: 5, term: 25, name: 'הליכוד', party: 'הליכוד', start: '2022-11-15', end: '2026-11-10' }] }
   const lapid = { first_name: 'יאיר', last_name: 'לפיד', service: [{ start: '2022-11-15', end: '2026-12-15' }], factions: [] }
   const joined = { service: [{ start: '2023-02-01', end: null }], factions: [] }
   const [a, b, c] = [levin, lapid, joined].map((m) => text(page(m)))
   expect(a).toContain('כהונה בכנסת מאז הכנסת ה־25 מתחילת הכנסת ה־25 כהונה בכנסות קודמות עוד לא מוצגת כאן.')
-  expect(a).toContain('הליכוד, 15 בנוב׳ 2022 עד 10 בנוב׳ 2026')
+  expect(a).toContain('הכנסת ה־25: 15 בנוב׳ 2022 עד 10 בנוב׳ 2026')
   expect(b).toContain('מתחילת הכנסת ה־25 עד 15 בדצמ׳ 2026')
   expect(b).not.toContain('15 בנוב׳ 2022')
   expect(c).toContain('מ־1 בפבר׳ 2023 כהונה בכנסות קודמות')

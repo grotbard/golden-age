@@ -235,6 +235,29 @@ class FactionPeriod(Period):
     id: int
     term: int
     name: str
+    # The name on its label (app/parties.py).
+    party: str
+
+
+class PhotoOut(BaseModel):
+    """A picture and whose work it is. We made it smaller."""
+
+    address: str
+    author: str | None
+    year: str | None
+    licence: str
+    licence_url: str | None
+    source: str
+
+
+class LogoOut(PhotoOut):
+    width: int
+    height: int
+
+
+class PartyOut(BaseModel):
+    name: str
+    logos: list[LogoOut]
 
 
 class VoteTotals(BaseModel):
@@ -394,6 +417,8 @@ class LegislatorListItem(BaseModel):
     in_government: bool = False
     # Those they are on now, by id.
     committees: list[int] = []
+    # The address of a small photo. Only the address: the picture is asked for when it comes into view.
+    small_photo: str | None = None
 
 
 class LawVoteItem(BaseModel):
@@ -404,6 +429,7 @@ class LawVoteItem(BaseModel):
 
 
 class LegislatorOut(LegislatorListItem):
+    photo: PhotoOut | None = None
     # In the order of display.
     roles: list[RoleOut] = []
     # The Israeli day on which the roles were last compared with the Knesset's.

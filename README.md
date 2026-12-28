@@ -104,6 +104,26 @@ reads nothing else. Until one of them ran, a profile says that the roles weren't
 - `earlier_service` has when our members served before the 25th Knesset. It is only for their
   pages: who could vote on a day comes from `service_periods`, which starts with the 25th.
 
+## Photos of members and logos of parties
+
+The photos come from Wikimedia Commons under free licences. A person approved each file, and no picture
+or list of names is in this repository. The import reads them from a folder, whose files are described in
+the script, and refuses all of it if one file is missing, added or changed:
+
+```bash
+.venv/bin/python -m scripts.pictures --db golden_age FOLDER          # only checks the folder
+.venv/bin/python -m scripts.pictures --db golden_age FOLDER --write  # replaces every picture
+```
+
+- The bytes are in `picture_files`, which only `/api/pictures/<tag>.webp` reads, one at a time. Lists
+  carry only that address. It changes with the picture, so browsers keep what they got for a year.
+- Beside each photo are its author, year, licence and source. Links to licences come from
+  `app/pictures.py`. Whoever has no photo gets the same empty frame.
+- `app/parties.py` joins by hand the names one party had in the Knesset's feed. A name that isn't there
+  is a label of its own.
+- **Logos are off** until `GOLDEN_PARTY_LOGOS=true`; without it the names are written, and the server doesn't
+  hand out the files. Many logos are trademarks, so the site's owner decides.
+
 ## The trends page
 
 `/trends` shows seven charts about the 25th Knesset. `backend/app/trends.py` defines
