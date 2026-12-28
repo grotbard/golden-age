@@ -574,7 +574,17 @@ async def test_an_alternate_prime_minister_has_one_role_under_one_name(db):
 def test_an_acting_minister_whose_two_rows_end_by_one_day():
     result = read(*(closed(id_, government=35) for id_ in (23505, 23692, 23713)))
     assert {id_: r["end_date"] for id_, r in result.roles.items()} == {23505: date(2021, 4, 1), 23713: date(2021, 4, 12)}
-    assert all("3290" not in line and "24(ג)" in line for line in result.corrections)
+    assert all("gov.il/he/pages/gov35" in line and "at the latest" not in line for line in result.corrections)
+
+
+def test_a_stand_in_that_started_later_and_one_that_ended_later_than_the_feed_says():
+    result = read(closed(23503, government=35), closed(23721, government=35), closed(30176))
+    assert {id_: (str(r["start_date"]), str(r["end_date"])) for id_, r in result.roles.items()} == {
+        23503: ("2021-01-08", "2021-03-27"), 30176: ("2022-05-15", "2022-08-15")}
+    assert not any("LOOK AGAIN" in line for line in result.corrections)
+    # When the feed changes the row, it isn't made longer any more.
+    changed = read(closed(30176, end="2022-07-01"))
+    assert changed.roles[30176]["end_date"] == date(2022, 7, 1) and "LOOK AGAIN" in changed.corrections[0]
 
 
 async def test_a_role_in_the_wrong_ministry_or_government(db):

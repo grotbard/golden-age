@@ -47,6 +47,8 @@ class Correction:
     starts_on: date | None = None
     # It ended by then, and a row that starts later isn't stored.
     ends_on: date | None = None
+    # It ended later than the feed says, on this day.
+    ended_on: date | None = None
     # We don't know the day itself, only that it wasn't later. The site says so.
     at_the_latest: bool = False
     # The feed's id and name of the right ministry, and the government.
@@ -83,25 +85,23 @@ def _acting_2025(person_id: int, title: str, ends_on: date, end: date = date(202
     return Correction(
         person_id=person_id, title=title, start=date(2025, 7, 29), end=end, ends_on=ends_on, at_the_latest=True,
         why="government decision 3290 of 29 July 2025 limits it to three months from the day the previous minister left",
-        basis="AI read the decision in a copy, not on gov.il. The day is our own calculation, from the end of the previous "
-              "minister's role in the feed. Haaretz reported on 23 October 2025 that the acting terms had expired.",
-        source_url="https://next.obudget.org/i/gov_decisions/c91aff25-2ea9-4d4c-a688-0668c5ecd065")
+        basis="AI read the decision. The day is our own calculation, from the end of the previous "
+              "minister's role in the feed.",
+        source_url="https://www.gov.il/he/pages/dec3290-2025")
 
 
-def _acting_2021(person_id: int, title: str, start: date, end: date, ends_on: date, press: str = "", source_url: str = "") -> Correction:
+def _by_the_government(government: int, person_id: int, title: str, start: date, end: date, *,
+                       starts_on: date | None = None, ends_on: date | None = None, ended_on: date | None = None) -> Correction:
+    """A stand-in for a minister, with the days that the Prime Minister's Office gives."""
     return Correction(
-        person_id=person_id, title=title, start=start, end=end, ends_on=ends_on, at_the_latest=True,
-        why="section 24(ג) of Basic Law: The Government limits it to three months from the day the previous minister left",
-        basis=f"The day is our own calculation, from the end of the previous minister's role in the feed.{press}",
-        source_url=source_url)
+        person_id=person_id, title=title, start=start, end=end, starts_on=starts_on, ends_on=ends_on, ended_on=ended_on,
+        why=f"the Prime Minister's Office gives other days on its page of government {government}",
+        basis="AI read the page.", source_url=f"https://www.gov.il/he/pages/gov{government}")
 
 
 _NEW_KNESSET = date(2021, 4, 6)
-_JUSTICE = dict(
-    person_id=_GANTZ, title="ממלא מקום שר המשפטים", ends_on=date(2021, 4, 1),
-    press=" Press reports agree, known to AI from search results only.",
-    source_url="https://www.mako.co.il/news-israel/2021_q2/Article-42d682ab08c8871027.htm")
-_EDUCATION = dict(person_id=_GALANT, title="ממלא מקום שר ההשכלה הגבוהה והמשלימה", ends_on=date(2021, 3, 27))
+_JUSTICE = dict(government=35, person_id=_GANTZ, title="ממלא מקום שר המשפטים", ends_on=date(2021, 4, 1))
+_EDUCATION = dict(government=35, person_id=_GALANT, title="ממלא מקום שר ההשכלה הגבוהה והמשלימה", ends_on=date(2021, 3, 27))
 
 # By the feed's id of the row.
 CORRECTIONS = {
@@ -119,12 +119,15 @@ CORRECTIONS = {
     32368: _acting_2025(_LEVIN, "ממלא מקום שר הפנים", date(2025, 10, 22), end=date(2025, 12, 24)),
     32369: _acting_2025(_LEVIN, "ממלא מקום שר העבודה", date(2025, 10, 20)),
     32370: _acting_2025(_LEVIN, "ממלא מקום השר לשירותי דת", date(2025, 10, 20)),
-    23503: _acting_2021(**_EDUCATION, start=date(2020, 12, 27), end=_NEW_KNESSET),
-    23721: _acting_2021(**_EDUCATION, start=_NEW_KNESSET, end=date(2021, 5, 3)),
-    23505: _acting_2021(**_JUSTICE, start=date(2021, 1, 1), end=_NEW_KNESSET),
-    23692: _acting_2021(**_JUSTICE, start=_NEW_KNESSET, end=date(2021, 4, 28)),
+    23503: _by_the_government(**_EDUCATION, start=date(2020, 12, 27), end=_NEW_KNESSET, starts_on=date(2021, 1, 8)),
+    23721: _by_the_government(**_EDUCATION, start=_NEW_KNESSET, end=date(2021, 5, 3)),
+    23505: _by_the_government(**_JUSTICE, start=date(2021, 1, 1), end=_NEW_KNESSET),
+    23692: _by_the_government(**_JUSTICE, start=_NEW_KNESSET, end=date(2021, 4, 28)),
     # It goes on from row 23506, which ends in time.
-    23713: _acting_2021(_GANTZ, "ממלא מקום שר המדע והטכנולוגיה", _NEW_KNESSET, date(2021, 5, 3), date(2021, 4, 12)),
+    23713: _by_the_government(
+        35, _GANTZ, "ממלא מקום שר המדע והטכנולוגיה", _NEW_KNESSET, date(2021, 5, 3), ends_on=date(2021, 4, 12)),
+    30176: _by_the_government(
+        36, 23511, "ממלא מקום השר לשירותי דת", date(2022, 5, 15), date(2022, 5, 18), ended_on=date(2022, 8, 15)),
     21260: Correction(
         person_id=965, title="ממלא מקום שר החינוך", ministry_id=987, start=date(2019, 6, 4), end=date(2019, 6, 23),
         ministry=(1001, "משרד החינוך"), government=34,
@@ -176,8 +179,13 @@ def correct(id_: int, person_id: int, title: str, start: date, end: date, minist
     if (person_id, title) != (known.person_id, known.title):
         # No longer the role that we know to be wrong.
         return Corrected(start, end, {}, f"LOOK AGAIN: the row is now of person {person_id}, „{title}”, so it is shown as in the feed")
+    changed = (start, end) != (known.start, known.end)
+    if changed and known.ended_on:
+        # The feed may have put it right, so a longer role isn't made of other days.
+        return Corrected(start, end, {}, f"LOOK AGAIN: „{title}” was {known.start} to {known.end} in the feed and is now "
+                                         f"{start} to {end}, so it is shown as in the feed")
     begins = max(start, known.starts_on or start)
-    ends: date | None = min(end, known.ends_on or end)
+    ends: date | None = known.ended_on or min(end, known.ends_on or end)
     done = []
     if ends < begins:
         ends = None
@@ -185,6 +193,8 @@ def correct(id_: int, person_id: int, title: str, start: date, end: date, minist
     else:
         if known.starts_on:
             done.append(f"starts on {begins}")
+        if known.ended_on:
+            done.append(f"ends on {ends}")
         if known.ends_on:
             done.append(f"ends on {ends}" + (" at the latest" if ends_at_the_latest(id_, ends) else ""))
         if known.without_ministry:
@@ -197,7 +207,7 @@ def correct(id_: int, person_id: int, title: str, start: date, end: date, minist
         fields["GovernmentNum"] = known.government
         done.append(f"in government {known.government}")
     said = f"„{title}”, {start} to {end} in the feed: {', '.join(done)}, since {known.why}. {known.basis} {known.source_url}".rstrip()
-    if (start, end) != (known.start, known.end):
+    if changed:
         said = f"LOOK AGAIN, the feed had {known.start} to {known.end}: {said}"
     if known.ministry_id and ministry_id != known.ministry_id:
         said = f"LOOK AGAIN, the feed had ministry {known.ministry_id} and now has {ministry_id}: {said}"
