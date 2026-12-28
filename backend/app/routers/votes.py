@@ -9,13 +9,13 @@ from sqlalchemy.orm import selectinload
 
 from ..db import get_db
 from ..kept import kept
-from ..models import Decision, EarlierService, FinalVote, Person, Picture, Role, VoteMethod, VoteRecord, VoteResult
+from ..models import Decision, EarlierFaction, EarlierService, FactionMembership, FinalVote, Person, Picture, Role, VoteMethod, VoteRecord, VoteResult
 from ..parties import party_of
 from ..people import COULD_VOTE, HAS_PAGE
 from ..pictures import address, photo_out
 from ..role_history import Held, government_titles, history, in_government, main_role, together
 from ..schemas import (
-    CommitteeRef, MainRole, MaybePage, RoleOut,
+    AnyMember, CommitteeRef, InKnesset, MainRole, MaybePage, RoleOut,
     FactionPeriod, FactionVotes, FinalVoteOut, LawVoteItem, LawVoteOut, LegislatorListItem,
     LegislatorOut, MemberVote, PathId, Period, PersonName, VoteTotals,
 )
@@ -128,7 +128,7 @@ def _role(held: Held, member: Person, with_page: set[int]) -> RoleOut:
 @router.get("/legislators", response_model=list[LegislatorListItem])
 @kept(list[LegislatorListItem])
 async def list_legislators(db: AsyncSession):
-    """Every member, alphabetically. Searched and filtered in the browser."""
+    """Every member of the covered Knessets, alphabetically. Searched and filtered in the browser."""
     now: dict[int, list[Role]] = defaultdict(list)
     for role in await db.scalars(select(Role).where(Role.end_date == date.max)):
         now[role.person_id].append(role)
@@ -139,15 +139,37 @@ async def list_legislators(db: AsyncSession):
             id=m.id, first_name=m.first_name, last_name=m.last_name, factions=_factions(m), small_photo=photo, photo_year=year,
             **_now(history(now[m.id])),
         )
-        for m in sorted(await db.scalars(select(Person).where(HAS_PAGE)), key=_by_name)
+        for m in sorted(await db.scalars(select(Person).where(COULD_VOTE)), key=_by_name)
         for photo, year in [photos.get(m.id, (None, None))]
     ]
+
+
+@router.get("/members", response_model=list[AnyMember])
+@kept(list[AnyMember])
+async def list_all_members(db: AsyncSession):
+    """Everyone who was ever a member, alphabetically, with their Knessets. For the menu of Knessets and the search."""
+    terms: dict[int, dict[int, list[str]]] = defaultdict(lambda: defaultdict(list))
+    for id_, term in await db.execute(select(EarlierService.person_id, EarlierService.term).where(EarlierService.term.is_not(None))):
+        terms[id_][term]
+    for query in (
+        select(EarlierFaction.person_id, EarlierFaction.term, EarlierFaction.faction_name).order_by(EarlierFaction.start_date, EarlierFaction.id),
+        select(FactionMembership.legislator_id, FactionMembership.term, FactionMembership.faction_name)
+            .order_by(FactionMembership.start_date, FactionMembership.id),
+    ):
+        for id_, term, name in await db.execute(query):
+            if name not in terms[id_][term]:
+                terms[id_][term].append(name)
+    people = await db.execute(select(Person.id, Person.first_name, Person.last_name).where(HAS_PAGE)
+                              .order_by(Person.last_name, Person.first_name, Person.id))
+    return [AnyMember(id=p.id, first_name=p.first_name, last_name=p.last_name, knessets=[
+        InKnesset(term=term, factions=names) for term, names in sorted(terms[p.id].items(), reverse=True)]) for p in people]
 
 
 @router.get("/legislators/{legislator_id}", response_model=LegislatorOut)
 async def get_legislator(legislator_id: PathId, db: AsyncSession = Depends(get_db)):
     member = await db.get(Person, legislator_id)
-    if member is None or not member.service:
+    earlier = (await db.scalars(select(EarlierService).where(EarlierService.person_id == legislator_id))).all()
+    if member is None or not (member.service or earlier):
         raise HTTPException(404, "חבר או חברת הכנסת לא נמצאו")
     rows = await db.execute(
         select(FinalVote.voted_at, Decision.id, Decision.title, VoteRecord.result)
@@ -162,8 +184,11 @@ async def get_legislator(legislator_id: PathId, db: AsyncSession = Depends(get_d
     held = history(await db.scalars(select(Role).where(Role.person_id == legislator_id)))
     # For their page only: who could vote on a day is asked of the member's own periods.
     service = [(p.start_date, p.end_date) for p in member.service]
-    service += [(p.start_date, p.end_date) for p in await db.scalars(
-        select(EarlierService).where(EarlierService.person_id == legislator_id))]
+    service += [(p.start_date, p.end_date) for p in earlier]
+    earlier_factions = [FactionPeriod(
+        id=f.faction_id, term=f.term, name=f.faction_name, party=party_of(f.faction_name), start=f.start_date, end=f.end_date,
+    ) for f in await db.scalars(select(EarlierFaction).where(EarlierFaction.person_id == legislator_id)
+                                .order_by(EarlierFaction.start_date, EarlierFaction.id))]
     with_page = await ministries_with_a_page(db)
     photo = await db.scalar(select(Picture).where(Picture.person_id == legislator_id))
     votes, replaced = [], []
@@ -176,7 +201,7 @@ async def get_legislator(legislator_id: PathId, db: AsyncSession = Depends(get_d
         (replaced if served == "replaced" and result is None else votes).append(item)
     return LegislatorOut(
         id=member.id, first_name=member.first_name, last_name=member.last_name,
-        factions=_factions(member), photo=photo_out(photo), small_photo=photo and address(photo.small_tag), photo_year=photo and photo.year,
+        covered=bool(member.service), factions=earlier_factions + _factions(member), photo=photo_out(photo), small_photo=photo and address(photo.small_tag), photo_year=photo and photo.year,
         service=[Period(start=start, end=_end(end)) for start, end in together(service)],
         totals=_totals(v.result for v in votes),
         votes=votes, replaced=replaced,

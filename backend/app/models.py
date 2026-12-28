@@ -590,6 +590,9 @@ class Person(Base):
 
     __tablename__ = "people"
 
+    # The database also has people.gender, on purpose, though nothing uses it. `alembic revision
+    # --autogenerate` offers to drop it: leave that line out until the owner has decided.
+
     # The feed's person id.
     id: Mapped[int] = mapped_column(BigIntPK, primary_key=True, autoincrement=False)
     first_name: Mapped[str] = mapped_column(String(128))

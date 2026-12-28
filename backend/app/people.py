@@ -1,16 +1,15 @@
 """Who counts as what, among everyone we store. The two meanings have names of their own, so that
 someone from 1950 never gets into a vote because their page needs them."""
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .models import EarlierFaction, EarlierService, FactionMembership, Person, Role, ServicePeriod
 
 # A member in the covered Knessets. The only condition for anything that counts votes.
 COULD_VOTE = Person.service.any()
-# Who is in the list of members and has a page. The same people for now: those who were members
-# only before the covered Knessets are stored, but not shown yet.
-HAS_PAGE = COULD_VOTE
+# Who was ever a member, since the first Knesset, and has a page. Never where votes are counted.
+HAS_PAGE = or_(COULD_VOTE, Person.id.in_(select(EarlierService.person_id)))
 
 
 async def forget_people(db: AsyncSession) -> None:

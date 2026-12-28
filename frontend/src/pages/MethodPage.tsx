@@ -1,9 +1,12 @@
 import type { ReactNode } from 'react'
+import { useLocation } from 'react-router'
 import { LoadError, NOT_REVIEWED } from '../components/Notes'
 import { NOT_ACTIVITY } from '../components/Roles'
 import { FIRST_COVERED_TERM } from '../lib/covered'
 import { OUR_SIDES, OUR_TOPIC_MORE, OUR_TOPIC_RULE, SIDED, TOPICS } from '../lib/labels'
-import { useAxes, useCoverage } from '../lib/queries'
+import { formatDate } from '../lib/format'
+import { useAxes, useCorrectedRoles, useCoverage } from '../lib/queries'
+import type { CorrectedName } from '../lib/types'
 import { useTitle } from '../lib/useTitle'
 import { THRESHOLD } from '../lib/verdict'
 import { WHY_NOT_RECORDED } from '../lib/votes'
@@ -64,14 +67,15 @@ export function MethodPage() {
           <p>אלה ספירות בלבד. אנחנו לא מדרגים חברי כנסת, לא נותנים להם ציון ולא משווים אותם לעמדות שלך.</p>
         </Part>
         <Part title="תפקידים בכנסת ובממשלה">
-          <p>התפקידים והתאריכים מגיעים מהמאגר של הכנסת. תיקנו שגיאות כתיב בכמה תארים, ותאריכים או משרדים שגויים בכמה תפקידים. כל תיקון רשום אצלנו עם המקור שלו. שורות רצופות של אותו תפקיד מוצגות כתקופה אחת. חברות בוועדה לא מוצגת בזמן שאותו אדם עמד בראשה.</p>
-          <p>תפקידים מלפני הכנסת ה־{FIRST_COVERED_TERM} מוצגים רק בדפים של מי שכיהנו בכנסת מאז. לכן אין דפים לוועדות של אז, ובדפי המשרדים מופיעים רק בעלי תפקידים מהכנסת ה־{FIRST_COVERED_TERM} ואילך.</p>
+          <p>התפקידים והתאריכים מגיעים מהמאגר של הכנסת. ייתכנו בו טעויות. תיקנו שגיאות כתיב בכמה תארים, ותארים, תאריכים או משרדים שגויים בכמה תפקידים. כל תיקון רשום אצלנו עם המקור שלו. שורות רצופות של אותו תפקיד מוצגות כתקופה אחת. חברות בוועדה לא מוצגת בזמן שאותו אדם עמד בראשה.</p>
+          <p>תפקידים מלפני הכנסת ה־{FIRST_COVERED_TERM} מוצגים רק בדפים של חברי הכנסת. אין דפים לוועדות של אז, ובדפי המשרדים מופיעים רק בעלי תפקידים מהכנסת ה־{FIRST_COVERED_TERM} ואילך.</p>
           <p>מי שממלא מקום של שר מוצג כממלא מקום, לא כשר. „ממלא מקום ראש הממשלה” הוא תואר של שר שנקבע מראש להחליף את ראש הממשלה כשהוא בחו״ל או כשנבצר ממנו זמנית למלא את תפקידו.</p>
           <p>בכל ממשלה המאגר נותן למשרד מספר חדש, ולפעמים גם שם חדש. חיברנו משרדים שנראים לנו כהמשך של אותו משרד לפי רשימה שערכנו ידנית. חלק מהחיבורים נבדקו מול החלטות ממשלה, בעזרת בינה מלאכותית. את החיבורים לשמות החדשים מדצמבר 2026 ואת חלק מהשמות הישנים עוד לא בדקנו.</p>
           <p>שני תפקידים שהמאגר ממשיך לרשום אחרי שהמשרד נסגר מוצגים רק עד יום הסגירה. ייתכן שחסרים תפקידים שהמאגר לא רושם, למשל מילוי מקום קצר.</p>
           <p>בשמונה תפקידים של ממלאי מקום, שלושה מ־2021 וחמישה מ־2025, המאגר רושם סיום מאוחר מהמותר. לפי סעיף 24(ג) לחוק־יסוד: הממשלה, מילוי מקום של שר שחדל לכהן מוגבל לשלושה חודשים. את הסיום של השלושה מ־2021 לקחנו מעמוד הממשלה באתר משרד ראש הממשלה, ובחמישה מ־2025 חישבנו את המועד האחרון לפי התאריכים שבמאגר. לפי עמודי הממשלות תיקנו גם את תחילתו של מילוי מקום אחד מ־2021 ואת סיומו של אחד מ־2022.</p>
           <p>שר או סגן שר שהוא חבר הכנסת רשאי להפסיק את חברותו בכנסת ולהמשיך בתפקידו, חוץ מראש הממשלה וממלא מקומו. אם יחדל לכהן בתפקיד, חברותו באותה כנסת תתחדש. שר, חוץ מראש הממשלה וממלא מקומו, יכול גם לא להיות חבר הכנסת כלל.</p>
           <p>{NOT_ACTIVITY}</p>
+          <Corrections />
         </Part>
         <Part title="מה קורה לעמדות שלך">
           <p>ההשוואה והסינון נעשים בדפדפן. האתר תמיד טוען את כל הרשימה, כך שאי אפשר ללמוד ממנה מה סיננת. בלי חשבון, העמדות נשמרות רק בדפדפן הזה. בחשבון הן נשמרות רק אם אישרת, ואפשר למחוק אותן בכל רגע.</p>
@@ -134,5 +138,51 @@ function Part({ title, id, children }: { title: string; id?: string; children: R
       <h2 className="text-heading">{title}</h2>
       <div className="max-w-2xl space-y-3">{children}</div>
     </section>
+  )
+}
+
+/** Everything that we show otherwise than the Knesset's data, beside what the data says. */
+function Corrections() {
+  const { data, isError, refetch } = useCorrectedRoles()
+  const linked = useLocation().hash === '#corrections'
+  const days = (start: string, end: string | null) => (end === start ? formatDate(start) : `${formatDate(start)} עד ${end ? formatDate(end) : 'היום'}`)
+  return (
+    <details id="corrections" open={linked} className="border-y border-line py-3">
+      <summary className="min-h-11 cursor-pointer content-center font-semibold">מה תיקנו{data && ` (${data.roles.length + data.titles.length + data.ministries.length})`}</summary>
+      {isError && <LoadError text="לא הצלחנו לטעון את רשימת התיקונים." onRetry={() => refetch()} />}
+      {data && <>
+        <p>כך היו השורות במאגר כשבדקנו אותן.</p>
+        <h3 className="mt-4 font-semibold">תפקידים ({data.roles.length})</h3>
+        <ul className="divide-y divide-line">
+          {data.roles.map((c, i) => (
+            <li key={i} className="py-3">
+              <p className="font-medium">{c.name}</p>
+              <p>במאגר: {c.title}, {days(c.start, c.end)}{c.ministry !== null && ` · המשרד: ${c.ministry}`}{c.government !== null && ` · הממשלה ה־${c.government}`}</p>
+              <p>באתר: {c.shown ? <>
+                {c.shown.title}, {days(c.shown.start, c.shown.end)}{c.shown.at_the_latest && ' לכל המאוחר'}
+                {c.shown.ministry !== null && (c.shown.ministry ? ` · המשרד: ${c.shown.ministry}` : ' · בלי שם משרד')}
+                {c.shown.government !== null && ` · הממשלה ה־${c.shown.government}`}
+              </> : 'לא מוצג'}</p>
+              <p className="text-sm text-ink-soft">מקור: {c.source}{c.source_url && <> <a href={c.source_url} target="_blank" rel="noreferrer" className="link inline-block py-1">{c.source_url.startsWith('https://he.wikipedia.org/') ? 'לערך בוויקיפדיה' : 'לעמוד באתר הממשלה'}</a></>}</p>
+            </li>
+          ))}
+        </ul>
+        <CorrectedNames title="שגיאות כתיב בתארים" names={data.titles} />
+        <CorrectedNames title="שמות של משרדים" names={data.ministries} />
+      </>}
+    </details>
+  )
+}
+
+function CorrectedNames({ title, names }: { title: string; names: CorrectedName[] }) {
+  return (
+    <>
+      <h3 className="mt-4 font-semibold">{title} ({names.length})</h3>
+      <ul className="divide-y divide-line">
+        {names.map((n) => <li key={n.wrong} className="py-2">במאגר: „{n.wrong}”. באתר: „{n.right}”.</li>)}
+      </ul>
+      {/* One line for each different source. */}
+      {[...new Set(names.map((n) => n.source))].map((source) => <p key={source} className="text-sm text-ink-soft">מקור: {source}</p>)}
+    </>
   )
 }

@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { api } from './api'
-import type { Axis, Checked, Committee, Coverage, Law, LawDetail, LawVote, Legislator, LegislatorItem, MinisterWithoutPage, Ministry, Named, SentLaw, Summaries, Trends, Party } from './types'
+import type { AnyMember, Corrections, Axis, Checked, Committee, Coverage, Law, LawDetail, LawVote, Legislator, LegislatorItem, MinisterWithoutPage, Ministry, Named, SentLaw, Summaries, Trends, Party } from './types'
 
 export const useAxes = () =>
   useQuery({ queryKey: ['axes'], queryFn: () => api.get<Axis[]>('/api/axes') })
@@ -38,6 +38,11 @@ export const useLawVote = (id: number) =>
   useQuery({ queryKey: ['law-vote', id], queryFn: () => api.get<LawVote>(`/api/laws/${id}/vote`) })
 export const useLegislators = () =>
   useQuery({ queryKey: ['legislators'], queryFn: () => api.get<LegislatorItem[]>('/api/legislators') })
+/** Everyone since the first Knesset. Only once the page has its own list, so it never waits for this one. */
+export const useAllMembers = (enabled: boolean) =>
+  useQuery({ queryKey: ['members'], queryFn: () => api.get<AnyMember[]>('/api/members'), enabled })
+export const useCorrectedRoles = () =>
+  useQuery({ queryKey: ['corrected-roles'], queryFn: () => api.get<Corrections>('/api/roles/corrected') })
 export const useLegislator = (id: string) =>
   useQuery({ queryKey: ['legislator', id], queryFn: () => api.get<Legislator>(`/api/legislators/${id}`) })
 

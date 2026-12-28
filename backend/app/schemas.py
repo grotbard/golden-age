@@ -324,7 +324,7 @@ PathId = Annotated[int, Path(le=2**63 - 1, ge=-(2**63))]
 
 
 class MaybePage(BaseModel):
-    """A committee or a ministry. No id: it has no page, since we know only our members' part in it."""
+    """A committee or a ministry. No id: those of the Knessets before the covered ones have no page."""
 
     id: int | None
     name: str
@@ -404,8 +404,10 @@ class MinistryOut(BaseModel):
 
 
 class MinisterOutside(BaseModel):
-    """Is in the government now, and has no page."""
+    """Is in the government now, and wasn't a member in the covered Knessets."""
 
+    # Null for someone who was never a member, and has no page.
+    id: int | None
     name: str
     titles: list[str]
 
@@ -428,6 +430,67 @@ class LegislatorListItem(BaseModel):
     photo_year: str | None = None
 
 
+class InKnesset(BaseModel):
+    term: int
+    # By the names of that time, the first one first.
+    factions: list[str]
+
+
+class AnyMember(BaseModel):
+    """One of everyone since the first Knesset. Little of each, since there are over a thousand."""
+
+    id: int
+    first_name: str
+    last_name: str
+    # The latest first.
+    knessets: list[InKnesset]
+
+
+class ShownRole(BaseModel):
+    title: str
+    start: date
+    end: date
+    at_the_latest: bool
+    # If the data has another one: its name, or "" if we show none.
+    ministry: str | None
+    # Only if the data has another one.
+    government: int | None
+
+
+class CorrectedRole(BaseModel):
+    """A role in the Knesset's data that we show otherwise."""
+
+    name: str
+    # As the Knesset's data has it. No end: it has none.
+    title: str
+    start: date
+    end: date | None
+    # Only where we show another one, or none.
+    ministry: str | None
+    government: int | None
+    # What we show. Null if the role isn't shown.
+    shown: ShownRole | None
+    source: str
+    # Of the government's own site or of Wikipedia.
+    source_url: str | None
+
+
+class CorrectedName(BaseModel):
+    wrong: str
+    right: str
+    source: str
+
+
+class CorrectionsOut(BaseModel):
+    """Everything that we show otherwise than the Knesset's data."""
+
+    # The latest first.
+    roles: list[CorrectedRole]
+    # Spelling, wherever it appears in a title.
+    titles: list[CorrectedName]
+    ministries: list[CorrectedName]
+
+
 class LawVoteItem(BaseModel):
     law_id: int
     title: str
@@ -443,6 +506,8 @@ class LegislatorOut(LegislatorListItem):
     checked_on: date | None = None
     # The same for those from before the covered Knessets, which are read less often.
     older_checked_on: date | None = None
+    # Whether they were a member in the Knessets whose votes we have.
+    covered: bool
     # With what was before the covered Knessets, once that was read.
     service: list[Period]
     totals: VoteTotals

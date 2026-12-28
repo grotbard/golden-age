@@ -1,3 +1,4 @@
+import re
 from datetime import date
 
 import pytest
@@ -275,7 +276,7 @@ async def test_ministers_without_a_page_are_named(client, db, missing):
     if missing == 2:
         rows.append(minister(7, "שרת התרבות", ministry=10, name="משרד התרבות", **noa))
     await in_the_list(client, db, *rows)
-    noa_out, ron_out = {"name": "נועה אור", "titles": ["שרת התרבות"]}, {"name": "רון לוי", "titles": ["שר העלייה", "השר המקשר בין הממשלה לבין הכנסת"]}
+    noa_out, ron_out = {"id": None, "name": "נועה אור", "titles": ["שרת התרבות"]}, {"id": None, "name": "רון לוי", "titles": ["שר העלייה", "השר המקשר בין הממשלה לבין הכנסת"]}
     assert (await client.get("/api/government/without-a-page")).json() == [[], [ron_out], [noa_out, ron_out]][missing]
 
 
@@ -762,3 +763,28 @@ async def test_the_stand_ins_of_2021_at_water_and_social_equality(db):
         ("שר משאבי המים", "2021-05-03", "2021-06-13", False, None),
         ("ממלא מקום שר משאבי המים", "2021-01-08", "2021-03-27", False, None),
         ("ממלא מקום השרה לשוויון חברתי", "2021-01-08", "2021-04-08", False, "המשרד לשוויון חברתי")]
+
+
+async def test_the_list_of_corrections_is_the_one_the_import_applies(client, db):
+    db.add_all(Person(id=id_, first_name="א", last_name=str(id_)) for id_ in {c.person_id for c in CORRECTIONS.values()})
+    await db.commit()
+    said = (await client.get("/api/roles/corrected")).json()
+    assert [(t["wrong"], t["right"]) for t in said["titles"]] == list(SPELLING)
+    assert [m["right"] for m in said["ministries"]] == ["משרד האנרגיה"]
+    # But for the one whose limit is later than its end, so the site shows it as it is.
+    listed = {(r["title"], r["start"]) for r in said["roles"]}
+    assert {(c.title, str(c.start)) for c in CORRECTIONS.values()} - listed == {("ממלא מקום השרה לשוויון חברתי", "2021-01-08")}
+    assert len(said["roles"]) == len(CORRECTIONS) - 1
+    for one in said["roles"]:
+        assert one["source"].endswith(".") and "עותק" not in one["source"]
+        # Nothing else may be linked.
+        assert re.match(r"https://(www\.gov\.il/he/pages/|he\.wikipedia\.org/wiki/)", one["source_url"] or "https://www.gov.il/he/pages/")
+        # What the visitor reads on the two lines is never the same.
+        if shown := one["shown"]:
+            for what in ("ministry", "government"):
+                assert (one[what] is None) == (shown[what] is None) and (one[what] is None or one[what] != shown[what])
+            theirs, ours = ([row["title"], row["start"], row["end"], row["ministry"], row["government"]] for row in (one, shown))
+            assert theirs != ours
+    assert sum("wikipedia" in (one["source_url"] or "") for one in said["roles"]) == 1
+    # Those for which nothing official was found.
+    assert {id_ for id_, c in CORRECTIONS.items() if "וויקיפדיה" in c.source} == {22425, 23343, 23344, 14376, 16524}

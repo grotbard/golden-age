@@ -76,7 +76,8 @@ ranking of a person.
 ## Members' roles
 
 A member's page lists what they did in the Knesset and the government, in the feed's
-words. Roles from before the 25th Knesset are in a closed section. `/committees/:id` and `/ministries/:id` list everyone who
+words. Roles and factions from before the 25th Knesset are in closed sections, and open on the page of
+someone who was a member only then. `/committees/:id` and `/ministries/:id` list everyone who
 held a role there. The daily sync fills them, and so does `scripts.sync --roles`, which
 reads nothing else. Until one of them ran, a profile says that the roles weren't loaded.
 
@@ -98,14 +99,19 @@ reads nothing else. Until one of them ran, a profile says that the roles weren't
   since the feed starts its rows anew with each Knesset. The site says so, unless we have the
   earlier row.
 - Everyone who was ever a member is read too, since the first Knesset: their roles, their service
-  and their factions. They are stored and not shown yet, so they make no page of a member, a
-  committee or a ministry. A run reads them after everything else, if a week has passed: it takes
-  over 200 pages of the feed. If that fails, the run still succeeds and the next
+  and their factions. They have a page of a member, but make none of a committee or a ministry.
+  A run reads them after everything else, if a week has passed: it takes over 200 pages of the
+  feed and about nine minutes. If that fails, the run still succeeds and the next
   one tries again. The two reads have the same table and never change each other's rows.
 - `earlier_service` and `earlier_factions` have the Knessets before the 25th. They are only for
   pages: who could vote on a day comes from `service_periods`, which starts with the 25th.
   `app/people.py` has the two conditions, `COULD_VOTE` and `HAS_PAGE`. Never use the second one
   where votes are counted.
+- `/api/legislators` has the members since the 25th Knesset, and the list opens with it. `/api/members`
+  has everyone, with only their Knessets and factions, for the menu of Knessets and the search by
+  name. It is loaded after the first one, and the page never says "no results" before it came.
+- `/api/roles/corrected` has the rows of `app/role_corrections.py` beside what the site shows and the
+  source, with the corrected spelling and names of ministries, for the method page.
 - A row from before the 25th Knesset without an end is left out and named in the report, and the
   database refuses it. One forgotten end would make someone of 1950 a minister of today.
 - Of the provisional government of 1948, only the ministers are read. The feed counts it as
@@ -180,7 +186,7 @@ cd backend
 .venv/bin/python -m scripts.sync --db golden_age   # run now, about 4 minutes
 .venv/bin/python -m scripts.sync --report          # print the last report again
 .venv/bin/python -m scripts.sync --db golden_age --subjects   # only what each law is about, for its coloured tags
-.venv/bin/python -m scripts.sync --db golden_age --roles   # only the roles people held, the earlier ones too; not a daily check
+.venv/bin/python -m scripts.sync --db golden_age --roles   # only the roles people held, the earlier ones too, about 9 minutes; not a daily check
 ```
 
 ### Older Knessets

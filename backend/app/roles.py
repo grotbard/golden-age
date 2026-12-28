@@ -252,7 +252,7 @@ def place(rows: list[dict], positions: list[dict], committees: list[dict]) -> Ro
         if ministry is not None:
             used = (row["GovernmentNum"] or 0, start)
             name, last = read.ministries.get(ministry, ("", (0, date.min)))
-            read.ministries[ministry] = ((MINISTRY_NAMES.get(ministry) or row["GovMinistryName"]).strip(), max(last, used))
+            read.ministries[ministry] = ((MINISTRY_NAMES[ministry].right if ministry in MINISTRY_NAMES else row["GovMinistryName"]).strip(), max(last, used))
         read.people[row["PersonID"]] = about
         read.roles[id_] = {
             "person_id": row["PersonID"], "kind": kind, "title": title, "term": row["KnessetNum"],

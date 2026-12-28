@@ -41,7 +41,7 @@ it('explains the label on the page of the law', () => {
 
 it("labels them in a member's votes", () => {
   const member = {
-    id: 5, first_name: 'דנה', last_name: 'כהן', factions: [], service: [], replaced: [], roles: [], checked_on: null, totals: { for: 2, against: 0, abstained: 0, present: 0, recorded: 2 },
+    id: 5, first_name: 'דנה', last_name: 'כהן', factions: [], service: [], replaced: [], roles: [], checked_on: null, covered: true, totals: { for: 2, against: 0, abstained: 0, present: 0, recorded: 2 },
     votes: [laws[1], laws[3]].map((l) => ({ law_id: l.id, title: l.title, date: '2024-01-01', result: 'for' })),
   }
   const html = text(render(<Routes><Route path="/legislators/:id" element={<LegislatorPage />} /></Routes>, '/legislators/5', null, [[['legislator', '5'], member], [['laws'], laws], [['axes'], []]]))
