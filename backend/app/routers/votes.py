@@ -131,13 +131,15 @@ async def list_legislators(db: AsyncSession):
     now: dict[int, list[Role]] = defaultdict(list)
     for role in await db.scalars(select(Role).where(Role.end_date == date.max)):
         now[role.person_id].append(role)
-    photos = {id_: address(tag) for id_, tag in await db.execute(select(Picture.person_id, Picture.small_tag).where(Picture.person_id.is_not(None)))}
+    photos = {id_: (address(tag), year) for id_, tag, year in await db.execute(
+        select(Picture.person_id, Picture.small_tag, Picture.year).where(Picture.person_id.is_not(None)))}
     return [
         LegislatorListItem(
-            id=m.id, first_name=m.first_name, last_name=m.last_name, factions=_factions(m), small_photo=photos.get(m.id),
+            id=m.id, first_name=m.first_name, last_name=m.last_name, factions=_factions(m), small_photo=photo, photo_year=year,
             **_now(history(now[m.id])),
         )
         for m in sorted(await db.scalars(select(Person).where(MEMBERS)), key=_by_name)
+        for photo, year in [photos.get(m.id, (None, None))]
     ]
 
 
@@ -173,7 +175,7 @@ async def get_legislator(legislator_id: PathId, db: AsyncSession = Depends(get_d
         (replaced if served == "replaced" and result is None else votes).append(item)
     return LegislatorOut(
         id=member.id, first_name=member.first_name, last_name=member.last_name,
-        factions=_factions(member), photo=photo_out(photo), small_photo=photo and address(photo.small_tag),
+        factions=_factions(member), photo=photo_out(photo), small_photo=photo and address(photo.small_tag), photo_year=photo and photo.year,
         service=[Period(start=start, end=_end(end)) for start, end in together(service)],
         totals=_totals(v.result for v in votes),
         votes=votes, replaced=replaced,

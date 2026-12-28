@@ -86,6 +86,18 @@ it('says the direction of every area on the page of the law, in words', async ()
   expect(said.match(/הסבר כלכלה/g)).toHaveLength(1)
 })
 
+it('says the strength once beside the views of the visitor, and whose sides they are', async () => {
+  const stored: Record<string, string> = { golden_positions: JSON.stringify({ economy: { position: 2, importance: 1 } }) }
+  vi.stubGlobal('localStorage', { getItem: (key: string) => stored[key] ?? null, setItem: () => {}, removeItem: () => {} })
+  await open('/laws/7')
+  const said = document.body.textContent!.replace(/[\u2066\u2069]/g, '')
+  expect(said).toContain('שמאל, במידה מוגבלת (−0.5): ראשון של economy')
+  expect(said).toContain('דחייה או פטור ללומדי תורה, באופן ברור: שני של conscription')
+  expect(said.match(/במידה מוגבלת/g)).toHaveLength(1)
+  expect([...document.querySelectorAll('section')].find((part) => part.textContent!.startsWith('מה זה אומר לגביך'))!.textContent).not.toMatch(/שינוי מוגבל|שינוי מרכזי/)
+  expect(said.split(OUR_SIDES)).toHaveLength(2)
+})
+
 it('has every definition on the method page', async () => {
   await open('/method')
   const rows = [...document.querySelectorAll('table tr')].map((r) => [...r.children].map((c) => c.textContent))

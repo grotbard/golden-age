@@ -15,7 +15,7 @@ const on = (name: string, more: Partial<Role> = {}) =>
 const MEMBER: Legislator = {
   id: 1, first_name: 'דנה', last_name: 'לוי', factions: [{ id: 5, term: 25, name: 'סיעה א', party: 'סיעה א', start: '2022-11-15', end: null }],
   service: [{ start: '2022-11-15', end: null }], totals: { for: 0, against: 0, abstained: 0, present: 0, recorded: 0 }, votes: [], replaced: [],
-  roles: [], checked_on: '2026-12-26', older_checked_on: null, role: null, in_government: false, government_titles: [], committees: [], photo: null, small_photo: null,
+  roles: [], checked_on: '2026-12-26', older_checked_on: null, role: null, in_government: false, government_titles: [], committees: [], photo: null, small_photo: null, photo_year: null,
 }
 const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
 const page = (more: Partial<Legislator>, positions: { economy: { position: number; importance: number } } | null = null) =>

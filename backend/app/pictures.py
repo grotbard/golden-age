@@ -1,8 +1,8 @@
 """Photos of members and logos of parties: which licences we may use, and how one is credited.
 
-The files come only from scripts/pictures.py, after a person approved each one. Their bytes are in a
-table of their own (PictureFile), which only the address of one picture reads: never a list, and
-nothing that is kept in memory.
+The files come only from scripts/pictures.py. Each file was checked by AI against what its source says;
+no person has compared the faces. Their bytes are in a table of their own (PictureFile), which only the
+address of one picture reads: never a list, and nothing that is kept in memory.
 """
 
 from .models import Picture

@@ -106,8 +106,8 @@ reads nothing else. Until one of them ran, a profile says that the roles weren't
 
 ## Photos of members and logos of parties
 
-The photos come from Wikimedia Commons under free licences. A person approved each file, and no picture
-or list of names is in this repository. The import reads them from a folder, whose files are described in
+The photos come from Wikimedia Commons under free licences. Each file was checked by AI against what its
+source says; no person has compared the faces. No picture or list of names is in this repository. The import reads them from a folder, whose files are described in
 the script, and refuses all of it if one file is missing, added or changed:
 
 ```bash

@@ -4,8 +4,9 @@
     python -m scripts.pictures --db golden_age FOLDER --write
 
 The folder isn't in the project: the repository is public. It has the WebP files, pictures.json (whose
-work each one is) and approved.csv (the photos a person approved: member, name, name of the file, file,
-SHA-256 and licence). One file more or less than was approved, and nothing is written.
+work each one is) and approved.csv (the photos on the approved list: member, name, name of the file, file,
+SHA-256 and licence). Each file was checked by AI against what its source says; no person has compared
+the faces. One file more or less than is on the list, and nothing is written.
 """
 
 import argparse
@@ -30,6 +31,8 @@ from scripts.target import add_target, confirm_target
 
 # The database and its backups are small, and so is what the server may send.
 LARGEST = 60_000
+# As wide as a photo is shown on a profile and in the list: none is shown larger than it is.
+SMALLEST = (160, 64)
 LOGOS = {(party.key, place) for party in PARTIES for place in range(party.logos)}
 
 
@@ -95,6 +98,8 @@ def read(folder: Path) -> tuple[list[Picture], list[PictureFile]]:
     pictures, files = [], []
     for one in said["photos"]:
         large, small = _files(folder, one, logo=False)
+        for file, least in zip((large, small), SMALLEST, strict=True):
+            need(min(size_of(file.body)) >= least, f"the photo of {one['person']}: smaller than it would be shown")
         pictures.append(Picture(person_id=one["person"], place=0, tag=large.tag, small_tag=small.tag, **_about(one)))
         files += large, small
     for one in said["logos"]:

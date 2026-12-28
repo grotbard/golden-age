@@ -350,6 +350,7 @@ export interface LegislatorItem {
   committees: number[]
   /** The address of a small photo. */
   small_photo: string | null
+  photo_year: string | null
 }
 export interface LawVoteItem {
   law_id: number
