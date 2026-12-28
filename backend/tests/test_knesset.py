@@ -2,7 +2,7 @@ import httpx
 import pytest
 from sqlalchemy import select
 
-from app.knesset import DOCUMENTS, ISRAEL, IncompleteFeed, fetch_passed_bills, import_laws, published_at, read_list, write_laws
+from app.knesset import DOCUMENTS, ISRAEL, IncompleteFeed, feed_day, fetch_passed_bills, import_laws, published_at, read_list, write_laws
 from app.models import Decision
 
 PAGE = 100
@@ -120,3 +120,16 @@ async def test_a_refused_request_is_not_repeated(pauses):
 def test_a_law_keeps_the_day_the_feed_says(written, day, clock):
     assert published_at(written).utcoffset().total_seconds() == 0
     assert published_at(written).astimezone(ISRAEL).strftime("%Y-%m-%d %H:%M") == f"{day} {clock}"
+
+
+@pytest.mark.parametrize("written, day", [
+    ("2024-01-02T00:00:00+02:00", "2024-01-02"),  # winter
+    ("2023-07-04T00:00:00+03:00", "2023-07-04"),  # summer
+    ("1993-09-14T00:00:00+03:00", "1993-09-14"),  # summer by today's rules, but Israel had already gone back
+    ("1948-05-14T00:00:00+03:00", "1948-05-14"),  # its first summer time began nine days later
+    ("1948-06-01T00:00:00+03:00", "1948-06-01"),  # and was at +04:00
+    ("2025-07-20T10:04:00+03:00", "2025-07-20"),  # a real hour
+    ("2024-01-01T22:30:00+00:00", "2024-01-02"),  # a real hour, written in another offset
+])
+def test_a_date_in_the_feed_is_the_day_that_is_written(written, day):
+    assert str(feed_day(written)) == day

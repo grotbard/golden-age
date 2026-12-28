@@ -16,7 +16,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .configuration import settings
-from .knesset import ISRAEL, as_utc, read_list
+from .knesset import ISRAEL, as_utc, feed_day, read_list
 from .covered import COVERED
 from .models import (
     Decision, FactionMembership, FinalVote, Person, Role, ServicePeriod,
@@ -50,6 +50,7 @@ class UnexpectedVotes(Exception):
 
 
 def israeli_day(value: str | datetime) -> date:
+    """The day of a real moment. For a date in the feed it is `feed_day`."""
     moment = datetime.fromisoformat(value) if isinstance(value, str) else value
     # SQLite, which the tests use, drops the zone of the UTC times it stores.
     return (moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)).astimezone(ISRAEL).date()
@@ -133,9 +134,9 @@ async def _read_members(client: httpx.AsyncClient, terms: list[int]) -> list[Per
     for row in rows:
         id_, person = row["PersonID"], row["KNS_Person"]
         names[id_] = (person["FirstName"].strip(), person["LastName"].strip())
-        start = israeli_day(row["StartDate"])
+        start = feed_day(row["StartDate"])
         # A period still running has no end in the feed.
-        end = israeli_day(row["FinishDate"]) if row["FinishDate"] else date.max
+        end = feed_day(row["FinishDate"]) if row["FinishDate"] else date.max
         if row["PositionID"] in member_codes:
             service[id_].append(Period(start, end))
         else:

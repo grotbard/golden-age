@@ -61,6 +61,25 @@ def test_a_role_of_one_day_is_kept_whatever_its_hours():
     assert result.roles[1]["start_date"] == result.roles[1]["end_date"] == date(2025, 7, 20) and not result.left_out
 
 
+@pytest.mark.parametrize("id_, position, start, end, days", [
+    (4077, 39, "1993-05-31T00:00:00+03:00", "1993-09-14T00:00:00+03:00", ("1993-05-31", "1993-09-14")),
+    (971, 70, "1999-09-14T00:00:00+03:00", "2001-03-12T00:00:00+02:00", ("1999-09-14", "2001-03-12")),
+    (1, 39, "1948-05-14T00:00:00+03:00", "1949-03-10T00:00:00+02:00", ("1948-05-14", "1949-03-10")),
+    # Not midnight, so it is a real time.
+    (2, 39, "2024-01-01T22:30:00+00:00", "2024-03-01T23:59:00+02:00", ("2024-01-02", "2024-03-01")),
+])
+def test_a_role_keeps_the_days_the_feed_says(id_, position, start, end, days):
+    """For old days the feed often writes midnight with a summer-time offset that Israel didn't use then."""
+    of_a_minister = {"GovMinistryID": 5, "GovMinistryName": "משרד האוצר"} if position == 39 else {}
+    role = read(row(id_, position, **of_a_minister) | {"StartDate": start, "FinishDate": end}).roles[id_]
+    assert (str(role["start_date"]), str(role["end_date"])) == days
+
+
+def test_service_before_the_covered_knessets_keeps_its_days():
+    service = read(row(1, 43) | {"StartDate": "1977-06-13T00:00:00+03:00", "FinishDate": "1981-07-20T00:00:00+03:00"}).service[1]
+    assert (str(service["start_date"]), str(service["end_date"])) == ("1977-06-13", "1981-07-20")
+
+
 def test_what_cannot_be_placed_is_left_out_and_named():
     result = read(
         row(1, 42, "2025-07-20", "2025-07-19", CommitteeID=1), row(2, 999), row(3, 42, CommitteeID=77, CommitteeName="אחרת"),

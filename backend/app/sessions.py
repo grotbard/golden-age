@@ -6,10 +6,9 @@ import httpx
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .knesset import read_list
+from .knesset import feed_day, read_list
 from .covered import COVERED
 from .models import Decision, KnessetSession
-from .votes import israeli_day
 
 
 class UnexpectedSessions(Exception):
@@ -24,7 +23,7 @@ async def read_sessions(client: httpx.AsyncClient, terms: set[int]) -> list[Knes
     for row in await read_list(client, "KNS_KnessetDates", filter=during):
         key = row["KnessetNum"], row["Plenum"]
         end = row["PlenumFinish"]
-        dates = israeli_day(row["PlenumStart"]), israeli_day(end) if end else None
+        dates = feed_day(row["PlenumStart"]), feed_day(end) if end else None
         if sessions.setdefault(key, dates) != dates:
             raise UnexpectedSessions(f"session {key} has two sets of dates: {sessions[key]} and {dates}")
     if missing := terms - {term for term, _ in sessions}:

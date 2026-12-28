@@ -14,10 +14,9 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .covered import FIRST_COVERED_TERM
-from .knesset import read_list
+from .knesset import feed_day, read_list
 from .models import MEMBERS, Committee, EarlierService, Ministry, MinistryId, Person, Role, RoleKind, RoleRead
 from .role_corrections import correct, missing, spelled
-from .votes import israeli_day
 
 # The feed's ids of its positions.
 POSITIONS: dict[RoleKind, tuple[int, ...]] = {
@@ -183,8 +182,8 @@ def place(rows: list[dict], positions: list[dict], committees: list[dict]) -> Ro
             read.left_out.append(f"{who}: unknown position {position}, {names.get(position) or row['DutyDesc'] or 'no name'}")
             continue
         # The feed has hours, and a role of less than a day can seem to end before it starts.
-        start = israeli_day(row["StartDate"])
-        end = israeli_day(row["FinishDate"]) if row["FinishDate"] else date.max
+        start = feed_day(row["StartDate"])
+        end = feed_day(row["FinishDate"]) if row["FinishDate"] else date.max
         if start > end:
             read.left_out.append(f"{who}: it starts on {start} and ends on {end}")
             continue
