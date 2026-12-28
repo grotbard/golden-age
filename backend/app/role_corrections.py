@@ -20,7 +20,14 @@ SPELLING = (
     ("שר המדע, והטכנולוגיה", "שר המדע והטכנולוגיה"),
     ("לנושאים אזרחים וחברתיים", "לנושאים אזרחיים וחברתיים"),
     ("צעירים,סטודנטים", "צעירים, סטודנטים"),
+    ("סגו שר", "סגן שר"),
+    ("השיניו והשיכון", "הבינוי והשיכון"),
 )
+
+
+# The feed calls the ministry of the 34th government by the name it had in the 32nd. The minister's
+# own title in the feed is "שר האנרגיה".
+MINISTRY_NAMES = {1202: "משרד האנרגיה"}
 
 
 def spelled(title: str) -> str:
@@ -44,7 +51,13 @@ class Correction:
     basis: str
     source_url: str
 
+    # The right title.
+    shown: str | None = None
+    # Not stored at all.
+    left_out: bool = False
     starts_on: date | None = None
+    # The right last day, also if it is later than the feed's.
+    ended_on: date | None = None
     # It ended by then, and a row that starts later isn't stored.
     ends_on: date | None = None
     # We don't know the day itself, only that it wasn't later. The site says so.
@@ -103,8 +116,70 @@ _JUSTICE = dict(
     source_url="https://www.mako.co.il/news-israel/2021_q2/Article-42d682ab08c8871027.htm")
 _EDUCATION = dict(person_id=_GALANT, title="ממלא מקום שר ההשכלה הגבוהה והמשלימה", ends_on=date(2021, 3, 27))
 
+
+
+def _in_wikipedia(government: int, more: str = "") -> str:
+    return f"AI read the list of government {government} in the Hebrew Wikipedia.{more} No official document was found."
+
+
+def _titled(person_id: int, title: str, start: date, end: date, shown: str, why: str, basis: str = "The feed itself.") -> Correction:
+    return Correction(person_id=person_id, title=title, start=start, end=end, shown=shown, why=why, basis=basis, source_url="")
+
+
+_ELDERLY = dict(
+    person_id=1041, title="השרה לאזרחים ותיקים", shown="סגנית השר לאזרחים ותיקים",
+    why="the feed's own position for it is a deputy minister", basis=_in_wikipedia(32))
+_ENVIRONMENT = dict(
+    person_id=1037, title="מופקד על הקשר בין הממשלה לבין הכנסת", shown="השר להגנת הסביבה",
+    why="the feed's title is only what they were also in charge of, beside this ministry", basis=_in_wikipedia(32))
+_NO_PORTFOLIO = dict(shown="שר בלי תיק", why="the feed's title lacks the word minister")
+
+
+def _information(start: date, end: date, twin: int) -> Correction:
+    """One post that the feed has twice. Both rows in one ministry are shown as one."""
+    return Correction(
+        person_id=1037, title="השר לנושאים אסטרטגיים והסברה", ministry_id=1077, start=start, end=end,
+        ministry=(1303, "המשרד לנושאים אסטרטגיים והסברה"), why=f"it is the same post as in row {twin}, not a second ministry",
+        basis=_in_wikipedia(34), source_url="")
+
+
 # By the feed's id of the row.
 CORRECTIONS = {
+    16524: Correction(
+        person_id=2409, title="חבר ועדה המיוחדת לזכויות הילד", start=date(2013, 2, 5), end=date.max, left_out=True,
+        why="this member was in the Knesset only from 1969 to 1981 and died in 1986. Whose row it is isn't known",
+        basis="The other rows of the feed, and an article in the Hebrew Wikipedia that AI read.",
+        source_url="https://he.wikipedia.org/wiki/אברהם_כץ"),
+    4109: _titled(2655, "שר התיירות", date(1969, 12, 22), date(1974, 1, 21), "סגן שר התיירות",
+                  "the feed's own position for it is a deputy minister", _in_wikipedia(15, " In the feed, the next row, 22556, says so too.")),
+    22825: _titled(2285, "שר החלקאות", date(1984, 8, 13), date(1984, 9, 13), "סגן שר החקלאות",
+                   "the feed's own position for it is a deputy minister", _in_wikipedia(20, " In the feed, the row before, 4366, says so too.")),
+    23343: _titled(**_ELDERLY, start=date(2010, 9, 2), end=date(2013, 2, 5)),
+    23344: _titled(**_ELDERLY, start=date(2013, 2, 5), end=date(2013, 3, 18)),
+    3545: _titled(**_ENVIRONMENT, start=date(2009, 3, 31), end=date(2013, 2, 5)),
+    4632: _titled(**_ENVIRONMENT, start=date(2013, 2, 5), end=date(2013, 3, 18)),
+    23282: _titled(1067, "ממלא מקום המדע והטכנולוגיה", date(2005, 8, 28), date(2005, 11, 7), "ממלא מקום שר המדע והטכנולוגיה",
+                   "the feed's title lacks the word minister"),
+    3599: _titled(2226, "ושר הביטחון", date(2013, 2, 5), date(2013, 3, 18), "שר הביטחון", "the feed's title is the end of a longer one"),
+    3493: _titled(535, "אחראי על ענייני ירושלים, חברה ותפוצות.", date(2003, 3, 3), date(2005, 5, 4),
+                  "אחראי על ענייני ירושלים, חברה ותפוצות", "the feed ends the title with a full stop"),
+    3675: _titled(546, "בלי תיק", date(2001, 8, 29), date(2003, 2, 17), **_NO_PORTFOLIO, basis=_in_wikipedia(29)),
+    4454: _titled(474, "בלי תיק - השר המתאם בין הממשלה לבין הכנסת", date(2003, 2, 27), date(2003, 3, 4), **_NO_PORTFOLIO, basis=_in_wikipedia(30)),
+    4502: _titled(458, "בלי תיק", date(2005, 1, 10), date(2005, 11, 23), **_NO_PORTFOLIO, basis=_in_wikipedia(30)),
+    4503: _titled(1067, "בלי תיק", date(2005, 1, 10), date(2005, 8, 28), **_NO_PORTFOLIO, basis=_in_wikipedia(30)),
+    22425: Correction(
+        person_id=2513, title="שר במשרד ראש הממשלה", start=date(1969, 3, 17), end=date(1969, 3, 17), ended_on=date(1969, 11, 17),
+        why="the feed has it for no time at all, and the next row, 22451, goes on from the later day",
+        basis=_in_wikipedia(14), source_url=""),
+    23726: Correction(
+        person_id=23568, title="ממלר מקום השרה לשוויון חברתי", start=date(2021, 4, 6), end=date(2021, 6, 13),
+        shown="ממלא מקום השרה לשוויון חברתי", ends_on=date(2021, 5, 3), at_the_latest=True,
+        why="the title has a typing mistake, and in row 24041 another minister took the ministry on 3 May 2021",
+        basis="The feed itself. The Hebrew Wikipedia ends it on 8 April 2021, and no official document was found.", source_url=""),
+    18051: _information(date(2015, 5, 25), date(2019, 4, 30), 17291),
+    20340: _information(date(2019, 4, 30), date(2019, 10, 3), 20336),
+    20904: _information(date(2019, 10, 3), date(2020, 3, 16), 20906),
+    21496: _information(date(2020, 3, 16), date(2020, 5, 17), 21498),
     24216: Correction(**_STRATEGIC, **_IN_THE_24TH),
     30321: Correction(**_STRATEGIC, **_IN_THE_25TH),
     24217: Correction(**_WATER, **_IN_THE_24TH),
@@ -177,26 +252,31 @@ def correct(id_: int, person_id: int, title: str, start: date, end: date, minist
         # No longer the role that we know to be wrong.
         return Corrected(start, end, {}, f"LOOK AGAIN: the row is now of person {person_id}, „{title}”, so it is shown as in the feed")
     begins = max(start, known.starts_on or start)
-    ends: date | None = min(end, known.ends_on or end)
+    ends: date | None = known.ended_on or min(end, known.ends_on or end)
     done = []
-    if ends < begins:
+    if known.left_out or ends < begins:
         ends = None
         done.append("not shown")
     else:
         if known.starts_on:
             done.append(f"starts on {begins}")
+        if known.ended_on:
+            done.append(f"ends on {ends}")
         if known.ends_on:
             done.append(f"ends on {ends}" + (" at the latest" if ends_at_the_latest(id_, ends) else ""))
         if known.without_ministry:
             done.append("shown without a ministry")
     fields: dict = {}
+    if known.shown:
+        fields["DutyDesc"] = known.shown
+        done.append(f"shown as „{known.shown}”")
     if known.ministry:
         fields |= {"GovMinistryID": known.ministry[0], "GovMinistryName": known.ministry[1]}
         done.append(f"in {known.ministry[1]}")
     if known.government:
         fields["GovernmentNum"] = known.government
         done.append(f"in government {known.government}")
-    said = f"„{title}”, {start} to {end} in the feed: {', '.join(done)}, since {known.why}. {known.basis} {known.source_url}".rstrip()
+    said = f"„{title}”, {start} to {'no end' if end == date.max else end} in the feed: {', '.join(done)}, since {known.why}. {known.basis} {known.source_url}".rstrip()
     if (start, end) != (known.start, known.end):
         said = f"LOOK AGAIN, the feed had {known.start} to {known.end}: {said}"
     if known.ministry_id and ministry_id != known.ministry_id:

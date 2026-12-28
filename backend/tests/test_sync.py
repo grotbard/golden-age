@@ -13,7 +13,7 @@ from app.configuration import settings
 from app.known_validity import KnownValidity
 from app.main import app, lifespan
 from app.models import (
-    BillCounts, Citizen, CitizenAnswers, Decision, DecisionAnalysis, FinalVote, KnessetSession, Repeal, Role, RoleRead, Scope, SyncOutcome, SyncRun,
+    BillCounts, Citizen, CitizenAnswers, Decision, DecisionAnalysis, EarlierFaction, EarlierService, FinalVote, KnessetSession, Person, Repeal, Role, RoleRead, Scope, SyncOutcome, SyncRun,
     Validity, VoteRecord, VoteResult,
 )
 from app.repeals import KnownRepeal
@@ -33,6 +33,8 @@ class Feed:
         # {list: the error status it answers with}
         self.down: dict[str, int] = {}
         self.asked: list[str] = []
+        # What was asked for beside the rows themselves.
+        self.expanded: set[str] = set()
         self.older_roles: list[dict] = []
         self.roles = [self.role(10, 57, DutyDesc="שרת האוצר", GovMinistryID=5, GovMinistryName="משרד האוצר", GovernmentNum=37)]
 
@@ -41,7 +43,7 @@ class Feed:
         return {"Id": id_, "PersonID": 1, "PositionID": position, "KnessetNum": 25, "StartDate": "2022-12-29T00:00:00+02:00",
                 "FinishDate": None, "GovMinistryID": None, "GovMinistryName": None, "DutyDesc": None, "FactionID": None,
                 "GovernmentNum": None, "CommitteeID": None, "CommitteeName": None,
-                "KNS_Person": {"FirstName": "דנה", "LastName": "כהן", "GenderDesc": "נקבה"}} | more
+                "KNS_Person": {"FirstName": "דנה", "LastName": "כהן"}} | more
 
     @staticmethod
     def bill(id_, name, summary="תקציר", term=25):
@@ -61,7 +63,7 @@ class Feed:
         return [b for b in self.bills.values() if b["Id"] in ids]
 
     def rows(self, name, filter_):
-        period = {"PersonID": 1, "KNS_Person": {"FirstName": "דנה", "LastName": "כהן", "GenderDesc": "נקבה"}, "StartDate": "2022-11-15T00:00:00+02:00",
+        period = {"PersonID": 1, "KNS_Person": {"FirstName": "דנה", "LastName": "כהן"}, "StartDate": "2022-11-15T00:00:00+02:00",
                   "FinishDate": None, "KnessetNum": 25, "FactionID": 1, "FactionName": "סיעה"}
         return {
             "KNS_Bill": [{"Id": 900, "SubTypeDesc": "פרטית"}] if "SubTypeID" in filter_ else self.passed(filter_),
@@ -84,6 +86,7 @@ class Feed:
     def answer(self, request):
         name, query = request.url.path.rsplit("/", 1)[1], request.url.params
         self.asked.append(f"{name} {query.get('$filter', '')}")
+        self.expanded |= {query['$expand']} if name == "KNS_PersonToPosition" else set()
         for down, status in self.down.items():
             if down in (name, query.get("$filter", "").rpartition("(")[2].strip(")")):
                 return httpx.Response(status)
@@ -553,7 +556,7 @@ async def test_a_minister_who_left_the_knesset_stays_a_person_and_is_no_member(f
     ministry = (await client.get("/api/legislators/1")).json()["roles"][0]["ministry"]["id"]
     feed.roles += [feed.role(20, 39, PersonID=2, DutyDesc="שר בלי תיק", GovMinistryName="בלי תיק", GovMinistryID=9),
                    feed.role(21, 39, PersonID=2, DutyDesc="שר נוסף במשרד האוצר", GovMinistryID=5, GovMinistryName="משרד האוצר",
-                             KNS_Person={"FirstName": "רון", "LastName": "לוי", "GenderDesc": "זכר"})]
+                             KNS_Person={"FirstName": "רון", "LastName": "לוי"})]
     for _ in range(2):  # the votes are written again before the roles
         assert not (await feed.sync()).failed
         assert [m["id"] for m in (await client.get("/api/legislators")).json()] == [1]
@@ -691,6 +694,95 @@ async def test_one_part_of_the_roles_can_fail_alone(feed, db, client):
     assert (await client.get(vote)).json()["vote"] == before
 
 
-async def test_earlier_roles_need_members(client):
-    result = await run_roles(httpx.AsyncClient(transport=httpx.MockTransport(Feed().answer)))
-    assert result["covered"][1]["new"] == 1 and "no members are stored yet" in str(result["older"])
+def of_the_past(feed, **more) -> list[dict]:
+    """Someone who was only a member, in a Knesset of the past, and never had another role."""
+    then = {"PersonID": 9, "KnessetNum": 8, "StartDate": "1974-01-21T00:00:00+02:00", "FinishDate": "1977-06-13T00:00:00+03:00",
+            "KNS_Person": {"FirstName": "אדם", "LastName": "ישן"}} | more
+    return [feed.role(90, 43, **then), feed.role(91, 54, FactionID=801, FactionName="סיעה ישנה", **then)]
+
+
+async def test_a_member_of_the_past_stays_and_never_counts(feed, db, client):
+    paths = ["/api/legislators", "/api/legislators/1", "/api/committees", "/api/government/without-a-page",
+             *[f"/api/laws/{(await law(db, bill)).id}/vote" for bill in (1, 2, 3)]]
+
+    async def answers():
+        said = [(await client.get(path)).json() for path in paths]
+        # When the feed and the older roles were last compared.
+        for one in said:
+            if isinstance(one, dict):
+                for when in ("checked_at", "checked_on", "older_checked_on"):
+                    one.pop(when, None)
+        return said
+    before = await answers()
+
+    # The feed is wrong here: this service covers the day of the votes.
+    feed.older_roles = of_the_past(feed, FinishDate="2025-01-01T00:00:00+02:00")
+    result = await run_roles(httpx.AsyncClient(transport=httpx.MockTransport(feed.answer)))
+    assert result["older"][1]["roles"] == 0
+
+    async def stored():
+        return (await db.execute(select(Person.last_name, EarlierService.term, EarlierFaction.faction_name)
+                                 .join(EarlierService, EarlierService.person_id == Person.id)
+                                 .join(EarlierFaction, EarlierFaction.person_id == Person.id))).tuples().all()
+    assert await stored() == [("ישן", 8, "סיעה ישנה")]
+    assert await answers() == before and (await client.get("/api/legislators/9")).status_code == 404
+
+    # Every day writes the votes and the roles again.
+    for _ in range(2):
+        assert not (await feed.sync()).failed
+        db.expire_all()
+        assert await stored() == [("ישן", 8, "סיעה ישנה")]
+        assert await answers() == before
+
+
+async def test_whoever_left_the_feed_altogether_is_forgotten(feed, db):
+    feed.roles += [feed.role(20, 39, PersonID=2, DutyDesc="שר בלי תיק", GovMinistryName="בלי תיק", GovMinistryID=9)]
+    await feed.sync()
+    assert await count(db, Person) == 2
+    for id_ in range(100, 200):
+        feed.roles.append(feed.role(id_, 66, CommitteeID=1))
+    await feed.sync()
+    feed.roles = [r for r in feed.roles if r["PersonID"] != 2]
+    await feed.sync()
+    assert await count(db, Person) == 1
+
+
+async def test_nobodys_address_or_gender_is_asked_for(feed):
+    await run_roles(httpx.AsyncClient(transport=httpx.MockTransport(feed.answer)))
+    assert feed.expanded == {"KNS_Person($select=Id,FirstName,LastName)"}
+
+
+async def test_the_day_is_saved_before_the_long_read(feed, db):
+    """So a read that is stopped, with the whole server, takes nothing of the day along."""
+    await db.execute(update(RoleRead).where(RoleRead.older).values(read_at=datetime.now(UTC) - timedelta(days=8)))
+    await db.commit()
+    feed.bills[600] = feed.bill(600, "חדש")
+
+    class Killed(BaseException):
+        pass
+    real = feed.rows
+
+    def killed(name, filter_):
+        if "KnessetNum lt 25" in filter_:
+            raise Killed
+        return real(name, filter_)
+    feed.rows = killed
+    with pytest.raises(Killed):
+        await feed.sync()
+    db.expire_all()
+    last = (await db.scalars(select(SyncRun).order_by(SyncRun.id.desc()).limit(1))).one()
+    assert last.outcome is SyncOutcome.success and last.new == 1 and await law(db, 600)
+
+
+async def test_an_open_role_of_the_knesset_before_is_in_the_report(feed):
+    feed.roles.append(feed.role(30, 66, KnessetNum=26, CommitteeID=1))
+    text = "\n".join(lines(await feed.sync()))
+    assert "Without an end, though a newer Knesset began" in text and "row 10, דנה כהן (1)" in text
+
+
+async def test_the_older_roles_need_nothing_else(client, db):
+    feed = Feed()
+    feed.older_roles = of_the_past(feed)
+    result = await run_roles(httpx.AsyncClient(transport=httpx.MockTransport(feed.answer)))
+    assert result["covered"][1]["new"] == 1 and result["older"][1]["roles"] == 0
+    assert await count(db, EarlierFaction) == 1

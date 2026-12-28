@@ -101,6 +101,7 @@ def lines(run: SyncRun) -> list[str]:
         section("Votes that changed though the feed gave no new date, by bill", ids(r["votes_changed_without_a_date"]))
     # Reports from before roles were read don't have them.
     section("Roles that were left out. Everything else was saved", r.get("roles_left_out", []))
+    section("Without an end, though a newer Knesset began. The site shows them as held now", r.get("roles_still_open", []))
     section("Titles in the feed that don't fit their position", r.get("odd_titles", []))
     section("Rows of roles that we correct by hand", r.get("role_corrections", []))
     if older_roles := r.get("older_roles"):
@@ -154,7 +155,8 @@ async def import_older() -> int:
 
 def role_lines(read: RolesRead, counts: dict[str, int]) -> list[str]:
     out = [f"{counts['roles']} roles: {counts['new']} new, {counts['changed']} changed, {counts['gone']} gone."]
-    for title, rows in (("Left out", read.left_out), ("Titles that don't fit their position", read.odd_titles),
+    for title, rows in (("Left out", read.left_out), ("Without an end, though a newer Knesset began", read.still_open),
+                        ("Titles that don't fit their position", read.odd_titles),
                         ("Corrected by hand", read.corrections)):
         if rows:
             out += ["", f"{title} ({len(rows)})", *(f"- {row}" for row in rows)]

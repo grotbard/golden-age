@@ -35,9 +35,9 @@ If it can't connect, run `./db.sh status`, and `./db.sh start` if the server is 
 | `decisions` | The laws. `external_id` is the Knesset's bill id, `term` the Knesset number, `published_at` the date, `initiative` who proposed it: `ממשלתית` government, `פרטית` private, `ועדה` committee |
 | `final_votes` | The vote that passed a law, at most one per law (`decision_id`) |
 | `vote_records` | One member's vote: `vote_id`, `legislator_id`, `result` = `for`, `against`, `abstained`, `present` |
-| `people` | Members and ministers. `id` is the Knesset's person id |
+| `people` | Members since the first Knesset, and ministers. Most are not in the 25th or later: join `service_periods` for those who are. `id` is the Knesset's person id |
 | `faction_memberships` | Which party a member was in, and when (`legislator_id`) |
-| `service_periods` | When someone was a member, in the covered Knessets; `earlier_service` has the ones before |
+| `service_periods` | When someone was a member, in the covered Knessets; `earlier_service` has the ones before, and `earlier_factions` the factions of that time, for everyone since the first Knesset. Only `service_periods` says who could vote |
 | `pictures` | Photos of members (`person_id`) and logos of parties (`party`), with author and licence. The bytes are in `picture_files`: never select `body` |
 | `roles` | Ministers, committee members, speakers and so on (`person_id`, `kind`) |
 | `committees`, `ministries`, `ministry_ids` | `roles.ministry_id` points to `ministry_ids`, which points to `ministries` |

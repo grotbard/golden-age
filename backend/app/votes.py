@@ -19,9 +19,10 @@ from .configuration import settings
 from .knesset import ISRAEL, as_utc, feed_day, read_list
 from .covered import COVERED
 from .models import (
-    Decision, FactionMembership, FinalVote, Person, Role, ServicePeriod,
+    Decision, FactionMembership, FinalVote, Person, ServicePeriod,
     VoteMethod, VoteRecord, VoteResult,
 )
+from .people import forget_people
 
 SEATS = 120
 PARALLEL_REQUESTS = 4
@@ -127,7 +128,7 @@ async def _read_members(client: httpx.AsyncClient, terms: list[int]) -> list[Per
         client,
         "KNS_PersonToPosition",
         filter=f"({during}) and ({wanted})",
-        expand="KNS_Person",
+        expand="KNS_Person($select=Id,FirstName,LastName)",
     )
     names: dict[int, tuple[str, str]] = {}
     service, factions = defaultdict(list), defaultdict(list)
@@ -318,14 +319,13 @@ async def write_votes(db: AsyncSession, read: VotesRead) -> dict[str, int]:
     stored about them stays. The caller commits."""
     for table in (VoteRecord, FinalVote, ServicePeriod, FactionMembership):
         await db.execute(delete(table))
-    # Someone with a role stays as a person, but without a service period is no member.
-    await db.execute(delete(Person).where(Person.id.not_in(read.members), Person.id.not_in(select(Role.person_id))))
     # Loaded at once and kept, so that no merge has to ask for its member.
     stored = (await db.scalars(select(Person).execution_options(populate_existing=True))).all()
     for member in read.members.values():
         await db.merge(member)
     await db.flush()
     del stored
+    await forget_people(db)
     now = datetime.now(timezone.utc)
     for law in await db.scalars(select(Decision).where(COVERED)):
         bill = int(law.external_id)

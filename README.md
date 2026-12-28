@@ -97,12 +97,21 @@ reads nothing else. Until one of them ran, a profile says that the roles weren't
 - A role in the government that starts on the first day of the 25th Knesset may be older,
   since the feed starts its rows anew with each Knesset. The site says so, unless we have the
   earlier row.
-- Roles from before the 25th Knesset are read for our members alone, so they never make a
-  page of a committee or a ministry: most people would be missing. A run reads them after
-  everything else, if a week has passed. If that fails, the run still succeeds and the next
+- Everyone who was ever a member is read too, since the first Knesset: their roles, their service
+  and their factions. They are stored and not shown yet, so they make no page of a member, a
+  committee or a ministry. A run reads them after everything else, if a week has passed: it takes
+  over 200 pages of the feed. If that fails, the run still succeeds and the next
   one tries again. The two reads have the same table and never change each other's rows.
-- `earlier_service` has when our members served before the 25th Knesset. It is only for their
+- `earlier_service` and `earlier_factions` have the Knessets before the 25th. They are only for
   pages: who could vote on a day comes from `service_periods`, which starts with the 25th.
+  `app/people.py` has the two conditions, `COULD_VOTE` and `HAS_PAGE`. Never use the second one
+  where votes are counted.
+- A row from before the 25th Knesset without an end is left out and named in the report, and the
+  database refuses it. One forgotten end would make someone of 1950 a minister of today.
+- Of the provisional government of 1948, only the ministers are read. The feed counts it as
+  Knesset 0 and government 0.
+- We ask the feed only for a person's name. Everyone who stood in for a member of a committee has
+  the same title, "מילוי מקום בוועדה", since we don't know who is a man and who is a woman.
 
 ## Photos of members and logos of parties
 
