@@ -95,6 +95,9 @@ def lines(run: SyncRun) -> list[str]:
     # Reports from before the list was kept don't have it.
     section("May be about women and gender equality. Read them, and add each to a list in app/our_topics.py", [
         f"{w['bill']} · {w['title']} · by {' and '.join(w['by'])}" for w in r.get("women_to_read", [])])
+    # Reports from before we had explanations don't have it.
+    section("The Knesset has a summary now, so our explanation isn't shown. Read both, and take ours out of app/old_laws.py", [
+        f"{law['bill']} · {law['title']}" for law in r.get("summary_came", [])])
     if r["returned"]:
         section("Back in the feed", ids(r["returned"]))
     if r["votes_changed_without_a_date"]:

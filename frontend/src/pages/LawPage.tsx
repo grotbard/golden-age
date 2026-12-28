@@ -12,12 +12,12 @@ import { VerdictBadge } from '../components/VerdictBadge'
 import { ApiError } from '../lib/api'
 import { groupDocuments, type NamedDoc, type Stage } from '../lib/documents'
 import { isOlder } from '../lib/covered'
-import { formatDate } from '../lib/format'
+import { formatDate, formatFullDate } from '../lib/format'
 import { directionsOf, inWords, OUR_SIDES, SIDED, TOPICS, topicsOf } from '../lib/labels'
 import { useAxes, useLaw } from '../lib/queries'
 import { useSession } from '../lib/session'
 import { splitTitle } from '../lib/title'
-import type { Axis, LawDetail, Positions } from '../lib/types'
+import type { Axis, Explanation, LawDetail, Positions } from '../lib/types'
 import { useTitle } from '../lib/useTitle'
 import { isDescribedAsPassed, voidedBy } from '../lib/validity'
 import { computeVerdict } from '../lib/verdict'
@@ -136,6 +136,7 @@ function WhatChanges({ law, notReviewed }: { law: LawDetail; notReviewed: boolea
       </section>
     )
   }
+  if (law.our_explanation) return <OurExplanation {...law.our_explanation} />
   if (law.repeals.length > 0) {
     return <p className="max-w-[42rem] text-ink-soft">הכנסת עוד לא פרסמה תקציר לחוק הזה. הנוסח המלא והדרך שעבר בכנסת נמצאים כאן בדף.</p>
   }
@@ -155,6 +156,29 @@ function WhatChanges({ law, notReviewed }: { law: LawDetail; notReviewed: boolea
       <p className="mt-3 max-w-[42rem] text-xl leading-relaxed">
         הכנסת עוד לא פרסמה תקציר, ובלעדיו אנחנו לא מנתחים את החוק ולא משווים אותו לעמדות. הנוסח המלא והדרך שעבר בכנסת נמצאים כאן בדף.
       </p>
+    </section>
+  )
+}
+
+/** For an old law with no official summary. It must never look like one. */
+function OurExplanation({ said, since, what_is_left, sources, checked_on }: Explanation) {
+  const years = sources.map((s) => s.year)
+  return (
+    <section>
+      <h2 className="text-heading">מה החוק קבע</h2>
+      <p className="mt-2 max-w-[42rem] rounded bg-wash px-4 py-3 text-sm">
+        ההסבר נכתב ונבדק בבינה מלאכותית לפי נוסח החוק, ב־{formatFullDate(checked_on)}. הוא אינו תקציר רשמי של הכנסת.
+      </p>
+      <p className="mt-4 max-w-[42rem] text-lg leading-relaxed">{said}</p>
+      <h3 className="mt-7 text-xl font-semibold">{what_is_left ? 'מה נשאר ממנו' : 'מה השתנה מאז'}</h3>
+      <p className="mt-2 max-w-[42rem] text-lg leading-relaxed">{since}</p>
+      <p className="mt-6 font-medium">מקורות: החוקים כפי שפורסמו</p>
+      <ul className="flex flex-wrap gap-x-5">
+        {sources.map(({ year, url }, i) => {
+          const sameYear = years.filter((y) => y === year).length > 1
+          return <li key={url}><DocLink url={url}>{year}{sameYear && `, מסמך ${years.slice(0, i + 1).filter((y) => y === year).length}`}</DocLink></li>
+        })}
+      </ul>
     </section>
   )
 }

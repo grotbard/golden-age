@@ -15,6 +15,9 @@ export interface Row {
   verdict: Verdict
 }
 
+const NO_SUMMARY = 'אין לחוק הזה תקציר במאגר של הכנסת.'
+const OURS_ON_ITS_PAGE = 'יש הסבר שלנו בדף החוק.'
+
 /** Rows are labelled only when the law really pulls somewhere for this visitor. */
 const LABELLED: VerdictKind[] = ['positive', 'negative', 'mixed']
 
@@ -55,7 +58,7 @@ export function LawRow({ law, verdict, summaries, showOutcome = false, votedOn, 
             <span className="font-law text-[1.05rem]">{text.official}</span>
           </p>
         ) : law.repeals.length > 0 ? null : (
-          <p className="mt-1.5 text-ink-soft">{isOlder(law) ? 'אין לחוק הזה תקציר במאגר של הכנסת.' : 'הכנסת עוד לא פרסמה תקציר לחוק הזה.'}</p>
+          <p className="mt-1.5 text-ink-soft">{isOlder(law) ? NO_SUMMARY : 'הכנסת עוד לא פרסמה תקציר לחוק הזה.'}{law.explained && ` ${OURS_ON_ITS_PAGE}`}</p>
         )}
         <p className="mt-2 text-sm text-ink-soft">
           {[votedOn && `ההצבעה הסופית: ${formatDate(votedOn)}`, votedOn && law.published_at ? `פורסם: ${formatDate(law.published_at)}` : formatDate(law.published_at), fullCommittee ? law.committee : shortCommittee(law.committee), details].filter(Boolean).join(' · ')}

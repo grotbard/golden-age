@@ -179,6 +179,8 @@ class DecisionListItem(_Orm):
     domains_by: Literal["person", "knesset", "ai"] | None
     # Topics that only we give, from a list kept by hand. Apart from `domains`.
     our_topics: list[OurTopic] = []
+    # Its page has an explanation of ours, because there is no official summary.
+    explained: bool = False
     repeal: RepealOut | None
     repeals: list[RepealedOut]
     rulings: list[RulingOut]
@@ -214,6 +216,26 @@ class OfficialStatusOut(BaseModel):
     read_on: date
 
 
+class PublishedOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    year: int
+    url: str
+
+
+class ExplanationOut(BaseModel):
+    """Ours, by AI. Never an official summary."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    said: str
+    since: str
+    # `since` says what is left of the law, not what changed in it.
+    what_is_left: bool
+    sources: list[PublishedOut]
+    checked_on: date
+
+
 class DecisionDetail(DecisionListItem):
     validity: ValidityDetail | None
     tags: list[TagOut]
@@ -228,6 +250,7 @@ class DecisionDetail(DecisionListItem):
     official_status: OfficialStatusOut | None = None
     # Why it has our own topic.
     our_topic_reason: str | None = None
+    our_explanation: ExplanationOut | None = None
 
 
 class Period(BaseModel):

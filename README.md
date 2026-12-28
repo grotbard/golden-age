@@ -216,6 +216,11 @@ the code and not stored, so no sync changes them, and the topic doesn't count to
 report names laws that may belong to it, by their words or by the Knesset's committee on the status of
 women, until each is in that file, as listed or as left out.
 
+Most old laws have no summary. `app/old_laws.py` has our own explanations of some important ones, for
+their pages only. They are read from the code too, and `app/explanations.py` keeps them apart from
+summaries: not in the coverage numbers, the search, what the AI reads or anyone's results. Once the
+Knesset publishes a summary, the page shows that one, and the report says to take ours out.
+
 The Knesset also keeps a list of laws that says what became of each: in force, repealed, expired
 or "נושן". `app/official_status.py` reads it once a week, or alone with `scripts.sync --statuses`.
 Only a law that is the law itself has a status there, not an amendment. The page of an older law
