@@ -22,6 +22,36 @@ const page = (more: Partial<LawDetail>) => text(render(<Routes><Route path="/law
   analysis_model: null, analysis_partial: false, ...more,
 }]]))
 
+it('shows our explanation where there is no summary, and says that it is ours', () => {
+  const our_explanation = {
+    said: 'החוק קבע דבר.', since: 'ב-1960 הוא שונה.', what_is_left: false, checked_on: '2026-12-28',
+    sources: [{ year: 1949, url: 'https://a' }, { year: 1995, url: 'https://b' }, { year: 1995, url: 'https://c' }],
+  }
+  const ours = page({ explained: true, our_explanation })
+  const label = 'ההסבר נכתב ונבדק בבינה מלאכותית לפי נוסח החוק, ב־28 בדצמבר 2026. הוא אינו תקציר רשמי של הכנסת.'
+  expect(ours.indexOf(label)).toBeGreaterThan(ours.indexOf('מה החוק קבע'))
+  expect(ours.indexOf('החוק קבע דבר.')).toBeGreaterThan(ours.indexOf(label))
+  expect(ours).toContain('מה השתנה מאזב-1960 הוא שונה.')
+  expect(ours).toContain('מקורות: החוקים כפי שפורסמו19491995, מסמך 11995, מסמך 2')
+  expect(ours.split('תקציר')).toHaveLength(2)
+  expect(page({ explained: true, our_explanation: { ...our_explanation, what_is_left: true } })).toContain('מה נשאר ממנו')
+  // We did check what changed since.
+  expect(ours).not.toContain(OLDER_NOT_CHECKED)
+  const valid = { status: 'valid' as const, ended_on: null, read_on: '2026-12-26' }
+  expect(page({ explained: true, our_explanation, official_status: valid })).toContain('החוק הזה תקף. המאגר לא תמיד מעודכן. המקור')
+  // The Knesset's own always comes first.
+  const official = page({ our_explanation, official_summary: 'קובע דבר.' })
+  expect(official).toContain('לפי התקציר הרשמי')
+  expect(official).not.toContain(label)
+})
+
+it('says in the list that there is an explanation on the page, and only there', () => {
+  const line = 'אין לחוק הזה תקציר במאגר של הכנסת. יש הסבר שלנו בדף החוק.'
+  expect(text(list('', [law(4, 1, { explained: true }), law(3, 20)])).split('יש הסבר שלנו')).toHaveLength(2)
+  expect(text(list('', [law(4, 1, { explained: true })]))).toContain(line)
+  expect(text(list('', [law(4, 1, { explained: true })], { 4: { official: 'תקציר' } }))).not.toContain('הסבר שלנו')
+})
+
 it('says once above a list with older laws that nobody checked them, and not in the rows', () => {
   const html = text(list())
   expect(html.split(OLDER_IN_LIST)).toHaveLength(2)

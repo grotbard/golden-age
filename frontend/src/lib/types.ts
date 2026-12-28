@@ -155,6 +155,8 @@ export interface Law {
   domains_by?: 'knesset' | 'person' | 'ai'
   /** Topics that only we give. Left out when there are none. */
   our_topics?: OurTopic[]
+  /** Its page has an explanation of ours, because there is no official summary. */
+  explained?: boolean
   /** Set when a later law repealed this one. */
   repeal: Repeal | null
   /** Earlier laws that this one repealed. */
@@ -206,6 +208,17 @@ export interface LawDetail extends Law {
   official_status?: OfficialStatus | null
   /** Why it has our own topic. */
   our_topic_reason?: string | null
+  our_explanation?: Explanation | null
+}
+/** Ours, by AI. Never an official summary. */
+export interface Explanation {
+  said: string
+  since: string
+  /** `since` says what is left of the law, not what changed in it. */
+  what_is_left: boolean
+  /** The published laws it is from, the oldest first. */
+  sources: { year: number; url: string }[]
+  checked_on: string
 }
 export interface OfficialStatus {
   status: 'valid' | 'repealed' | 'expired' | 'outdated'

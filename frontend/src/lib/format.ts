@@ -8,6 +8,8 @@ export const formatMonth = (iso: string | null) =>
     : 'ללא תאריך'
 export const formatDate = (iso: string | null) =>
   iso ? new Date(iso).toLocaleDateString('he-IL', { dateStyle: 'medium', timeZone: TIME_ZONE }) : ''
+/** With the month in full. */
+export const formatFullDate = (iso: string) => new Date(iso).toLocaleDateString('he-IL', { dateStyle: 'long', timeZone: TIME_ZONE })
 /** A day and an hour, in Israel. */
 export const formatMoment = (iso: string) =>
   `${formatDate(iso)}, בשעה ${new Date(iso).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit', timeZone: TIME_ZONE })}`
