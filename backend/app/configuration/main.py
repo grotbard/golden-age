@@ -134,8 +134,8 @@ class SecuritySettings(BaseSettings):
 
 
 class OperatorSettings(BaseSettings):
-    """Who runs the site, for the notices about personal data. Without a name and a contact nobody can
-    join, and without all of them answers aren't kept. The site owner decides what they say."""
+    """Who runs the site, for the notices about personal data. Without all of them nobody can join,
+    and answers aren't kept. The site owner decides what they say."""
 
     model_config = _BASE_CONFIG | SettingsConfigDict(env_prefix="GOLDEN_OPERATOR__")
 
@@ -144,6 +144,8 @@ class OperatorSettings(BaseSettings):
     # Who holds the database for us, and where.
     host: str = ""
     host_country: str = ""
+    # The company itself, as in "חברה אמריקאית": only the second word.
+    host_company: str = ""
     # The longest that any backup is kept.
     backup_days: int = Field(default=7, ge=1, le=7)
 

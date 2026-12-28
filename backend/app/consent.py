@@ -10,14 +10,19 @@ from .sealing import can_seal
 
 # Raise it when the meaning of the text below changes, such as the purpose. Then everyone is asked
 # again. Another operator, contact, receiver or country changes the version by itself.
-TEXT_VERSION = 1
+TEXT_VERSION = 2
 
+# Most of the sentences here are the law reviewer's. Change one only together with them.
 STATEMENT = "אני בן או בת 18 ומעלה, ומסכים או מסכימה לשמירת תשובותיי ולאחסונן מחוץ לישראל כמפורט כאן."
+
+# Beside the button that leads to Google, before the click.
+JOINING = "בלחיצה על „להמשיך עם Google” הסכמת לשמירת השם, האימייל והמספר הפנימי שלך מחוץ לישראל, כמפורט כאן."
 
 
 def _operator() -> dict[str, str]:
     about = settings.operator
-    return {"operator name": about.name, "operator contact": about.contact, "host": about.host, "host country": about.host_country}
+    return {"operator name": about.name, "operator contact": about.contact, "host": about.host, "host country": about.host_country,
+            "host company": about.host_company}
 
 
 def missing_for_storing() -> list[str]:
@@ -41,9 +46,15 @@ def consent_version() -> str:
     return f"{TEXT_VERSION}-{hashlib.sha256(who.encode()).hexdigest()[:12]}"
 
 
-def _where() -> str:
+def _where() -> list[str]:
     who = settings.operator
-    return f"המידע נמצא אצל חברת האחסון {who.host}, ב{who.host_country}. לא נמסור אותו לאף אחד אחר, אלא אם החוק יחייב אותנו."
+    return [
+        f"המידע נמצא בשרת ב{who.host_country}, אצל {who.host}, חברה {who.host_company}. ייתכן שלחברה ולספקים שלה תהיה גישה אליו גם ממדינות אחרות, לצורך אחסון ותפעול.",
+        "לא נמסור את המידע לאף אחד אחר, אלא אם החוק יחייב אותנו.",
+    ]
+
+
+RIGHTS = "לפי חוק הגנת הפרטיות יש לך זכות לעיין במידע שעליך (סעיף 13) ולבקש לתקן אותו (סעיף 14). אפשר לעשות זאת בדף החשבון או בפנייה אלינו."
 
 
 def _after_deleting(what: str) -> str:
@@ -58,9 +69,11 @@ def answers_notice() -> list[str]:
         "מסירת התשובות היא מרצונך. שום חוק לא מחייב אותך למסור אותן, ובלי הסכמה הן לא נשמרות אצלנו והאתר ממשיך לעבוד.",
         "התשובות מלמדות על הדעות הפוליטיות שלך. אנחנו משתמשים בהן רק כדי להראות לך איך כל חוק מתיישב איתן, בכל מכשיר שבו נכנסת לחשבון.",
         f"את המאגר מנהל: {who.name}. ליצירת קשר: {who.contact}.",
-        _where(),
+        *_where(),
         "התשובות נשמרות מוצפנות. ההצפנה מגינה עליהן אם יודלף עותק של המאגר, אבל לא מפני מי ששולט בשרת עצמו.",
         "בכל רגע אפשר לראות את מה ששמור, לתקן, למחוק, ולבטל את ההסכמה. ביטול ההסכמה מוחק את התשובות.",
+        RIGHTS,
+        "אנחנו שומרים גם מתי הסכמת, לאיזה נוסח, ומתי ביטלת את ההסכמה. הרישום הזה נמחק עם החשבון.",
         _after_deleting("שהתשובות נמחקו"),
     ]
 
@@ -71,7 +84,11 @@ def account_notice() -> list[str]:
         "כדי לפתוח חשבון אנחנו שומרים את השם, את כתובת האימייל ואת המספר הפנימי שלך ב־Google, כפי ש־Google מוסרת אותם, וגם את מועד ההצטרפות. הם משמשים רק לזיהוי שלך בכניסה ולהצגת פרטי החשבון שלך.",
         "פתיחת חשבון היא מרצונך, ושום חוק לא מחייב אותה. האתר עובד גם בלי חשבון.",
         f"את המאגר מנהל: {who.name}. ליצירת קשר: {who.contact}.",
-        _where(),
-        "אפשר לראות את המידע, לתקן אותו ולמחוק את החשבון בכל רגע.",
+        *_where(),
+        "הכניסה נעשית דרך Google. לכן Google יודעת שנכנסת לאתר הזה ומתי, ומטפלת במידע הזה לפי מדיניות הפרטיות שלה. היא מוסרת לנו את השם, האימייל והמספר הפנימי שלך. היא שולחת גם קישור לתמונה, ואנחנו לא שומרים אותו. את התשובות לשאלון אנחנו לא מוסרים לה.",
+        "אפשר לפתוח חשבון גם מתחת לגיל 18, אבל תשובות לשאלון אפשר לשמור בו רק מגיל 18.",
+        "אפשר לראות את המידע ולמחוק את החשבון בכל רגע, בדף החשבון.",
+        RIGHTS,
+        "השם והאימייל מתעדכנים מ־Google בכל כניסה. כדי לתקן אותם, צריך לשנות אותם שם ולהיכנס שוב.",
         _after_deleting("שהחשבון נמחק"),
     ]

@@ -7,7 +7,7 @@ import { useSession } from '../lib/session'
 import { useTitle } from '../lib/useTitle'
 
 /** The day the text was last changed. By hand, together with the text here or in the server's app/consent.py. */
-const UPDATED = '2026-12-27'
+const UPDATED = '2026-12-28'
 
 /**
  * What is kept about a visitor. The parts about accounts are the server's own

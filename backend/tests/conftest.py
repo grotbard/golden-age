@@ -44,7 +44,7 @@ async def client(db):
 def storing(monkeypatch):
     """A server that may keep answers. All of it is made up."""
     monkeypatch.setattr(settings.security, "answers_key", SecretStr(base64.b64encode(secrets.token_bytes(32)).decode()))
-    for name, value in {"name": "מפעיל לדוגמה", "contact": "contact@example.com", "host": "חברה לדוגמה", "host_country": "ארץ לדוגמה"}.items():
+    for name, value in {"name": "מפעיל לדוגמה", "contact": "contact@example.com", "host": "חברה לדוגמה", "host_country": "ארץ לדוגמה", "host_company": "דמיונית"}.items():
         monkeypatch.setattr(settings.operator, name, value)
 
 

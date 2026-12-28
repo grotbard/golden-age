@@ -12,6 +12,8 @@ export interface Config {
   storing: boolean
   /** What to read before joining. */
   notice: string[]
+  /** What a click on Google's button agrees to. */
+  joining: string | null
   /** How to write to whoever runs the site. */
   contact: string | null
   /** Every account was removed then. */
