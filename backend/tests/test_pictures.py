@@ -62,7 +62,8 @@ async def shown(db, folder):
 
 async def test_lists_have_only_an_address_that_a_browser_may_keep(client, shown):
     first, second = (await client.get("/api/legislators")).json()
-    assert second["small_photo"] is None
+    assert second["small_photo"] is None and second["photo_year"] is None
+    assert first["photo_year"] == "2020"
     answer = await client.get(first["small_photo"])
     assert answer.content == webp(2)
     assert answer.headers["content-type"] == "image/webp" and answer.headers["x-content-type-options"] == "nosniff"
@@ -118,6 +119,12 @@ def _svg(folder):
     change(folder, lambda said: said["photos"][0]["files"].update({"1-large.webp": hashlib.sha256(body).hexdigest()}))
 
 
+def _small(folder):
+    body = webp(248, 150, 150)
+    (folder / "1-large.webp").write_bytes(body)
+    change(folder, lambda said: (said["photos"][0].update(width=150, height=150), said["photos"][0]["files"].update({"1-large.webp": hashlib.sha256(body).hexdigest()})))
+
+
 WRONG = {
     "another file": _other_file,
     "not a WebP": _svg,
@@ -127,6 +134,7 @@ WRONG = {
     "a logo missing": lambda f: change(f, lambda s: s["logos"].pop()),
     "another licence": lambda f: change(f, lambda s: s["photos"][0].update(licence="CC BY-NC 4.0")),
     "another size": lambda f: change(f, lambda s: s["photos"][0].update(width=300)),
+    "smaller than it is shown": _small,
     "no author": lambda f: change(f, lambda s: s["photos"][0].update(author="")),
     "a file outside": lambda f: change(f, lambda s: s["photos"][0].update(files={"../a.webp": "0" * 64, "b.webp": "0" * 64})),
 }

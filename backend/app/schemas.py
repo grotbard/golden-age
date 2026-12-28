@@ -419,6 +419,8 @@ class LegislatorListItem(BaseModel):
     committees: list[int] = []
     # The address of a small photo. Only the address: the picture is asked for when it comes into view.
     small_photo: str | None = None
+    # The year of the photo, as it is written in its credit.
+    photo_year: str | None = None
 
 
 class LawVoteItem(BaseModel):

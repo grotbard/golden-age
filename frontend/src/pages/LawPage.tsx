@@ -222,13 +222,13 @@ function ForYou({ law, axes, positions }: { law: LawDetail; axes: Axis[]; positi
           const points = verdict.contributions.find((c) => c.tag === tag)?.points
           return (
             <li key={tag.axis} className="py-5">
-              <div className="flex flex-wrap justify-between gap-x-6">
+              <div className="flex flex-wrap justify-between gap-x-6 gap-y-3">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1"><h3 className="font-semibold">{axis?.name}</h3><DirectionTags lawId={law.id} tags={[tag]} /></div>
                 {points ? <p><VerdictBadge kind={points > 0 ? 'positive' : 'negative'} /></p>
                   : <p className="font-semibold text-ink-soft">{points === undefined ? 'לא נספר: דילגת על הנושא' : 'לא נספר: העמדה שלך באמצע'}</p>}
               </div>
               <p className="mt-1">
-                {inWords(tag)}. {Math.abs(tag.direction) === 2 ? 'שינוי מרכזי' : 'שינוי מוגבל'} לכיוון: {tag.direction > 0 ? axis?.positive_pole : axis?.negative_pole}
+                {inWords(tag)}: {tag.direction > 0 ? axis?.positive_pole : axis?.negative_pole}
               </p>
               <p className="mt-1 text-ink-soft">{tag.explanation}</p>
               <blockquote className="mt-2 border-s-4 border-gold ps-4 font-law text-lg">„{tag.quote}”</blockquote>
@@ -236,6 +236,7 @@ function ForYou({ law, axes, positions }: { law: LawDetail; axes: Axis[]; positi
           )
         })}
       </ul>
+      {law.tags.some((tag) => SIDED.has(tag.axis)) && <p className="mt-3 text-sm text-ink-soft">{OUR_SIDES}</p>}
       <div className="mt-3"><NotReviewed /></div>
     </section>
   )

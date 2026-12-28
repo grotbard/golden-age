@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useSession } from '../lib/session'
 import type { Credit } from '../lib/types'
 
 /** One frame and size with a photo or without, so nothing moves when it arrives. */
@@ -21,6 +22,15 @@ export function Photo({ address, name, size }: { address: string | null | undefi
   )
 }
 
+const OLD_YEARS = 15
+
+/** The year under an old photo in the list, where nothing else says that it is old. "לפני 2010" counts from 2010. */
+export function OldYear({ year }: { year: string | null }) {
+  const last = Number(year?.match(/\d{4}/g)?.at(-1))
+  if (!last || new Date().getFullYear() - last <= OLD_YEARS) return null
+  return <p className="mt-0.5 w-16 text-center text-xs text-ink-soft"><span className="sr-only">שנת הצילום: </span>{year}</p>
+}
+
 const LICENCE_NAME: Record<string, string> = { 'Public domain': 'נחלת הכלל' }
 
 function Terms({ credit }: { credit: Credit }) {
@@ -34,12 +44,14 @@ function Terms({ credit }: { credit: Credit }) {
 }
 
 export function PhotoCredit({ photo }: { photo: Credit }) {
+  const contact = useSession().config?.contact
   return (
     <p className="mt-2 text-sm">
       {photo.author ? <>צילום: <bdi>{photo.author}</bdi></> : 'לא ידוע מי צילם'}
       {' · '}{photo.year ?? 'שנת הצילום לא ידועה'}<br />
       <Terms credit={photo} /><br />
-      התמונה נחתכה והוקטנה.
+      התמונה נחתכה והוקטנה. התמונות הותאמו לחברי הכנסת לפי הכתוב במקור.
+      {contact && <> מצאת טעות? כתבו לנו: <bdi>{contact}</bdi></>}
     </p>
   )
 }

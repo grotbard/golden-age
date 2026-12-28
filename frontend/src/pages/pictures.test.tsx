@@ -1,10 +1,16 @@
 import { Route, Routes } from 'react-router'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import type { Credit, FactionPeriod, Legislator, Party } from '../lib/types'
 import { partiesOf } from '../lib/votes'
 import { render } from '../test/render'
 import { LegislatorPage } from './LegislatorPage'
 import { LegislatorsPage } from './LegislatorsPage'
+
+const site = vi.hoisted(() => ({ contact: null as string | null }))
+vi.mock('../lib/session', async (original) => {
+  const real = await original<typeof import('../lib/session')>()
+  return { ...real, useSession: () => ({ ...real.useSession(), config: site.contact ? { contact: site.contact } : null }) }
+})
 
 const CREDIT: Credit = {
   address: '/api/pictures/aa.webp', author: 'צלם לדוגמה', year: '2016', licence: 'CC BY-SA 4.0',
@@ -15,7 +21,7 @@ const MEMBER: Legislator = {
   id: 1, first_name: 'דנה', last_name: 'לוי', factions: [faction('אלף', 'אלף', '2022-11-15'), faction('בית בראשות גימל', 'בית', '2024-01-01'), faction('בית', 'בית', '2026-11-10', 26)],
   service: [{ start: '2022-11-15', end: null }], totals: { for: 0, against: 0, abstained: 0, present: 0, recorded: 0 },
   votes: [], replaced: [], roles: [], checked_on: null, older_checked_on: null, role: null, in_government: false, government_titles: [], committees: [],
-  photo: CREDIT, small_photo: '/api/pictures/bb.webp',
+  photo: CREDIT, small_photo: '/api/pictures/bb.webp', photo_year: null,
 }
 const LOGO = { ...CREDIT, width: 200, height: 96, licence: 'Public domain', licence_url: null }
 const PARTIES: Party[] = [{ name: 'אלף', logos: [] }, { name: 'בית', logos: [{ ...LOGO, address: '/api/pictures/c1.webp' }, { ...LOGO, address: '/api/pictures/c2.webp' }] }]
@@ -33,11 +39,28 @@ it('says whose photo it is, with its year, licence and source', () => {
   expect(bare).toContain('שנת הצילום לא ידועה')
 })
 
+it('says how photos were matched, and where to write only when there is a contact', () => {
+  expect(profile()).toContain('התמונות הותאמו לחברי הכנסת לפי הכתוב במקור.')
+  expect(profile()).not.toContain('מצאת טעות?')
+  site.contact = 'contact@example.com'
+  expect(profile()).toContain('מצאת טעות? כתבו לנו: <bdi>contact@example.com</bdi>')
+  expect(profile({ photo: null, small_photo: null })).not.toContain('מצאת טעות?')
+  site.contact = null
+})
+
 it('has the same place for everyone without a photo, with nothing about them in it', () => {
   const place = (name: string) => /<div class="size-16.*?<\/div>/.exec(list([{ first_name: name, small_photo: null }]))![0]
   expect(place('דנה')).toBe(place('רון'))
   expect(place('דנה')).not.toMatch(/<img|<svg|דנה|לוי/)
   expect(profile({ photo: null, small_photo: null })).toContain('אין תמונה')
+})
+
+it('has the year under a photo of more than 15 years ago, and only there', () => {
+  vi.setSystemTime('2026-12-28')
+  for (const [year, shown] of [['1992', true], ['לפני 2010', true], ['2010', true], ['2011', false], ['2021–2024', false], [null, false]] as const) {
+    expect(list([{ photo_year: year }]).includes('שנת הצילום: ')).toBe(shown)
+  }
+  vi.useRealTimers()
 })
 
 it('loads a photo of the list only when it comes into view', () => {

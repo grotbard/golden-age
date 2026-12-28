@@ -2,7 +2,7 @@ import { useDeferredValue } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { ListSkeleton, LoadError } from '../components/Notes'
 import { LogoNotes, PartyLabel } from '../components/PartyLabel'
-import { Photo } from '../components/Photo'
+import { OldYear, Photo } from '../components/Photo'
 import { FIRST_COVERED_DAY, FIRST_COVERED_TERM } from '../lib/covered'
 import { useCommittees, useLegislators, useMinistersWithoutPage } from '../lib/queries'
 import type { LegislatorItem } from '../lib/types'
@@ -107,7 +107,10 @@ export function LegislatorsPage() {
             <ul className="mt-3 grid border-t-2 border-ink sm:grid-cols-2 sm:gap-x-10 lg:grid-cols-3">
               {found.map((m) => (
                 <li key={m.id} className="flex gap-3 border-b border-line py-3">
-                  <Photo address={m.small_photo} name={`${m.first_name} ${m.last_name}`} size="small" />
+                  <div>
+                    <Photo address={m.small_photo} name={`${m.first_name} ${m.last_name}`} size="small" />
+                    <OldYear year={m.photo_year} />
+                  </div>
                   <div className="min-w-0">
                     <Link to={`/legislators/${m.id}`} className="inline-block py-1 text-lg font-semibold decoration-gold decoration-[3px] underline-offset-4 hover:underline">
                       {m.first_name} {m.last_name}
