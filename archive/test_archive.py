@@ -1,0 +1,254 @@
+import json
+import sqlite3
+
+import httpx
+import pytest
+
+from conftest import DAY
+from feed import PAUSE, TRIES, Table, after, tables_of
+
+LATER = "2099-01-01T10:00:00+02:00"
+
+
+def asked(feed, name):
+    return [filter_ for table, filter_ in feed.asked if table == name]
+
+
+async def test_reads_every_table_to_its_end(do, feed, sql):
+    code, said = await do("first")
+    # The last one counts again, since a long read began long ago.
+    assert code == 0 and asked(feed, "KNS_Vote") == [None, "(Id gt 300)", "(Id gt 600)", None] and asked(feed, "KNS_Position") == [None]
+    assert do.waits == [PAUSE] * len(feed.asked), "a pause before every request"
+    assert "KNS_Vote: 250 rows, complete on" in said and "KNS_Position: 3 rows, complete on" in said and "Left out: nothing" in said
+    row, updated = (await sql('SELECT row::text, last_updated::text FROM feed."KNS_Vote" WHERE id = 3'))[0]
+    assert json.loads(row) == feed.rows("KNS_Vote")[0] and updated.startswith("2020-01-01")
+    feed.asked.clear()
+    assert (await do("first"))[0] == 0 and feed.asked == [("$metadata", None)], "nothing is read twice"
+
+
+async def test_a_read_that_is_stopped_goes_on_from_its_place(do, feed, sql):
+    feed.wrong[5] = KeyboardInterrupt()
+    with pytest.raises(KeyboardInterrupt):
+        await do("first")
+    assert await sql('SELECT count(*) FROM feed."KNS_Vote"') == [(200,)]
+    assert "KNS_Vote: 200 rows, NOT COMPLETE, 200 of 250 rows" in (await do("report"))[1]
+    feed.asked.clear()
+    code, said = await do("first")
+    assert code == 0 and asked(feed, "KNS_Vote") == ["(Id gt 600)", None] and not asked(feed, "KNS_Position") and "250 rows, complete" in said
+
+
+async def test_a_page_is_saved_with_its_place_or_not_at_all(do, feed, sql):
+    await do("tables")
+    await sql("CREATE FUNCTION no() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.pages = 2 THEN RAISE 'no'; END IF; RETURN NEW; END $$")
+    await sql("CREATE TRIGGER no BEFORE UPDATE ON archive.passes FOR EACH ROW EXECUTE FUNCTION no()")
+    code, said = await do("first")
+    assert code == 1 and "STOPPED: no" in said
+    assert await sql('SELECT count(*) FROM feed."KNS_Vote"') == [(100,)]
+
+
+@pytest.mark.parametrize("answer", [
+    httpx.Response(429), httpx.Response(473), httpx.Response(403), httpx.Response(302, headers={"location": "https://x"}),
+    httpx.Response(200, text="<html>Access denied</html>"), httpx.Response(200, json={"value": []}),
+])
+async def test_a_refusal_stops_it_at_once(do, feed, sql, answer):
+    feed.wrong[4] = answer
+    code, said = await do("first")
+    assert code == 1 and "STOPPED" in said and len(feed.asked) == 4 and set(do.waits) == {PAUSE}
+    assert await sql('SELECT count(*) FROM feed."KNS_Vote"') == [(100,)]
+    assert "STOPPED" in (await sql("SELECT what FROM archive.problems"))[0][0]
+
+
+async def test_the_feeds_own_failure_is_tried_again_ever_more_slowly(do, feed):
+    page = {"@odata.count": 250, "value": feed.rows("KNS_Vote")[:7]}
+    feed.wrong |= {3: httpx.Response(500), 4: httpx.ConnectTimeout("x"), 5: httpx.Response(200, json=page)}
+    code, said = await do("first")
+    assert code == 0 and [w for w in do.waits if w != PAUSE] == [*TRIES[:3]] and "Problems and news: 3" in said
+    assert [*TRIES] == sorted(TRIES) and TRIES[-1] == 3600
+
+
+async def test_it_gives_up_in_the_end(do, feed):
+    feed.wrong = {n: httpx.Response(503) for n in range(3, 50)}
+    code, said = await do("first")
+    assert code == 1 and len(feed.asked) == 2 + len(TRIES) + 1 and "STOPPED: KNS_Vote: status 503, 8 times" in said
+
+
+async def test_the_sites_own_check_goes_first(do, feed):
+    running = [True, True, False]
+    await do("tables", busy=lambda: running.pop(0) if running else False)
+    assert do.waits == [60, 60, PAUSE]
+
+
+async def test_a_changed_row_keeps_what_it_said(do, feed, sql):
+    await do("first")
+    votes = feed.rows("KNS_Vote")
+    votes[0] |= {"Name": "אחר", "LastUpdatedDate": LATER}
+    votes[1]["Name"] = "בלי תאריך"
+    feed.asked.clear()
+    code, said = await do("new")
+    assert code == 0 and asked(feed, "KNS_Vote")[0].startswith("(LastUpdatedDate ge ") and "1 changed" in said
+    assert await sql("SELECT row_id, row->>'Name' FROM archive.versions") == [("3", "שורה 1")]
+    assert await sql("""SELECT row->>'Name' FROM feed."KNS_Vote" WHERE id < 7 ORDER BY id""") == [("אחר",), ("שורה 2",)]
+    said = (await do("again"))[1]
+    assert "2 changed, 1 of them without a new date" in said
+    assert await sql("""SELECT row->>'Name' FROM feed."KNS_Vote" WHERE id = 6""") == [("בלי תאריך",)]
+
+
+async def test_a_daily_read_goes_two_days_further_back(do, feed, sql):
+    await do("first")
+    await do("new")
+    assert (await sql("SELECT p.since = (SELECT begun_at FROM archive.passes WHERE name = p.name AND kind = 'all') - interval '2 days'"
+                      " FROM archive.passes p WHERE kind = 'since'")) == [(True,), (True,)]
+
+
+async def test_a_gone_row_is_marked_and_kept(do, feed, sql):
+    await do("first")
+    gone = feed.rows("KNS_Vote").pop(10)
+    assert "NOT COMPLETE, the feed had 249 rows" in (await do("new"))[1]
+    said = (await do("again"))[1]
+    assert "KNS_Vote: 249 rows, complete" in said and "1 gone" in said
+    assert await sql('SELECT id FROM feed."KNS_Vote" WHERE gone_since IS NOT NULL') == [(gone["Id"],)]
+    feed.rows("KNS_Vote").append(gone)
+    said = (await do("again"))[1]
+    assert "KNS_Vote: 250 rows, complete" in said and "1 came back" in said
+
+
+async def test_many_gone_at_once_are_not_believed(do, feed, sql):
+    await do("first")
+    del feed.rows("KNS_Vote")[:3]
+    said = (await do("again"))[1]
+    assert "3 SEEMED GONE AT ONCE" in said and "NOT COMPLETE, the feed had 247 rows" in said
+    assert await sql('SELECT count(gone_since) FROM feed."KNS_Vote"') == [(0,)]
+
+
+async def test_a_new_field_is_kept_and_reported_and_makes_no_copies(do, feed, sql):
+    await do("first")
+    feed.tables["KNS_Vote"][1]["Colour"] = "Edm.String"
+    for row in feed.rows("KNS_Vote"):
+        row["Colour"] = "ירוק"
+    feed.add("KNS_New", 2)
+    code, said = await do("again")
+    assert code == 0 and "KNS_Vote: a new field Colour" in said and "KNS_New: a new table" in said
+    assert await sql("""SELECT count(*) FROM feed."KNS_Vote" WHERE row->>'Colour' = 'ירוק'""") == [(250,)]
+    assert await sql("SELECT count(*) FROM archive.versions") == [(0,)]
+    del feed.tables["KNS_New"]
+    assert "KNS_New: the feed doesn't name this table any more" in (await do("tables"))[1]
+
+
+async def test_a_table_without_an_address_and_an_empty_one_are_only_named(do, feed):
+    feed.add("KNS_Empty", 0)
+    feed.add("KNS_Lost", 1)
+    feed.tables["KNS_Lost"] = (*feed.tables["KNS_Lost"][:2], None)
+    code, said = await do("first")
+    assert code == 0 and "KNS_Lost: 0 rows, nothing at its address" in said and "KNS_Empty: 0 rows, complete" in said and "KNS_Vote: 250 rows, complete" in said
+
+
+async def test_a_table_whose_rows_have_two_keys(do, feed, sql):
+    rows = [{"Bill": f"ח'{n // 7}", "Item": n, "Name": "א"} for n in range(150)]
+    feed.tables["KNS_Pair"] = (("Bill", "Item"), {"Bill": "Edm.String", "Item": "Edm.Int32", "Name": "Edm.String"}, rows)
+    code, said = await do("first")
+    assert code == 0 and "KNS_Pair: 150 rows, complete" in said
+    assert await sql('SELECT count(*) FROM feed."KNS_Pair"') == [(150,)]
+    assert "KNS_Pair: has no dates" in (await do("new"))[1]
+    assert (await do("verify", "--rows", 30))[0] == 0
+
+
+async def test_a_field_that_is_left_out_is_never_asked_for(do, feed, sql):
+    out = {"KNS_Vote": frozenset({"Name"})}
+    code, said = await do("first", left_out=out)
+    assert code == 0 and "Left out: KNS_Vote: Name" in said and "KNS_Vote: 250 rows, complete" in said and "not in any row" not in said
+    assert await sql("""SELECT count(*) FROM feed."KNS_Vote" WHERE row ? 'Name'""") == [(0,)]
+    assert await sql("""SELECT count(*) FROM feed."KNS_Position" WHERE row ? 'Name'""") == [(3,)]
+    assert feed.chosen == {"KNS_Vote": ["Id", "LastUpdatedDate"], "KNS_Position": None}
+    assert (await do("verify", "--rows", 20, left_out=out))[0] == 0
+    # It comes back when the list is empty again, and nothing counts as changed.
+    said = (await do("again"))[1]
+    assert "changed" not in said and await sql("""SELECT count(*) FROM feed."KNS_Vote" WHERE row ? 'Name'""") == [(250,)]
+
+
+async def test_what_was_stored_before_is_removed_too(do, feed, sql):
+    await do("first")
+    feed.rows("KNS_Vote")[0] |= {"Name": "אחר", "LastUpdatedDate": LATER}
+    await do("new")
+    await do("report", left_out={"KNS_Vote": frozenset({"Name"})})
+    assert await sql("""SELECT count(*) FROM feed."KNS_Vote" WHERE row ? 'Name'""") == [(0,)]
+    assert await sql("SELECT count(*), count(*) FILTER (WHERE row ? 'Name') FROM archive.versions") == [(1, 0)]
+
+
+async def test_random_rows_against_the_feed(do, feed):
+    await do("first")
+    code, said = await do("verify", "--rows", 100)
+    assert code == 0 and "100 of 100 random rows equal the feed" in said
+    assert len(asked(feed, "KNS_Vote")) == 4 + 5, "twenty rows in a request"
+    feed.rows("KNS_Position")[0]["Name"] = "אחר"
+    code, said = await do("verify", "--rows", 100)
+    assert code == 1 and "99 of 100" in said and "KNS_Position (3,): Name" in said
+
+
+async def test_the_trial_keeps_to_its_pages_and_goes_on(do, feed, sql):
+    feed.add("KNS_Result", 5000)
+    feed.wrong[9] = KeyboardInterrupt()
+    with pytest.raises(KeyboardInterrupt):
+        await do("trial", "--pages", 20)
+    code, said = await do("trial", "--pages", 20)
+    assert code == 0 and (await sql("SELECT sum(pages) FROM archive.passes"))[0][0] <= 20
+    assert "KNS_Vote: 250 rows, complete" in said and "KNS_Result: 1,050 rows, NOT COMPLETE, 1,050 of 5,000 rows" in said
+    assert "bytes a row with its index" in said and "when everything is read" in said and "Time: 15 pages" in said
+    # The start, the middle and the end.
+    assert await sql('SELECT min(id), max(id) FROM feed."KNS_Result" WHERE id BETWEEN 7000 AND 13000') == [(7503, 9600)]
+    before = len(feed.asked)
+    await do("trial", "--pages", 20)
+    assert len(feed.asked) == before + 1, "it is over"
+
+
+def saved_file(tmp_path, feed, *, rows=None, ended=DAY, fields="Id,LastUpdatedDate"):
+    path = tmp_path / "raw.db"
+    file = sqlite3.connect(path)
+    with file:
+        file.execute("CREATE TABLE places (name, fields, last_id, counted, pages, begun_at, ended_at)")
+        file.execute("CREATE TABLE KNS_Vote (id, row, last_updated, first_read_at, last_read_at, gone_since)")
+        file.execute("INSERT INTO places VALUES ('KNS_Vote', ?, 750, 250, 3, ?, ?)", (fields, DAY, ended))
+        file.executemany("INSERT INTO KNS_Vote VALUES (?, ?, ?, ?, ?, NULL)", [
+            (row["Id"], json.dumps({f: row[f] for f in fields.split(",")}), row["LastUpdatedDate"], DAY, DAY) for row in feed.rows("KNS_Vote")[:rows]])
+    file.close()
+    return path
+
+
+async def test_takes_an_earlier_read_from_its_file(do, feed, sql, tmp_path):
+    path = saved_file(tmp_path, feed)
+    held = path.read_bytes()
+    assert "First: `tables`" in (await do("file", path))[1]
+    await do("tables")
+    feed.asked.clear()
+    code, said = await do("file", path)
+    assert code == 0 and feed.asked == [] and path.read_bytes() == held
+    assert "KNS_Vote: 250 rows, complete on 01.01.2020" in said and "not in any row yet: Name" in said
+    assert await sql('SELECT DISTINCT first_read_at = $1::text::timestamptz FROM feed."KNS_Vote"', DAY) == [(True,)]
+    assert "left alone" in (await do("file", path))[1]
+    await do("first")
+    assert asked(feed, "KNS_Vote") == [], "it isn't read again"
+    said = (await do("again", "--table", "KNS_Vote"))[1]
+    assert "changed" not in said and "not in any row yet" not in said
+
+
+@pytest.mark.parametrize("wrong", [{"rows": 249}, {"ended": None}])
+async def test_a_file_that_isnt_whole_is_refused(do, feed, sql, tmp_path, wrong):
+    await do("tables")
+    code, said = await do("file", saved_file(tmp_path, feed, **wrong))
+    assert code == 1 and "STOPPED: KNS_Vote" in said and await sql('SELECT count(*) FROM feed."KNS_Vote"') == [(0,)]
+
+
+async def test_refuses_a_database_with_other_tables(do, feed, sql):
+    await sql("CREATE TABLE decisions (id int)")
+    code, said = await do("first")
+    assert code == 1 and "needs one of its own" in said and feed.asked == []
+
+
+def test_a_place_with_two_keys():
+    pair = Table("T", ("A", "B"), {"A": "Edm.String", "B": "Edm.Int32"})
+    assert after(pair, ["ח'", 5]) == "(A gt 'ח''') or (A eq 'ח''' and B gt 5)"
+
+
+@pytest.mark.parametrize("text", [b"<html>", b"<a/>"])
+def test_a_description_that_cant_be_read(text):
+    with pytest.raises(Exception, match="the feed's description"):
+        tables_of(text)

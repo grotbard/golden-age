@@ -119,6 +119,25 @@ reads nothing else. Until one of them ran, a profile says that the roles weren't
 - We ask the feed only for a person's name. Everyone who stood in for a member of a committee has
   the same title, "מילוי מקום בוועדה", since we don't know who is a man and who is a woman.
 
+## The archive of the Knesset's data
+
+`archive/` keeps every table of the Knesset's public feed, row by row as the feed gives it, in a
+database of its own on one computer. The site has no part in it and no address of it.
+
+```bash
+cd archive
+../backend/.venv/bin/python archive.py --help
+GOLDEN_TEST_POSTGRES=postgresql+asyncpg://golden:golden@localhost:5440 ../backend/.venv/bin/python -m pytest -q
+```
+
+- The tables and their fields come from the feed's own description, so new ones are kept and reported.
+- One request at a time, 1.5 seconds apart, and none while the site's daily check runs on this computer.
+  A refusal stops it. The feed's own failures are tried again after longer and longer waits.
+- A page and the place after it are saved together, so a read can be stopped at any moment.
+- When a row changes, what it said before goes to `archive.versions`. A row that disappears is marked, not deleted.
+- Use only a table that the report calls complete: read to its end, with as many rows as the feed counted.
+- `left_out.py` lists fields that are never kept. It is empty for now.
+
 ## Photos of members and logos of parties
 
 The photos come from Wikimedia Commons under free licences. Each file was checked by AI against what its
