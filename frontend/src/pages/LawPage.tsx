@@ -13,7 +13,7 @@ import { ApiError } from '../lib/api'
 import { groupDocuments, type NamedDoc, type Stage } from '../lib/documents'
 import { isOlder } from '../lib/covered'
 import { formatDate } from '../lib/format'
-import { directionsOf, inWords, OUR_SIDES, SIDED } from '../lib/labels'
+import { directionsOf, inWords, OUR_SIDES, SIDED, TOPICS, topicsOf } from '../lib/labels'
 import { useAxes, useLaw } from '../lib/queries'
 import { useSession } from '../lib/session'
 import { splitTitle } from '../lib/title'
@@ -58,13 +58,16 @@ export function LawPage() {
         <div className="wrap pb-6 pt-2">
           <Link to={list} className="link inline-block min-h-11 content-center decoration-ink/60">לכל החוקים</Link>
           <h1 className="max-w-4xl text-title">{subject}</h1>
-          {law.domains.length + law.tags.length > 0 && (
-            <div className="mt-3 flex flex-wrap items-center gap-1.5"><DirectionTags lawId={law.id} tags={law.tags} all /><TopicTags topics={law.domains} /></div>
+          {topicsOf(law).length + law.tags.length > 0 && (
+            <div className="mt-3 flex flex-wrap items-center gap-1.5"><DirectionTags lawId={law.id} tags={law.tags} all /><TopicTags topics={topicsOf(law)} /></div>
           )}
           {law.tags.length > 0 && <p className="mt-1.5 text-sm">תגיות הכיוון סומנו בבינה מלאכותית, ואדם עוד לא בדק אותן.</p>}
           {law.domains.length > 0 && law.domains_by === 'knesset' && <p className="mt-1.5 text-sm">הנושאים לפי הסיווג של הכנסת לחוק המקורי.</p>}
           {/* With an analysis, the page already says that it is by AI. */}
           {law.domains.length > 0 && law.domains_by === 'ai' && !law.analyzed_at && <p className="mt-1.5 text-sm">הנושאים נבחרו בבינה מלאכותית ועוד לא נבדקו.</p>}
+          {law.our_topics?.includes('women') && (
+            <p className="mt-1.5 max-w-4xl text-sm">הנושא „{TOPICS.women.name}” נבחר בבינה מלאכותית לפי כלל שלנו, לא בסיווג של הכנסת. {law.our_topic_reason}</p>
+          )}
           <p className="mt-2 max-w-4xl">השם הרשמי: {law.title}</p>
           <p className="mt-1">
             {[law.published_at && `פורסם ב־${formatDate(law.published_at)}`, law.committee, law.initiative && `יוזמה ${law.initiative}`]

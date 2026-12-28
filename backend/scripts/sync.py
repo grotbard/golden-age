@@ -92,6 +92,9 @@ def lines(run: SyncRun) -> list[str]:
     # Reports from before laws could be added by hand don't have it.
     section("Added by hand, and the feed doesn't have them, so the site doesn't show them", [
         f"{a['bill']} · {a['title']} · added {a['added']}" for a in r.get("added_by_hand", [])])
+    # Reports from before the list was kept don't have it.
+    section("May be about women and gender equality. Read them, and add each to a list in app/our_topics.py", [
+        f"{w['bill']} · {w['title']} · by {' and '.join(w['by'])}" for w in r.get("women_to_read", [])])
     if r["returned"]:
         section("Back in the feed", ids(r["returned"]))
     if r["votes_changed_without_a_date"]:

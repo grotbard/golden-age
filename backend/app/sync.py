@@ -26,6 +26,7 @@ from .models import ALSO_UNCONFIRMED, MEMBERS, Decision, FinalVote, Person, Role
 from .older import DAILY_LIMIT_SECONDS, OlderResult, due_in_a_row, due_today, not_read, read_older
 from .official_status import compare, read_statuses, statuses_read_at, write_statuses
 from .open_questions import missing_laws, what_to_check
+from .our_topics import laws_to_read, not_stored
 from .repeals import InvalidRepeal
 from .roles import RolesRead, read_older_roles, read_roles, write_roles
 from .subjects import read_subjects, subjects_read_at, write_subjects
@@ -218,6 +219,13 @@ class _Run:
             log.exception("Sync: the rulings could not be copied")
             self.warnings.append(f"app/rulings.py: {_said(exc)}")
         try:
+            async with self.handler.session() as db:
+                if missing := await not_stored(db):
+                    self.warnings.append(f"bills in app/our_topics.py that are not stored: {missing}")
+        except Exception as exc:  # noqa: BLE001
+            log.exception("Sync: our topics could not be checked")
+            self.warnings.append(f"app/our_topics.py: {_said(exc)}")
+        try:
             _, validity = await self.write(apply_lists)
             self.to_read = _to_read(validity)
             self.other_ends = [
@@ -248,7 +256,7 @@ class _Run:
             "subjects": self.subjects,
             "statuses": self.statuses,
             "older": self.older.report(), "older_not_read": {"late": [], "failing": [], "never": []},
-            "failing": [], "waiting": [], "still_missing": [], "added_by_hand": [], "no_final_vote": [],
+            "failing": [], "waiting": [], "still_missing": [], "added_by_hand": [], "no_final_vote": [], "women_to_read": [],
         }
 
     async def full_report(self, started: datetime) -> dict:
@@ -261,6 +269,7 @@ class _Run:
             ("added_by_hand", added_by_hand),
             ("older_not_read", not_read),
             ("no_final_vote", without_final_vote),
+            ("women_to_read", laws_to_read),
         ):
             try:
                 async with self.handler.session() as db:

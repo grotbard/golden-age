@@ -1,10 +1,12 @@
 import { Route, Routes } from 'react-router'
 import { expect, it } from 'vitest'
-import type { Law } from '../lib/types'
+import { OUR_TOPIC_MORE, OUR_TOPIC_RULE } from '../lib/labels'
+import type { Law, LawDetail } from '../lib/types'
 import { render } from '../test/render'
 import { LawPage } from './LawPage'
 import { LawsPage } from './LawsPage'
 import { LegislatorPage } from './LegislatorPage'
+import { MethodPage } from './MethodPage'
 
 const law = (id: number, title: string, more: Partial<Law> = {}): Law => ({
   id, title, term: 25, committee: null, published_at: '2024-01-01T00:00:00Z', analyzed_at: null, tags: [], repeal: null, repeals: [], validity: null, domains: [], ...more,
@@ -16,7 +18,7 @@ const laws = [
 ]
 const list = (query = '') => render(<LawsPage />, `/laws${query}`, null, [[['laws'], laws], [['axes'], []], [['summaries'], {}]])
 const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
-const page = (more: Partial<Law>) => render(<Routes><Route path="/laws/:id" element={<LawPage />} /></Routes>, '/laws/1', null, [[['axes'], []], [['law', '1'], {
+const page = (more: Partial<LawDetail>) => render(<Routes><Route path="/laws/:id" element={<LawPage />} /></Routes>, '/laws/1', null, [[['axes'], []], [['law', '1'], {
   ...law(1, 'חוק שני', more), plain_summary: null, official_summary: 'קובע דבר.', initiative: null, source_url: 'https://x', documents: [], analysis_model: null, analysis_partial: false,
 }]])
 const BY = 'הנושאים לפי הסיווג של הכנסת לחוק המקורי.'
@@ -56,6 +58,35 @@ it('says when AI chose the topics of a law that has no analysis', () => {
   for (const by of ['knesset', 'person'] as const) expect(page({ domains: ['finance'], domains_by: by })).not.toContain(BY_AI)
   expect(page({ domains: ['finance'], domains_by: 'ai', analyzed_at: '2026-01-01T00:00:00Z' })).not.toContain(BY_AI)
   expect(page({})).not.toContain(BY_AI)
+})
+
+it('shows our own topic beside the others, and says that it is ours', () => {
+  const OURS = 'הנושא „נשים ושוויון מגדרי” נבחר בבינה מלאכותית לפי כלל שלנו, לא בסיווג של הכנסת.'
+  const listed = (query = '') => text(render(<LawsPage />, `/laws${query}`, null, [
+    [['laws'], [laws[0], { ...laws[1], our_topics: ['women'] }, { ...laws[2], our_topics: ['women'] }]], [['axes'], []], [['summaries'], {}]]))
+  expect(listed()).toContain('כספים 1 בריאות 1 משפט 1 נשים ושוויון מגדרי 2')
+  // A law with only our topic has one, so none is left without.
+  expect(listed()).not.toContain('בלי נושא')
+  expect(listed()).toContain('חוק שני כספים בריאות נשים ושוויון מגדרי')
+  expect(listed('?about=women')).toMatch(/ 2 חוקים /)
+  expect(listed('?about=women')).toContain(OUR_TOPIC_RULE)
+  expect(listed('?about=women')).toContain(`איך נבחרו החוקים ${OUR_TOPIC_MORE}`)
+  expect(OUR_TOPIC_MORE).toMatch(/ הרשימה הוכנה ונבדקה בבינה מלאכותית, ואדם עוד לא עבר עליה\.$/)
+  expect(text(render(<MethodPage />, '/method', null, [[['axes'], []]]))).toContain(OUR_TOPIC_MORE)
+  expect(listed()).not.toContain(OUR_TOPIC_RULE)
+
+  const both = text(page({ domains: ['finance'], domains_by: 'knesset', our_topics: ['women'], our_topic_reason: 'החוק עוסק בנושא.' }))
+  expect(both).toContain(`כספים נשים ושוויון מגדרי ${BY} ${OURS} החוק עוסק בנושא.`)
+  const alone = text(page({ our_topics: ['women'] }))
+  expect(alone).toContain(OURS)
+  expect(alone).not.toContain(BY)
+})
+
+it('has no sign of our own topic while its list is empty', () => {
+  for (const html of [list(), list('?about=women'), page({ domains: ['finance'], domains_by: 'knesset', our_topics: [] })]) {
+    expect(html).not.toContain('שוויון מגדרי')
+    expect(html).not.toContain(OUR_TOPIC_RULE)
+  }
 })
 
 it('shows them on the page of a member', () => {

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { basicLaw } from '../lib/basicLaw'
 import { countLaws } from '../lib/format'
-import { BASIC_LAW, CHOSEN, directionsOf, type Ending, ENDINGS, GROUND, type Label, OFFICIAL, tint, type Topic, TOPIC_KEYS, TOPICS } from '../lib/labels'
+import { BASIC_LAW, CHOSEN, directionsOf, type Ending, ENDINGS, GROUND, type Label, OFFICIAL, tint, type Topic, TOPIC_KEYS, TOPICS, topicsOf } from '../lib/labels'
 import type { Law, Tag } from '../lib/types'
 import { BasicLawLabel } from './BasicLawLabel'
 import { DirectionDialog } from './DirectionDialog'
@@ -70,13 +70,13 @@ export function OfficialLabel({ status }: { status: keyof typeof OFFICIAL }) {
 }
 
 /** The line under a law's name, the same wherever a law is shown. Nothing for a law with neither. */
-export function LawTags({ law, className = 'mt-2' }: { law: Pick<Law, 'id' | 'title' | 'domains' | 'tags'>; className?: string }) {
-  if (!basicLaw(law.title) && !law.domains.length && !directionsOf(law.tags).length) return null
+export function LawTags({ law, className = 'mt-2' }: { law: Pick<Law, 'id' | 'title' | 'domains' | 'our_topics' | 'tags'>; className?: string }) {
+  if (!basicLaw(law.title) && !topicsOf(law).length && !directionsOf(law.tags).length) return null
   return (
     <div className={`flex flex-wrap items-center gap-1.5 ${className}`}>
       <BasicLawLabel title={law.title} />
       <DirectionTags lawId={law.id} tags={law.tags} />
-      <TopicTags topics={law.domains} />
+      <TopicTags topics={topicsOf(law)} />
     </div>
   )
 }

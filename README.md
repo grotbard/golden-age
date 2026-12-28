@@ -195,6 +195,12 @@ with `scripts.sync --subjects`, and `app/domains.py` groups them into our eight,
 grouping needs no new read. Tags that a person gave come first. All names and colours are in
 `frontend/src/lib/labels.ts`.
 
+A ninth topic, women and gender equality, isn't taken from the Knesset's subjects.
+`app/women_laws.py` lists its laws by hand, each by the rules in `app/our_topics.py`. They are read from
+the code and not stored, so no sync changes them, and the topic doesn't count toward the three. The
+report names laws that may belong to it, by their words or by the Knesset's committee on the status of
+women, until each is in that file, as listed or as left out.
+
 The Knesset also keeps a list of laws that says what became of each: in force, repealed, expired
 or "נושן". `app/official_status.py` reads it once a week, or alone with `scripts.sync --statuses`.
 Only a law that is the law itself has a status there, not an amendment. The page of an older law
