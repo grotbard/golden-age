@@ -239,10 +239,10 @@ it('names the provisional government, which had no number', () => {
 
 it('lists what we corrected beside what the data says', () => {
   const html = text(render(<MethodPage />, '/method#corrections', null, [[['corrected-roles'], { titles: [{ wrong: 'סגו שר', right: 'סגן שר', source: 'כתיב' }], ministries: [], roles: [
-    { name: 'דנה לוי', title: 'שרת האוצר', start: '2025-07-20', end: '2026-01-01', shown: { title: 'שרת האוצר', start: '2025-07-20', end: '2025-10-20', at_the_latest: true, ministry: null, government: null }, source: 'החלטה 3290.', source_url: 'https://www.gov.il/he/pages/dec3290-2025' },
-    { name: 'רון בר', title: 'שר', start: '1950-01-01', end: null, shown: null, source: 'המאגר עצמו.', source_url: null }] }]]))
+    { name: 'דנה לוי', title: 'שרת האוצר', start: '2025-07-20', end: '2026-01-01', ministry: 'משרד ישן', government: 21, shown: { title: 'שרת האוצר', start: '2025-07-20', end: '2025-10-20', at_the_latest: true, ministry: '', government: 34 }, source: 'החלטה 3290.', source_url: 'https://www.gov.il/he/pages/dec3290-2025' },
+    { name: 'רון בר', title: 'שר', start: '1950-01-01', end: null, ministry: null, government: null, shown: null, source: 'ערך.', source_url: 'https://he.wikipedia.org/wiki/x' }] }]]))
   expect(html).toContain('מה תיקנו (3)')
-  expect(html).toMatch(/דנה לוי במאגר: .* 1 בינו׳ 2026 באתר: .* 20 באוק׳ 2025 לכל המאוחר .*מקור: החלטה 3290\. לעמוד באתר הממשלה/)
+  expect(html).toMatch(/דנה לוי במאגר: .* 1 בינו׳ 2026 · המשרד: משרד ישן · הממשלה ה־21 באתר: .* 20 באוק׳ 2025 לכל המאוחר · בלי שם משרד · הממשלה ה־34 .*מקור: החלטה 3290\. לעמוד באתר הממשלה/)
   expect(html).toContain('במאגר: „סגו שר”. באתר: „סגן שר”.')
-  expect(html).toMatch(/רון בר במאגר: .*עד היום באתר: לא מוצג/)
+  expect(html).toMatch(/רון בר במאגר: .*עד היום באתר: לא מוצג מקור: ערך\. לערך בוויקיפדיה/)
 })

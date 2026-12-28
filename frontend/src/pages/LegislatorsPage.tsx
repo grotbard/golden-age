@@ -64,7 +64,8 @@ export function LegislatorsPage() {
   const chosen = since ? [] : (all.data ?? []).filter((m) => named(m) &&
     (knesset === ALL || inKnesset(m)) && (!faction || inKnesset(m)?.factions.includes(faction)))
   // A search by name alone looks at everyone, whatever Knesset is chosen.
-  const everyone = words.length > 0 && !faction && !committee && !government
+  const filtered = Boolean(faction || committee || government)
+  const everyone = words.length > 0 && !filtered
   const here = new Set(since ? (data ?? []).map((m) => m.id) : chosen.map((m) => m.id))
   const elsewhere = everyone ? (all.data ?? []).filter((m) => named(m) && !here.has(m.id)) : []
   const waiting = (everyone || !since) && !all.data
@@ -76,11 +77,14 @@ export function LegislatorsPage() {
       <p className="mt-2 max-w-2xl text-lg">כל מי שכיהנו מאז הכנסת הראשונה. מהכנסת ה־{FIRST_COVERED_TERM} ואילך אפשר לראות גם איך הצביעו בהצבעה הסופית על כל חוק.</p>
 
       <div role="search" className="mt-6 grid max-w-5xl gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <label className="font-medium">
-          חיפוש לפי שם
-          <input id="member-search" type="search" className="mt-1.5 block h-12 w-full rounded border border-ink/60 px-4 font-normal"
-            value={search} onChange={(e) => filter('q', e.target.value)} />
-        </label>
+        <div>
+          <label className="font-medium">
+            חיפוש לפי שם
+            <input id="member-search" type="search" className="mt-1.5 block h-12 w-full rounded border border-ink/60 px-4 font-normal"
+              aria-describedby={filtered ? undefined : 'search-covers'} value={search} onChange={(e) => filter('q', e.target.value)} />
+          </label>
+          {!filtered && <p id="search-covers" className="mt-1 text-sm text-ink-soft">החיפוש לפי שם הוא בכל הכנסות.</p>}
+        </div>
         <label className="font-medium">
           כנסת
           <select id="member-knesset" className="mt-1.5 block h-12 w-full rounded border border-ink/60 bg-white px-3 font-normal"

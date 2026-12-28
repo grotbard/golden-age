@@ -465,10 +465,13 @@ class CorrectedRole(BaseModel):
     title: str
     start: date
     end: date | None
+    # Only where we show another one, or none.
+    ministry: str | None
+    government: int | None
     # What we show. Null if the role isn't shown.
     shown: ShownRole | None
     source: str
-    # Only a page of the government's own site.
+    # Of the government's own site or of Wikipedia.
     source_url: str | None
 
 

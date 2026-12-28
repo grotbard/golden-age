@@ -157,13 +157,13 @@ function Corrections() {
           {data.roles.map((c, i) => (
             <li key={i} className="py-3">
               <p className="font-medium">{c.name}</p>
-              <p>במאגר: {c.title}, {days(c.start, c.end)}</p>
+              <p>במאגר: {c.title}, {days(c.start, c.end)}{c.ministry !== null && ` · המשרד: ${c.ministry}`}{c.government !== null && ` · הממשלה ה־${c.government}`}</p>
               <p>באתר: {c.shown ? <>
                 {c.shown.title}, {days(c.shown.start, c.shown.end)}{c.shown.at_the_latest && ' לכל המאוחר'}
                 {c.shown.ministry !== null && (c.shown.ministry ? ` · המשרד: ${c.shown.ministry}` : ' · בלי שם משרד')}
                 {c.shown.government !== null && ` · הממשלה ה־${c.shown.government}`}
               </> : 'לא מוצג'}</p>
-              <p className="text-sm text-ink-soft">מקור: {c.source}{c.source_url && <> <a href={c.source_url} target="_blank" rel="noreferrer" className="link inline-block py-1">לעמוד באתר הממשלה</a></>}</p>
+              <p className="text-sm text-ink-soft">מקור: {c.source}{c.source_url && <> <a href={c.source_url} target="_blank" rel="noreferrer" className="link inline-block py-1">{c.source_url.startsWith('https://he.wikipedia.org/') ? 'לערך בוויקיפדיה' : 'לעמוד באתר הממשלה'}</a></>}</p>
             </li>
           ))}
         </ul>

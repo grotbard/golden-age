@@ -1,3 +1,4 @@
+import re
 from datetime import date
 
 import pytest
@@ -776,12 +777,23 @@ async def test_the_list_of_corrections_is_the_one_the_import_applies(client, db)
     assert {(c.title, str(c.start)) for c in CORRECTIONS.values()} - listed == {("ממלא מקום השרה לשוויון חברתי", "2021-01-08")}
     assert len(said["roles"]) == len(CORRECTIONS) - 1
     for one in said["roles"]:
-        assert one["source"].endswith(".") and (one["source_url"] or "https://www.gov.il/").startswith("https://www.gov.il/")
+        assert one["source"].endswith(".") and "עותק" not in one["source"]
+        # Nothing else may be linked.
+        assert re.match(r"https://(www\.gov\.il/he/pages/|he\.wikipedia\.org/wiki/)", one["source_url"] or "https://www.gov.il/he/pages/")
+        # What the visitor reads on the two lines is never the same.
+        if shown := one["shown"]:
+            for what in ("ministry", "government"):
+                assert (one[what] is None) == (shown[what] is None) and (one[what] is None or one[what] != shown[what])
+            theirs, ours = ([row["title"], row["start"], row["end"], row["ministry"], row["government"]] for row in (one, shown))
+            assert theirs != ours
+    assert sum("wikipedia" in (one["source_url"] or "") for one in said["roles"]) == 1
+    # Those for which nothing official was found.
+    assert {id_ for id_, c in CORRECTIONS.items() if "וויקיפדיה" in c.source} == {22425, 23343, 23344, 14376, 16524}
 
 
 def test_a_start_that_is_earlier_than_the_feeds():
-    days = {id_: r["start_date"] for id_, r in read(*map(as_in_the_feed, (32122, 32262, 21205, 23324))).roles.items()}
-    assert days == {32122: date(2025, 1, 23), 32262: date(2025, 6, 16), 21205: date(2019, 8, 18), 23324: date(2008, 1, 22)}
+    days = {id_: r["start_date"] for id_, r in read(*map(as_in_the_feed, (18549, 32122, 32262, 21205, 23324))).roles.items()}
+    assert days == {18549: date(2016, 6, 2), 32122: date(2025, 1, 23), 32262: date(2025, 6, 16), 21205: date(2019, 8, 18), 23324: date(2008, 1, 22)}
     # The feed may have put it right.
     changed = read(as_in_the_feed(32122, StartDate=day("2025-01-24")))
     assert "LOOK AGAIN" in changed.corrections[0] and changed.roles[32122]["start_date"] == date(2025, 1, 24)
