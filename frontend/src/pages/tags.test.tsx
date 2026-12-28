@@ -6,6 +6,7 @@ import { render } from '../test/render'
 import { LawPage } from './LawPage'
 import { LawsPage } from './LawsPage'
 import { LegislatorPage } from './LegislatorPage'
+import { MethodPage } from './MethodPage'
 
 const law = (id: number, title: string, more: Partial<Law> = {}): Law => ({
   id, title, term: 25, committee: null, published_at: '2024-01-01T00:00:00Z', analyzed_at: null, tags: [], repeal: null, repeals: [], validity: null, domains: [], ...more,
@@ -60,7 +61,7 @@ it('says when AI chose the topics of a law that has no analysis', () => {
 })
 
 it('shows our own topic beside the others, and says that it is ours', () => {
-  const OURS = 'הנושא „נשים ושוויון מגדרי” נבחר על ידינו, לא בסיווג של הכנסת.'
+  const OURS = 'הנושא „נשים ושוויון מגדרי” נבחר בבינה מלאכותית לפי כלל שלנו, לא בסיווג של הכנסת.'
   const listed = (query = '') => text(render(<LawsPage />, `/laws${query}`, null, [
     [['laws'], [laws[0], { ...laws[1], our_topics: ['women'] }, { ...laws[2], our_topics: ['women'] }]], [['axes'], []], [['summaries'], {}]]))
   expect(listed()).toContain('כספים 1 בריאות 1 משפט 1 נשים ושוויון מגדרי 2')
@@ -70,6 +71,8 @@ it('shows our own topic beside the others, and says that it is ours', () => {
   expect(listed('?about=women')).toMatch(/ 2 חוקים /)
   expect(listed('?about=women')).toContain(OUR_TOPIC_RULE)
   expect(listed('?about=women')).toContain(`איך נבחרו החוקים ${OUR_TOPIC_MORE}`)
+  expect(OUR_TOPIC_MORE).toMatch(/ הרשימה הוכנה ונבדקה בבינה מלאכותית, ואדם עוד לא עבר עליה\.$/)
+  expect(text(render(<MethodPage />, '/method', null, [[['axes'], []]]))).toContain(OUR_TOPIC_MORE)
   expect(listed()).not.toContain(OUR_TOPIC_RULE)
 
   const both = text(page({ domains: ['finance'], domains_by: 'knesset', our_topics: ['women'], our_topic_reason: 'החוק עוסק בנושא.' }))

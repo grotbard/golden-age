@@ -26,7 +26,7 @@ export const TOPIC_KEYS = Object.keys(TOPICS) as Topic[]
 export type OurTopic = 'women'
 /** Which laws have our topic, wherever the site says so. The second part is for whoever wants to know more. */
 export const OUR_TOPIC_RULE = 'חוקים שעוסקים בנשים, בשוויון בין נשים לגברים, בהיריון, בלידה או בחופשת לידה והורות, חוקים שקובעים כלל שונה לנשים ולגברים או משווים ביניהם, וחוקים שהכינה ועדת הכנסת לקידום מעמד האישה. הופעה ברשימה אינה דעה על החוק, וייתכן שחסרים חוקים.'
-export const OUR_TOPIC_MORE = 'חוק נכלל עם תיקוניו אם הוא עצמו עוסק בנושא, או אם הוועדה הכינה לפחות שניים מהם. רוב החוקים על עבירות מין אינם כאן, כי הם חלים על כולם. הבחירה בנושא ובכללים היא שלנו.'
+export const OUR_TOPIC_MORE = 'חוק נכלל עם תיקוניו אם הוא עצמו עוסק בנושא, או אם הוועדה הכינה לפחות שניים מהם. רוב החוקים על עבירות מין אינם כאן, כי הם חלים על כולם. הבחירה בנושא ובכללים היא שלנו. הרשימה הוכנה ונבדקה בבינה מלאכותית, ואדם עוד לא עבר עליה.'
 /** Everything a law is about: the Knesset's subjects, or a person's or AI's, and then ours. */
 export const topicsOf = (law: { domains: Topic[]; our_topics?: OurTopic[] }): Topic[] => [...law.domains, ...(law.our_topics ?? [])]
 

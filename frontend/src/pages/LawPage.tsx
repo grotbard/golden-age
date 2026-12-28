@@ -66,7 +66,7 @@ export function LawPage() {
           {/* With an analysis, the page already says that it is by AI. */}
           {law.domains.length > 0 && law.domains_by === 'ai' && !law.analyzed_at && <p className="mt-1.5 text-sm">הנושאים נבחרו בבינה מלאכותית ועוד לא נבדקו.</p>}
           {law.our_topics?.includes('women') && (
-            <p className="mt-1.5 max-w-4xl text-sm">הנושא „{TOPICS.women.name}” נבחר על ידינו, לא בסיווג של הכנסת. {law.our_topic_reason}</p>
+            <p className="mt-1.5 max-w-4xl text-sm">הנושא „{TOPICS.women.name}” נבחר בבינה מלאכותית לפי כלל שלנו, לא בסיווג של הכנסת. {law.our_topic_reason}</p>
           )}
           <p className="mt-2 max-w-4xl">השם הרשמי: {law.title}</p>
           <p className="mt-1">
