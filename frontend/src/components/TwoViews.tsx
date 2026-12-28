@@ -12,8 +12,8 @@ export function mainTag(tags: TagDetail[]): TagDetail | undefined {
 }
 
 const STYLE: Partial<Record<VerdictKind, { text: string; icon: string; className: string }>> = {
-  positive: { text: 'מתקרב לעמדתם', icon: '▲', className: 'bg-match text-white' },
-  negative: { text: 'מתרחק מעמדתם', icon: '▼', className: 'bg-clash text-white' },
+  positive: { text: 'מתקרב לעמדתם', icon: '▲', className: 'bg-ink text-white' },
+  negative: { text: 'מתרחק מעמדתם', icon: '▼', className: 'bg-white text-ink' },
 }
 
 /**
@@ -77,7 +77,7 @@ export function TwoViews({ law, axis, evidence = true, children }: {
                 <span className="font-semibold leading-snug">{pole}</span>
               </p>
               {style && (
-                <p className={`flex min-h-14 items-center gap-2 px-4 py-3 font-semibold leading-tight sm:px-5 sm:text-lg ${style.className}`}>
+                <p className={`ground !border-2 !border-ink flex min-h-14 items-center gap-2 px-4 py-3 font-semibold leading-tight sm:px-5 sm:text-lg ${style.className}`}>
                   <span aria-hidden>{style.icon}</span>{style.text}
                 </p>
               )}

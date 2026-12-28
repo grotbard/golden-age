@@ -16,7 +16,7 @@ function DirectionTag({ lawId, tag, label }: { lawId: number; tag: Tag; label: L
   return (
     <>
       <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}
-        className="min-h-8 rounded-full px-3 text-start text-sm font-semibold text-white hover:ring-2 hover:ring-ink hover:ring-offset-1"
+        className="ground min-h-8 rounded-full px-3 text-start text-sm font-semibold text-white hover:ring-2 hover:ring-ink hover:ring-offset-1"
         style={{ backgroundColor: label.colour }}>{label.name}</button>
       {open && <DirectionDialog lawId={lawId} tag={tag} onClose={() => setOpen(false)} />}
     </>
@@ -60,7 +60,7 @@ export function TopicTags({ topics }: { topics: Topic[] }) {
 /** What became of a law. */
 export function EndingLabel({ ending }: { ending: Ending }) {
   const { name, colour } = ENDINGS[ending]
-  return <strong className="inline-block rounded px-2 py-0.5 text-sm font-semibold text-white" style={{ backgroundColor: colour }}>{name}</strong>
+  return <strong className="ground inline-block rounded px-2 py-0.5 text-sm font-semibold text-white" style={{ backgroundColor: colour }}>{name}</strong>
 }
 
 /** What the Knesset's list says of an older law, never taken for our own finding. */

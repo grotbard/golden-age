@@ -29,12 +29,12 @@ const RIGHT = { name: 'ימין', colour: '#154DE9' }
  */
 export const AREAS: Record<string, string> = {
   economy: 'כלכלה',
-  welfare: 'רווחה',
+  welfare: 'רווחה ומיסים',
   religion_state: 'דת ומדינה',
   judiciary: 'מערכת המשפט',
   security_liberties: 'ביטחון וחירויות',
   territories: 'יו״ש / הגדה',
-  national_identity: 'זהות לאומית',
+  national_identity: 'זהות ומיעוטים',
   social_values: 'משפחה ומגדר',
   environment: 'סביבה',
 }

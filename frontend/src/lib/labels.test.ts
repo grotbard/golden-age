@@ -1,3 +1,4 @@
+import { VERDICTS } from '../components/VerdictBadge'
 // @ts-expect-error: the tests run in Node, the site doesn't
 import { readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
@@ -19,11 +20,10 @@ it('gives every tag and label a name and a colour of its own', () => {
   const directions = Object.values(DIRECTIONS).flat()
   const all = [...Object.values(TOPICS), ...Object.values(ENDINGS), ...Object.values(OFFICIAL), ...directions]
   expect(all.every(({ name, colour }) => name && /^#[0-9A-F]{6}$/.test(colour))).toBe(true)
-  const { match, clash, gold } = tailwind.theme.extend.colors
+  const { gold } = tailwind.theme.extend.colors
   expect(gold.DEFAULT).toBe(BASIC_LAW)
-  // The verdicts too, so no tag can be read as one.
   // Left is one colour in every area, and so is right.
-  const colours = [...new Set(directions.map((l) => l.colour)), ...all.filter((l) => !directions.includes(l)).map((l) => l.colour), BASIC_LAW, match.DEFAULT, clash.DEFAULT]
+  const colours = [...new Set(directions.map((l) => l.colour)), ...all.filter((l) => !directions.includes(l)).map((l) => l.colour), BASIC_LAW]
   expect(new Set(colours).size).toBe(colours.length)
   expect(new Set(all.map((l) => l.name)).size).toBe(all.length)
 })
@@ -60,4 +60,11 @@ it('says the score of one area in words and as half of the direction', () => {
   expect(said).toEqual(['שמאל, באופן ברור (−1)', 'שמאל, במידה מוגבלת (−0.5)', 'ימין, במידה מוגבלת (0.5)', 'ימין, באופן ברור (1)'])
   expect(scoreOf({ axis: 'conscription', direction: 2 })).toBeNull()
   expect(inWords({ axis: 'conscription', direction: -2 })).toBe('שוויון בגיוס, באופן ברור')
+})
+
+it('shows a verdict in black and white only, with an arrow and words', () => {
+  for (const { className, icon, label } of Object.values(VERDICTS)) {
+    expect(className).toMatch(/^(!?(bg|text|border)-(ink|white|wash) ?)+$/)
+    expect(icon && label).toBeTruthy()
+  }
 })

@@ -224,11 +224,8 @@ function ForYou({ law, axes, positions }: { law: LawDetail; axes: Axis[]; positi
             <li key={tag.axis} className="py-5">
               <div className="flex flex-wrap justify-between gap-x-6">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1"><h3 className="font-semibold">{axis?.name}</h3><DirectionTags lawId={law.id} tags={[tag]} /></div>
-                <p className={`font-semibold ${points ? (points > 0 ? 'text-match' : 'text-clash') : 'text-ink-soft'}`}>
-                  {points === undefined ? 'לא נספר: דילגת על הנושא'
-                    : points > 0 ? '▲ מתקרב לעמדות שלך'
-                    : points < 0 ? '▼ מתרחק מהעמדות שלך' : 'לא נספר: העמדה שלך באמצע'}
-                </p>
+                {points ? <p><VerdictBadge kind={points > 0 ? 'positive' : 'negative'} /></p>
+                  : <p className="font-semibold text-ink-soft">{points === undefined ? 'לא נספר: דילגת על הנושא' : 'לא נספר: העמדה שלך באמצע'}</p>}
               </div>
               <p className="mt-1">
                 {inWords(tag)}. {Math.abs(tag.direction) === 2 ? 'שינוי מרכזי' : 'שינוי מוגבל'} לכיוון: {tag.direction > 0 ? axis?.positive_pole : axis?.negative_pole}

@@ -10,10 +10,8 @@ export default {
         line: '#D9D5CA',
         // The identity colour. Never used for a verdict.
         gold: { DEFAULT: '#E2B13C', deep: '#7A5A00' },
-        // Blue/orange rather than green/red: readable with colour blindness,
-        // and it does not imply that a law is right or wrong.
-        match: { DEFAULT: '#175A8C', light: '#E0EDF7' },
-        clash: { DEFAULT: '#A34310', light: '#FBE8DD' },
+        // A verdict has no colour, only black and white, an arrow and words. Blue and red are
+        // right and left, and green and red would say good and bad.
       },
       fontFamily: {
         // The site speaks in sans; words quoted from the law are in serif.
