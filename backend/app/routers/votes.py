@@ -125,6 +125,12 @@ def _role(held: Held, member: Person, with_page: set[int]) -> RoleOut:
     )
 
 
+async def _small_photos(db: AsyncSession) -> dict[int, dict]:
+    """By member: the address of the small photo, and its year. Whoever has none isn't in it."""
+    return {id_: {"small_photo": address(tag), "photo_year": year} for id_, tag, year in await db.execute(
+        select(Picture.person_id, Picture.small_tag, Picture.year).where(Picture.person_id.is_not(None)))}
+
+
 @router.get("/legislators", response_model=list[LegislatorListItem])
 @kept(list[LegislatorListItem])
 async def list_legislators(db: AsyncSession):
@@ -132,15 +138,13 @@ async def list_legislators(db: AsyncSession):
     now: dict[int, list[Role]] = defaultdict(list)
     for role in await db.scalars(select(Role).where(Role.end_date == date.max)):
         now[role.person_id].append(role)
-    photos = {id_: (address(tag), year) for id_, tag, year in await db.execute(
-        select(Picture.person_id, Picture.small_tag, Picture.year).where(Picture.person_id.is_not(None)))}
+    photos = await _small_photos(db)
     return [
         LegislatorListItem(
-            id=m.id, first_name=m.first_name, last_name=m.last_name, factions=_factions(m), small_photo=photo, photo_year=year,
-            **_now(history(now[m.id])),
+            id=m.id, first_name=m.first_name, last_name=m.last_name, factions=_factions(m),
+            **photos.get(m.id, {}), **_now(history(now[m.id])),
         )
         for m in sorted(await db.scalars(select(Person).where(COULD_VOTE)), key=_by_name)
-        for photo, year in [photos.get(m.id, (None, None))]
     ]
 
 
@@ -161,7 +165,8 @@ async def list_all_members(db: AsyncSession):
                 terms[id_][term].append(name)
     people = await db.execute(select(Person.id, Person.first_name, Person.last_name).where(HAS_PAGE)
                               .order_by(Person.last_name, Person.first_name, Person.id))
-    return [AnyMember(id=p.id, first_name=p.first_name, last_name=p.last_name, knessets=[
+    photos = await _small_photos(db)
+    return [AnyMember(id=p.id, first_name=p.first_name, last_name=p.last_name, **photos.get(p.id, {}), knessets=[
         InKnesset(term=term, factions=names) for term, names in sorted(terms[p.id].items(), reverse=True)]) for p in people]
 
 

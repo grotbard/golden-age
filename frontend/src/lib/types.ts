@@ -377,6 +377,8 @@ export interface AnyMember {
   first_name: string
   last_name: string
   knessets: { term: number; factions: string[] }[]
+  small_photo: string | null
+  photo_year: string | null
 }
 /** A role that we show otherwise than the Knesset's data. */
 export interface CorrectedRole {

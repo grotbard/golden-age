@@ -22,10 +22,20 @@ export function Photo({ address, name, size }: { address: string | null | undefi
   )
 }
 
+/** In a list. The year stands under an old photo, where nothing else says that it is old. */
+export function SmallPhoto({ member }: { member: { first_name: string; last_name: string; small_photo: string | null; photo_year: string | null } }) {
+  return (
+    <div>
+      <Photo address={member.small_photo} name={`${member.first_name} ${member.last_name}`} size="small" />
+      <OldYear year={member.photo_year} />
+    </div>
+  )
+}
+
 const OLD_YEARS = 15
 
-/** The year under an old photo in the list, where nothing else says that it is old. "לפני 2010" counts from 2010. */
-export function OldYear({ year }: { year: string | null }) {
+/** "לפני 2010" counts from 2010. */
+function OldYear({ year }: { year: string | null }) {
   const last = Number(year?.match(/\d{4}/g)?.at(-1))
   if (!last || new Date().getFullYear() - last <= OLD_YEARS) return null
   return <p className="mt-0.5 w-16 text-center text-xs text-ink-soft"><span className="sr-only">שנת הצילום: </span>{year}</p>
@@ -47,7 +57,7 @@ export function PhotoCredit({ photo }: { photo: Credit }) {
   const contact = useSession().config?.contact
   return (
     <p className="mt-2 text-sm">
-      {photo.author ? <>צילום: <bdi>{photo.author}</bdi></> : 'לא ידוע מי צילם'}
+      {photo.author ? <>צילום: <bdi>{photo.author}</bdi></> : 'שם היוצר לא צוין במקור'}
       {' · '}{photo.year ?? 'שנת הצילום לא ידועה'}<br />
       <Terms credit={photo} /><br />
       התמונה נחתכה והוקטנה. התמונות הותאמו לחברי הכנסת לפי הכתוב במקור.

@@ -1,6 +1,6 @@
 import { Route, Routes } from 'react-router'
 import { expect, it, vi } from 'vitest'
-import type { Credit, FactionPeriod, Legislator, Party } from '../lib/types'
+import type { AnyMember, Credit, FactionPeriod, Legislator, Party } from '../lib/types'
 import { partiesOf } from '../lib/votes'
 import { render } from '../test/render'
 import { LegislatorPage } from './LegislatorPage'
@@ -35,7 +35,7 @@ it('says whose photo it is, with its year, licence and source', () => {
   expect(html).toContain('alt="דנה לוי"')
   for (const said of ['צלם לדוגמה', '2016', CREDIT.licence_url, CREDIT.source, 'התמונה נחתכה והוקטנה']) expect(html).toContain(said)
   const bare = profile({ photo: { ...CREDIT, author: null, year: null } })
-  expect(bare).toContain('לא ידוע מי צילם')
+  expect(bare).toContain('שם היוצר לא צוין במקור')
   expect(bare).toContain('שנת הצילום לא ידועה')
 })
 
@@ -67,6 +67,18 @@ it('loads a photo of the list only when it comes into view', () => {
   const images = list([{}]).match(/<img[^>]*>/g)!
   expect(images.length).toBe(3)
   for (const image of images) expect(image).toContain('loading="lazy"')
+})
+
+it('has the same small photos in the list of an earlier Knesset', () => {
+  const old = (id: number, small_photo: string | null, photo_year: string | null): AnyMember =>
+    ({ id, first_name: 'יצחק', last_name: 'ישן', knessets: [{ term: 8, factions: ['המערך'] }], small_photo, photo_year })
+  const html = render(<LegislatorsPage />, '/legislators?knesset=8', null, [[['legislators'], [MEMBER]], [['parties'], PARTIES],
+    [['members'], [old(8, '/api/pictures/dd.webp', '1992'), old(9, null, null)]]])
+  const [first, second] = html.split('legislators/9"')[0].split('legislators/8"')
+  expect(first).toMatch(/<img src="\/api\/pictures\/dd.webp" alt=""[^>]*loading="lazy"/)
+  expect(first).toContain('שנת הצילום: </span>1992')
+  expect(second).toMatch(/<div class="size-16[^>]*><span aria-hidden="true">—/)
+  expect(second).not.toMatch(/<img|שנת הצילום/)
 })
 
 it('has one label for a party of several names, the last party first', () => {
