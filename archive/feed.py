@@ -1,7 +1,8 @@
 """Asks the Knesset's public feed, one request at a time. It only reads."""
 
 import asyncio
-import subprocess
+import fcntl
+import os
 import xml.etree.ElementTree as ET
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -15,8 +16,10 @@ PAGE = 100
 PAUSE = 1.5
 # Before each new try after the feed's own error, a lost connection or half an answer. Then we stop.
 TRIES = (10, 30, 60, 300, 900, 1800, 3600)
-# While the site's own check asks the feed, we don't. Seconds before we look again.
+# While the site itself asks the feed, we don't. Seconds before we look again.
 BUSY = 60
+# It holds this file then: backend/app/feed_lock.py has the same one.
+FEED_LOCK = "/tmp/golden-age-feed.lock"
 
 
 class Stopped(Exception):
@@ -92,15 +95,24 @@ def after(table: Table, place: list) -> str:
     return ors[0] if len(ors) == 1 else " or ".join(f"({one})" for one in ors)
 
 
-def the_sites_check_is_running() -> bool:
-    """By its name among this computer's processes: the archive has no right to read the site's database."""
-    names = r"scripts\.(sync|votes|bills|sessions|ingest)"
-    return subprocess.run(["pgrep", "-f", names], capture_output=True).returncode == 0
+def the_site_asks() -> bool:
+    """Only on this computer. The archive has no right to read the site's database, which knows more."""
+    try:
+        file = os.open(FEED_LOCK, os.O_RDWR | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return False
+    try:
+        fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return False
+    except BlockingIOError:
+        return True
+    finally:
+        os.close(file)
 
 
 class Feed:
     def __init__(self, client: httpx.AsyncClient, *, wait: Callable[[float], Awaitable] = asyncio.sleep,
-                 busy: Callable[[], bool] = the_sites_check_is_running, failed: Callable[[str], Awaitable] | None = None):
+                 busy: Callable[[], bool] = the_site_asks, failed: Callable[[str], Awaitable] | None = None):
         self.client, self.wait, self.busy, self.failed = client, wait, busy, failed
         self.requests = 0
 

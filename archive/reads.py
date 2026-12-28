@@ -3,18 +3,19 @@
 import json
 import sqlite3
 import time
-from datetime import datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 
 from feed import PAGE, Feed, NoSuchTable, Stopped, Table, written
+from clean import altered, clean, moment
 from store import Store
 
 # A daily read goes back this much further than the last one.
 OVERLAP = timedelta(days=2)
 # In the trial a table of up to this many pages is read whole.
 SMALL = 5
-# Rows that are asked for by their keys in one request.
-AT_ONCE = 20
+# Conditions in one filter when rows are asked for by their keys. The feed took 9 and refused 27.
+AT_ONCE = 9
 
 
 def pages_of(rows: int | None) -> int:
@@ -28,6 +29,7 @@ class Reader:
     async def describe(self) -> None:
         for one in await self.store.know(await self.feed.tables()):
             print(one)
+        await self.store.check_what_is_left_out()
 
     async def _go_on(self, table: Table, one, *, pages: int | None = None):
         """From the place that was saved, to the end or for so many pages."""
@@ -107,12 +109,14 @@ class Reader:
         """At most so many pages of rows: the small tables whole, and the others at their start, middle
         and end, since rows of other years can be of another size. Goes on if it was stopped."""
         async def spent() -> int:
-            return await self.store.db.fetchval("SELECT coalesce(sum(pages), 0) FROM archive.passes")
+            return await self.store.db.fetchval("SELECT coalesce(sum(pages), 0) FROM archive.passes WHERE kind <> 'file'")
 
         small, large = [], []
         for table in await self.store.tables():
+            if await self.store.last_whole_read(table.name):
+                continue
             try:
-                if not await self.store.last_whole_read(table.name) and not await self.store.open_pass(table.name, "all"):
+                if not await self.store.open_pass(table.name, "all"):
                     if await spent() >= most:
                         break
                     await self._go_on(table, await self.store.begin(table.name, "all"), pages=1)
@@ -155,22 +159,26 @@ class Reader:
                     chosen.append((table, drawn[table].pop()))
                 if not drawn[table]:
                     del drawn[table]
-        equal, wrong = 0, []
+        equal, wrong, lacking = 0, [], {}
         for table in {table for table, _ in chosen}:
             mine = [row for one, row in chosen if one == table]
-            for at in range(0, len(mine), AT_ONCE):
-                part = {tuple(row[k] for k in table.key): row for row in mine[at:at + AT_ONCE]}
+            each = max(1, AT_ONCE // len(table.key))
+            for at in range(0, len(mine), each):
+                part = {tuple(row[k] for k in table.key): row for row in mine[at:at + each]}
                 page = await self.feed.page(table, only=self._these(table, [*part]), fields=self.store.fields(table))
-                theirs = {tuple(row[k] for k in table.key): row for row in page.rows}
+                theirs = {tuple(row[k] for k in table.key): row for row in map(clean, page.rows)}
                 for key, row in part.items():
-                    now_there = theirs.get(key)
-                    if now_there == row:
-                        equal += 1
+                    if (now_there := theirs.get(key)) is None:
+                        wrong.append(f"{table.name} {key}: gone from the feed")
+                    elif differ := sorted(k for k in row if now_there.get(k, ...) != row[k]):
+                        wrong.append(f"{table.name} {key}: {', '.join(differ)}")
                     else:
-                        differ = "gone from the feed" if now_there is None else ", ".join(
-                            sorted(k for k in now_there.keys() | row.keys() if now_there.get(k, ...) != row.get(k, ...)))
-                        wrong.append(f"{table.name} {key}: {differ}")
+                        equal += 1
+                    if now_there and (more := now_there.keys() - row.keys()):
+                        lacking.setdefault(table.name, set()).update(more)
         print(f"{equal} of {len(chosen)} random rows equal the feed")
+        for name, fields in sorted(lacking.items()):
+            print(f"- {name}: not compared, since our rows don't have them yet: {', '.join(sorted(fields))}")
         for one in wrong:
             print(f"- {one}")
         return bool(chosen) and not wrong
@@ -198,17 +206,19 @@ async def take_file(store: Store, path: Path) -> None:
             if len(rows) != counted:
                 raise Stopped(f"{name}: the file has {len(rows)} rows of {counted}")
             out = store.left_out.get(name, frozenset())
-            when = lambda value: datetime.fromisoformat(value) if value else None  # noqa: E731
             async with store.db.transaction():
                 await store.db.executemany(
                     f'INSERT INTO feed."{name}" VALUES ($1, $2, $3, $4, $5, $6)',
-                    [(id_, {k: v for k, v in row.items() if k not in out}, when(row["LastUpdatedDate"]), when(first), when(last), when(gone))
+                    [(id_, clean({k: v for k, v in row.items() if k not in out}), moment(row["LastUpdatedDate"]), moment(first), moment(last), moment(gone))
                      for id_, row, first, last, gone in rows])
+                for id_, row, *_ in rows:
+                    for what in altered(row):
+                        await store.problem(f"{name} {id_}: {what}")
                 await store.db.execute(
                     "INSERT INTO archive.passes (name, kind, place, begun_at, ended_at, pages, new) VALUES ($1, 'file', $2, $3, $4, $5, $6)",
-                    name, [max(row[0] for row in rows)] if rows else None, when(begun), when(ended), pages, len(rows))
+                    name, [max(row[0] for row in rows)] if rows else None, moment(begun), moment(ended), pages, len(rows))
                 await store.db.execute("UPDATE archive.tables SET got = $2 WHERE name = $1", name, sorted(set(fields.split(",")) - out))
-                await store.counted(name, counted, when(ended))
+                await store.counted(name, counted, moment(ended))
             print(f"{name}: {len(rows)} rows")
     finally:
         file.close()

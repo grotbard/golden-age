@@ -131,8 +131,8 @@ GOLDEN_TEST_POSTGRES=postgresql+asyncpg://golden:golden@localhost:5440 ../backen
 ```
 
 - The tables and their fields come from the feed's own description, so new ones are kept and reported.
-- One request at a time, 1.5 seconds apart, and none while the site's daily check runs on this computer.
-  A refusal stops it. The feed's own failures are tried again after longer and longer waits.
+- One request at a time, 1.5 seconds apart, and none while the site on the same computer asks the feed
+  (`backend/app/feed_lock.py`). A refusal stops it. The feed's own failures are tried again after longer and longer waits.
 - A page and the place after it are saved together, so a read can be stopped at any moment.
 - When a row changes, what it said before goes to `archive.versions`. A row that disappears is marked, not deleted.
 - Use only a table that the report calls complete: read to its end, with as many rows as the feed counted.

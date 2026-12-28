@@ -6,20 +6,15 @@
 import argparse
 import asyncio
 
-import httpx
-
-from app.configuration import settings
 from app.db import get_db_handler
 from app.knesset import import_laws
+from app.votes import feed_client
 from scripts.target import add_target, confirm_target
 
 
 async def main() -> None:
     handler = get_db_handler()
-    async with (
-        handler.session() as db,
-        httpx.AsyncClient(timeout=settings.knesset.timeout_seconds) as client,
-    ):
+    async with handler.session() as db, feed_client() as client:
         result = await import_laws(db, client)
     await handler.dispose()
     print(f"{len(result.laws.new)} new laws, {len(result.laws.changed)} changed, "

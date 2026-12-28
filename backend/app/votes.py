@@ -7,6 +7,8 @@ person's name is worse than none.
 
 import asyncio
 from collections import Counter, defaultdict
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timezone
 from itertools import combinations
@@ -16,6 +18,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .configuration import settings
+from .feed_lock import asking_the_feed
 from .knesset import ISRAEL, as_utc, feed_day, read_list
 from .covered import COVERED
 from .models import (
@@ -355,5 +358,9 @@ async def import_votes(db: AsyncSession, client: httpx.AsyncClient) -> dict[str,
     return counts
 
 
-def feed_client() -> httpx.AsyncClient:
-    return httpx.AsyncClient(timeout=settings.knesset.timeout_seconds)
+@asynccontextmanager
+async def feed_client() -> AsyncIterator[httpx.AsyncClient]:
+    """For everything that the site asks the feed."""
+    with asking_the_feed():
+        async with httpx.AsyncClient(timeout=settings.knesset.timeout_seconds) as client:
+            yield client

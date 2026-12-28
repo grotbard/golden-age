@@ -7,6 +7,7 @@
     first             read every table to its end, or go on from where it stopped
     new               read what was updated since the last read
     again             read whole tables again: finds what disappeared or changed without a new date
+    gone --table T --rows N   mark the N rows of a table that seemed gone at once, after you looked
     trial --pages N   about N pages: the small tables whole, the others at three places
     verify --rows N   compare N random rows with the feed
     report            what is here, and what is complete. Asks nothing
@@ -40,6 +41,9 @@ def arguments(args: list[str] | None = None) -> argparse.Namespace:
     for name in ("first", "new", "again"):
         commands.add_parser(name).add_argument("--table", action="append", help="only this one. Can be given again")
     commands.add_parser("file").add_argument("file", type=Path)
+    gone = commands.add_parser("gone")
+    gone.add_argument("--table", required=True)
+    gone.add_argument("--rows", type=int, required=True)
     commands.add_parser("trial").add_argument("--pages", type=int, required=True)
     commands.add_parser("verify").add_argument("--rows", type=int, default=100)
     return parser.parse_args(args)
@@ -53,8 +57,12 @@ async def run(args: argparse.Namespace, client: httpx.AsyncClient | None = None,
         return 1
     code = 0
     try:
+        if args.command in ("file", "gone", "report") and await store.tables():
+            await store.check_what_is_left_out()
         if args.command == "file":
             await take_file(store, args.file)
+        elif args.command == "gone":
+            await store.really_gone(args.table, args.rows)
         elif args.command != "report":
             async with client or httpx.AsyncClient(timeout=60) as asked:
                 reader = Reader(store, Feed(asked, failed=store.problem, **feed))

@@ -53,7 +53,7 @@ async def report(store: Store) -> list[str]:
             if count:
                 line += f", {count:,} {what}"
         if table["held_back"]:
-            line += f". {table['held_back']:,} SEEMED GONE AT ONCE, none was marked"
+            line += f". {table['held_back']:,} SEEMED GONE AT ONCE, none was marked. If they really are: `gone --table {name} --rows {table['held_back']}`"
         lines.append(line)
         if table["got"]:
             fields, got = set(table["fields"]) - out, set(table["got"])

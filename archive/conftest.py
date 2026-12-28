@@ -3,6 +3,7 @@
     GOLDEN_TEST_POSTGRES=postgresql+asyncpg://golden:golden@localhost:5440 ../backend/.venv/bin/python -m pytest -q
 """
 
+import json
 import os
 import re
 import secrets
@@ -62,8 +63,9 @@ class StandIn:
         assert [one.removesuffix(" desc") for one in order] == [*key]
         found = sorted((row for row in rows if self.fits(row, query.get("$filter"))), key=lambda row: [row[k] for k in key], reverse="desc" in order[0])
         chosen = self.chosen[name] = query["$select"].split(",") if "$select" in query else None
-        return httpx.Response(200, json={"@odata.count": len(found), "value": [
-            {f: row[f] for f in chosen or row} for row in found[:min(int(query["$top"]), 100)]]})
+        # With escapes, so half a character can be sent too.
+        return httpx.Response(200, text=json.dumps({"@odata.count": len(found), "value": [
+            {f: row[f] for f in chosen or row} for row in found[:min(int(query["$top"]), 100)]]}))
 
     @staticmethod
     def fits(row, asked):

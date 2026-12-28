@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 
 import asyncpg
 
+from clean import altered, clean, moment
 from feed import Page, Stopped, Table
 
 # If more of a table than this seems gone at once, nothing is marked.
@@ -23,6 +24,7 @@ CREATE TABLE archive.tables (
     key text[] NOT NULL,
     fields jsonb NOT NULL,          -- {field: type}, as the feed describes them
     found_at timestamptz NOT NULL,
+    ever text[] NOT NULL,           -- every field that they ever described
     got text[] NOT NULL DEFAULT '{}', -- the fields that rows really came with
     gone_since timestamptz,         -- the description doesn't name it any more
     missing_at timestamptz,         -- it does, but there is nothing at its address
@@ -68,13 +70,6 @@ def now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _moment(value: str | None) -> datetime | None:
-    if not value:
-        return None
-    moment = datetime.fromisoformat(value)
-    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
-
-
 class Store:
     def __init__(self, db: asyncpg.Connection, left_out: dict[str, frozenset[str]]):
         self.db, self.left_out = db, left_out
@@ -103,15 +98,26 @@ class Store:
         await self.db.close()
 
     async def _remove_what_is_left_out(self) -> None:
-        for name, fields in self.left_out.items():
-            if not (table := await self.table(name)):
-                continue
-            if fields & set(table.key):
-                raise Stopped(f"{name}: a field that tells its rows apart can't be left out")
+        # Also of a table that the feed doesn't name any more.
+        for table in await self.db.fetch("SELECT name, key FROM archive.tables WHERE name = ANY($1::text[])", [*self.left_out]):
+            name, fields = table["name"], self.left_out[table["name"]]
+            if fields & set(table["key"]):
+                raise Stopped(f"left_out.py: {name}: a field that tells its rows apart can't be left out")
             async with self.db.transaction():
                 await self.db.execute(f'UPDATE feed."{name}" SET row = row - $1::text[] WHERE row ?| $1::text[]', [*fields])
                 await self.db.execute("UPDATE archive.versions SET row = row - $2::text[] WHERE name = $1 AND row ?| $2::text[]", name, [*fields])
                 await self.db.execute("UPDATE archive.tables SET got = ARRAY(SELECT unnest(got) EXCEPT SELECT unnest($2::text[])) WHERE name = $1", name, [*fields])
+
+    async def check_what_is_left_out(self) -> None:
+        """A misspelt name would leave nothing out, and the report would say that it did."""
+        known = {row["name"]: row for row in await self.db.fetch("SELECT name, key, ever FROM archive.tables")}
+        for name, fields in self.left_out.items():
+            if name not in known:
+                raise Stopped(f"left_out.py: the feed has no table {name}")
+            if unknown := fields - set(known[name]["ever"]):
+                raise Stopped(f"left_out.py: {name} has no field {', '.join(sorted(unknown))}")
+            if fields & set(known[name]["key"]):
+                raise Stopped(f"left_out.py: {name}: a field that tells its rows apart can't be left out")
 
     async def problem(self, what: str) -> None:
         await self.db.execute("INSERT INTO archive.problems VALUES ($1, $2)", now(), what)
@@ -133,9 +139,10 @@ class Store:
                 elif not first:
                     news.append(f"{table.name}: a new table")
                 await self.db.execute(
-                    "INSERT INTO archive.tables (name, key, fields, found_at) VALUES ($1, $2, $3, $4)"
-                    " ON CONFLICT (name) DO UPDATE SET fields = excluded.fields, gone_since = NULL",
-                    table.name, [*table.key], table.fields, now())
+                    "INSERT INTO archive.tables AS t (name, key, fields, ever, found_at) VALUES ($1, $2, $3, $5, $4)"
+                    " ON CONFLICT (name) DO UPDATE SET fields = excluded.fields, gone_since = NULL,"
+                    " ever = ARRAY(SELECT unnest(t.ever) UNION SELECT unnest(excluded.ever) ORDER BY 1)",
+                    table.name, [*table.key], table.fields, now(), [*table.fields])
                 await self.db.execute(
                     f'CREATE TABLE IF NOT EXISTS feed."{table.name}" (id {"bigint" if table.by_number else "text"} PRIMARY KEY, row jsonb NOT NULL,'
                     " last_updated timestamptz, first_read_at timestamptz NOT NULL, last_read_at timestamptz NOT NULL, gone_since timestamptz)")
@@ -188,7 +195,7 @@ class Store:
         """The rows of a page and the place after it, together or not at all."""
         async with self.db.transaction():
             tally = await self._rows(table, page.rows, now())
-            place = [page.rows[-1][k] for k in table.key] if page.rows else one["place"]
+            place = [clean(page.rows[-1][k]) for k in table.key] if page.rows else one["place"]
             return await self.db.fetchrow(
                 "UPDATE archive.passes SET place = $2, pages = pages + 1, seconds = seconds + $3, new = new + $4, changed = changed + $5,"
                 " silent = silent + $6, filled = filled + $7, returned = returned + $8 WHERE id = $1 RETURNING *",
@@ -197,12 +204,13 @@ class Store:
     async def _rows(self, table: Table, rows: list[dict], at: datetime) -> Counter:
         tally, where = Counter(), f'feed."{table.name}"'
         out = self.left_out.get(table.name, frozenset())
-        given = {self._id(table, row): {k: v for k, v in row.items() if k not in out} for row in rows}
+        came = {self._id(table, clean(row)): {k: v for k, v in row.items() if k not in out} for row in rows}
+        given = {id_: clean(row) for id_, row in came.items()}
         kind = "bigint" if table.by_number else "text"
         had = {row["id"]: row for row in await self.db.fetch(f"SELECT * FROM {where} WHERE id = ANY($1::{kind}[])", [*given])}
-        fresh, seen = [], []
+        fresh, seen, told = [], [], []
         for id_, row in given.items():
-            updated, old = _moment(row.get("LastUpdatedDate")), had.get(id_)
+            updated, old = moment(row.get("LastUpdatedDate")), had.get(id_)
             if old is None:
                 tally["new"] += 1
                 fresh.append((id_, row, updated, at, at))
@@ -211,12 +219,13 @@ class Store:
             if old["row"] == row:
                 seen.append(id_)
                 continue
+            told.append(id_)
             # Else a new field in the feed would make a second copy of a whole table.
             if all(k in row and row[k] == v for k, v in old["row"].items()):
                 tally["filled"] += 1
             else:
                 tally["changed"] += 1
-                tally["silent"] += updated == old["last_updated"]
+                tally["silent"] += row.get("LastUpdatedDate") == old["row"].get("LastUpdatedDate")
                 await self.db.execute(
                     "INSERT INTO archive.versions (name, row_id, row, last_updated, first_read_at, last_read_at, replaced_at) VALUES ($1, $2, $3, $4, $5, $6, $7)",
                     table.name, str(id_), old["row"], old["last_updated"], old["first_read_at"], old["last_read_at"], at)
@@ -224,6 +233,9 @@ class Store:
                 f"UPDATE {where} SET row = $2, last_updated = $3, last_read_at = $4, gone_since = NULL WHERE id = $1", id_, row, updated, at)
         await self.db.executemany(f"INSERT INTO {where} VALUES ($1, $2, $3, $4, $5, NULL)", fresh)
         await self.db.execute(f"UPDATE {where} SET last_read_at = $2, gone_since = NULL WHERE id = ANY($1::{kind}[])", seen, at)
+        for id_ in [*(row[0] for row in fresh), *told]:
+            for what in altered(came[id_]):
+                await self.problem(f"{table.name} {id_}: {what}")
         got = sorted({field for row in given.values() for field in row})
         await self.db.execute(
             "UPDATE archive.tables SET got = ARRAY(SELECT unnest(got) UNION SELECT unnest($2::text[]) ORDER BY 1) WHERE name = $1 AND NOT got @> $2::text[]",
@@ -248,3 +260,18 @@ class Store:
             await self.db.execute("UPDATE archive.passes SET ended_at = $2, gone = $3 WHERE id = $1", one["id"], now(), gone)
             if counted is not None:
                 await self.counted(one["name"], counted)
+
+    async def really_gone(self, name: str, rows: int) -> None:
+        """A person looked, and says that what the last whole read missed is gone."""
+        table = await self.db.fetchrow("SELECT held_back FROM archive.tables WHERE name = $1", name)
+        if not table or not table["held_back"]:
+            raise Stopped(f"{name}: no rows are held back")
+        if table["held_back"] != rows:
+            raise Stopped(f"{name}: {table['held_back']} rows are held back, not {rows}")
+        last = await self.last_whole_read(name)
+        async with self.db.transaction():
+            done = await self.db.fetch(
+                f'UPDATE feed."{name}" SET gone_since = $2 WHERE gone_since IS NULL AND last_read_at < $1 RETURNING id', last["begun_at"], now())
+            await self.db.execute("UPDATE archive.passes SET gone = $2 WHERE id = $1", last["id"], len(done))
+            await self.db.execute("UPDATE archive.tables SET held_back = NULL WHERE name = $1", name)
+            await self.problem(f"{name}: {len(done)} rows were marked as gone by hand")

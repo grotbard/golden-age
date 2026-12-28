@@ -1,9 +1,13 @@
+import fcntl
 import json
+import re
 import sqlite3
+from pathlib import Path
 
 import httpx
 import pytest
 
+import feed as real
 from conftest import DAY
 from feed import PAUSE, TRIES, Table, after, tables_of
 
@@ -178,7 +182,7 @@ async def test_random_rows_against_the_feed(do, feed):
     await do("first")
     code, said = await do("verify", "--rows", 100)
     assert code == 0 and "100 of 100 random rows equal the feed" in said
-    assert len(asked(feed, "KNS_Vote")) == 4 + 5, "twenty rows in a request"
+    assert len(asked(feed, "KNS_Vote")) == 4 + 11 and all((f or "").count("Id eq") <= 9 for f in asked(feed, "KNS_Vote"))
     feed.rows("KNS_Position")[0]["Name"] = "אחר"
     code, said = await do("verify", "--rows", 100)
     assert code == 1 and "99 of 100" in said and "KNS_Position (3,): Name" in said
@@ -252,3 +256,94 @@ def test_a_place_with_two_keys():
 def test_a_description_that_cant_be_read(text):
     with pytest.raises(Exception, match="the feed's description"):
         tables_of(text)
+
+
+async def test_the_whole_trial_as_it_is_planned(do, feed, sql, tmp_path):
+    """The first tables come from the file, without some of their fields; then it is stopped once."""
+    feed.add("KNS_Result", 5000)
+    path = saved_file(tmp_path, feed)
+    file = sqlite3.connect(path)
+    with file:
+        file.execute("UPDATE places SET pages = 306")
+    file.close()
+    assert (await do("tables"))[0] == (await do("file", path))[0] == 0
+    feed.asked.clear()
+    feed.wrong[5] = KeyboardInterrupt()
+    with pytest.raises(KeyboardInterrupt):
+        await do("trial", "--pages", 20)
+    code, said = await do("trial", "--pages", 20)
+    read = (await sql("SELECT sum(pages) FROM archive.passes WHERE kind <> 'file'"))[0][0]
+    assert code == 0 and 10 <= read <= 20 and asked(feed, "KNS_Vote") == [], "the file's tables are whole already"
+    assert "KNS_Position: 3 rows, complete" in said and "KNS_Vote: 250 rows, complete" in said and "of 5,000 rows" in said
+    code, said = await do("verify", "--rows", 100)
+    assert code == 0 and "100 of 100 random rows equal the feed" in said
+    assert "KNS_Vote: not compared, since our rows don't have them yet: Name" in said
+
+
+async def test_the_site_goes_first_by_its_lock(monkeypatch, tmp_path):
+    lock = tmp_path / "lock"
+    monkeypatch.setattr(real, "FEED_LOCK", str(lock))
+    assert real.the_site_asks() is False and not lock.exists()
+    with lock.open("w") as held:
+        assert real.the_site_asks() is False
+        fcntl.flock(held, fcntl.LOCK_SH)
+        assert real.the_site_asks() is True
+    assert real.the_site_asks() is False, "the system lets go when the file is closed"
+
+
+def test_both_sides_mean_the_same_lock():
+    site = (Path(__file__).parents[1] / "backend/app/feed_lock.py").read_text()
+    assert re.search(r'^FEED_LOCK = "(.+)"$', site, re.M)[1] == real.FEED_LOCK
+
+
+@pytest.mark.parametrize(("table", "field", "said_so"), [
+    ("KNS_Vote", "name", "KNS_Vote has no field name"), ("KNS_Votes", "Name", "no table KNS_Votes"), ("KNS_Vote", "Id", "can't be left out")])
+async def test_a_misspelt_name_among_the_left_out_stops_it(do, feed, sql, table, field, said_so):
+    out = {table: frozenset({field})}
+    for command in ("first", "report"):
+        code, said = await do(command, left_out=out)
+        assert code == 1 and said_so in said
+    assert not asked(feed, "KNS_Vote")
+    await do("first")
+    assert (await do("report", left_out=out))[0] == 1
+    assert await sql("""SELECT count(*) FROM feed."KNS_Vote" WHERE row ?& '{Id,Name}'""") == [(250,)]
+
+
+async def test_what_is_left_out_goes_also_from_what_the_feed_dropped(do, feed, sql):
+    await do("first")
+    del feed.tables["KNS_Vote"]
+    del feed.tables["KNS_Position"][1]["Name"]
+    for row in feed.rows("KNS_Position"):
+        del row["Name"]
+    out = {"KNS_Vote": frozenset({"Name"}), "KNS_Position": frozenset({"Name"})}
+    assert (await do("tables"))[0] == 0
+    assert (await do("tables", left_out=out))[0] == 0, "a field that it once had is no mistake"
+    for name in out:
+        assert await sql(f"""SELECT count(*) FROM feed."{name}" WHERE row ? 'Name'""") == [(0,)]
+
+
+async def test_a_value_that_postgres_cant_keep_stops_nothing(do, feed, sql):
+    votes = feed.rows("KNS_Vote")
+    votes[0]["Name"], votes[1]["LastUpdatedDate"], votes[2]["Name"] = "א\0ב", "0001-01-01T00:00:00+02:00", "\ud83d"
+    code, said = await do("first")
+    assert code == 0, said
+    assert "KNS_Vote: 250 rows, complete" in said and "Problems and news: 3" in said
+    assert "KNS_Vote 3: Name has a value" in said and "KNS_Vote 6: LastUpdatedDate is '0001" in said
+    assert await sql("""SELECT row->>'Name', last_updated IS NULL FROM feed."KNS_Vote" WHERE id IN (3, 6) ORDER BY id""") == [("א␀ב", False), ("שורה 2", True)]
+    said = (await do("again"))[1]
+    assert "changed" not in said and "Problems and news: 3" in said, "it is said once"
+    code, said = await do("verify", "--rows", 253)
+    assert code == 0, said
+
+
+async def test_a_person_can_say_that_rows_are_really_gone(do, feed, sql):
+    await do("first")
+    feed.rows("KNS_Position").pop()
+    said = (await do("again"))[1]
+    assert "1 SEEMED GONE AT ONCE" in said and "`gone --table KNS_Position --rows 1`" in said
+    feed.asked.clear()
+    assert "1 rows are held back, not 2" in (await do("gone", "--table", "KNS_Position", "--rows", 2))[1]
+    assert "KNS_Vote: no rows are held back" in (await do("gone", "--table", "KNS_Vote", "--rows", 1))[1]
+    code, said = await do("gone", "--table", "KNS_Position", "--rows", 1)
+    assert code == 0 and feed.asked == [] and "KNS_Position: 2 rows, complete" in said and "1 gone" in said
+    assert await sql('SELECT id FROM feed."KNS_Position" WHERE gone_since IS NOT NULL') == [(9,)]
