@@ -225,7 +225,7 @@ function OlderFactions({ factions }: { factions: FactionPeriod[] }) {
       <ul className="mt-1">
         {[...factions].reverse().map((f) => <li key={`${f.id} ${f.start}`} className="py-0.5">הכנסת ה־{f.term}: <span className="font-medium">{f.name}</span>, {dates(f)}</li>)}
       </ul>
-      {new Set(factions.map((f) => f.name)).size > 1 && <p className="mt-1 text-sm">השמות הם של אותו זמן. שם חדש לא אומר בהכרח מעבר לסיעה אחרת.</p>}
+      {new Set(factions.map((f) => f.name)).size > 1 && <p className="mt-1 text-sm">השמות הם כפי שהיו אז. שם חדש אינו בהכרח מעבר לסיעה אחרת.</p>}
     </>
   )
 }

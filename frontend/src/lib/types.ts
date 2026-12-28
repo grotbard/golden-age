@@ -334,7 +334,6 @@ export interface Committee extends Omit<Ministry, 'field_moved_to' | 'gaps'> {
   subcommittees: Named[]
 }
 
-/** In the government now, and never a member since the Knesset we begin with. */
 /** Is in the government now, and is not in the list of the covered Knessets. */
 export interface MinisterWithoutPage {
   /** null for someone who was never a member, and has no page. */
@@ -372,6 +371,9 @@ export interface CorrectedRole {
   title: string
   start: string
   end: string | null
+  /** Only where we show another one, or none. */
+  ministry: string | null
+  government: number | null
   /** null if the role isn't shown. `ministry`: another name, or '' if none is shown. */
   shown: { title: string; start: string; end: string; at_the_latest: boolean; ministry: string | null; government: number | null } | null
   source: string

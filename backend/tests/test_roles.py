@@ -1,3 +1,4 @@
+import re
 from datetime import date
 
 import pytest
@@ -775,4 +776,15 @@ async def test_the_list_of_corrections_is_the_one_the_import_applies(client, db)
     assert {(c.title, str(c.start)) for c in CORRECTIONS.values()} - listed == {("ממלא מקום השרה לשוויון חברתי", "2021-01-08")}
     assert len(said["roles"]) == len(CORRECTIONS) - 1
     for one in said["roles"]:
-        assert one["source"].endswith(".") and (one["source_url"] or "https://www.gov.il/").startswith("https://www.gov.il/")
+        assert one["source"].endswith(".") and "עותק" not in one["source"]
+        # Nothing else may be linked.
+        assert re.match(r"https://(www\.gov\.il/he/pages/|he\.wikipedia\.org/wiki/)", one["source_url"] or "https://www.gov.il/he/pages/")
+        # What the visitor reads on the two lines is never the same.
+        if shown := one["shown"]:
+            for what in ("ministry", "government"):
+                assert (one[what] is None) == (shown[what] is None) and (one[what] is None or one[what] != shown[what])
+            theirs, ours = ([row["title"], row["start"], row["end"], row["ministry"], row["government"]] for row in (one, shown))
+            assert theirs != ours
+    assert sum("wikipedia" in (one["source_url"] or "") for one in said["roles"]) == 1
+    # Those for which nothing official was found.
+    assert {id_ for id_, c in CORRECTIONS.items() if "וויקיפדיה" in c.source} == {22425, 23343, 23344, 14376, 16524}

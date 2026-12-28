@@ -99,6 +99,12 @@ it('searches everyone since the first Knesset, and tells apart two people of one
   expect(search(`?q=${encodeURIComponent('דנה')}&knesset=1`)).toMatch(/בכנסות אחרות.*legislators\/1"/)
 })
 
+it('says that the search covers every Knesset, but not beside a filter that makes it cover less', () => {
+  const says = 'החיפוש לפי שם הוא בכל הכנסות.'
+  for (const query of ['', '?knesset=8', `?q=${OLD}`]) expect(search(query)).toContain(says)
+  for (const query of ['?committee=7', '?government=members', `?knesset=8&faction=${encodeURIComponent('המערך')}`]) expect(search(query)).not.toContain(says)
+})
+
 it('never says that there are no results before everyone was looked at', () => {
   for (const query of [`?q=${OLD}`, '?knesset=8']) {
     expect(search(query, null)).not.toContain('תוצאות')
@@ -121,5 +127,5 @@ it('lists one Knesset with the factions of that time', () => {
 it('folds the factions from before for whoever also has newer ones', () => {
   const html = render(<Routes><Route path="/legislators/:id" element={<LegislatorPage />} /></Routes>, '/legislators/1', null, [
     [['legislator', '1'], { ...MEMBER, factions: [faction(2, 23, 'סיעה א'), faction(3, 24, 'סיעה ישנה'), faction(4, 24, 'סיעה א'), ...MEMBER.factions] }], [['laws'], []], [['axes'], []]])
-  expect(html).toMatch(/סיעה א<.*<details[^>]*><summary[^>]*>לפני הכנסת ה־25<\/summary>.*24: <span[^>]*>סיעה א<.*24: <span[^>]*>סיעה ישנה<.*23: <span[^>]*>סיעה א<.*שם חדש לא אומר/) // In the order of time, never grouped.
+  expect(html).toMatch(/סיעה א<.*<details[^>]*><summary[^>]*>לפני הכנסת ה־25<\/summary>.*24: <span[^>]*>סיעה א<.*24: <span[^>]*>סיעה ישנה<.*23: <span[^>]*>סיעה א<.*שם חדש אינו בהכרח/) // In the order of time, never grouped.
 })

@@ -10,7 +10,7 @@ from ..db import get_db
 from ..kept import kept
 from ..models import Committee, Ministry, MinistryId, Person, Role
 from ..people import COULD_VOTE, HAS_PAGE
-from ..role_corrections import CORRECTIONS, MINISTRY_NAMES, SPELLING, correct, ends_at_the_latest, spelled
+from ..role_corrections import CORRECTIONS, MINISTRY_NAMES, SPELLING, correct, ends_at_the_latest, public_link, spelled
 from ..role_history import NOT_A_MINISTRY, Held, government_titles, history, in_government, order, without_a_minister
 from ..roles import FIELD_MOVED_TO
 from ..schemas import CommitteeOut, CorrectedName, CorrectedRole, CorrectionsOut, Gap, Holder, MinisterOutside, MinistryOut, Named, PathId, ShownRole
@@ -126,7 +126,8 @@ async def corrected_roles(db: AsyncSession):
             continue
         out.append(CorrectedRole(name=names[known.person_id], title=known.title, start=known.start,
                                  end=None if known.end == date.max else known.end, shown=shown, source=known.source,
-                                 source_url=known.source_url if known.source_url.startswith("https://www.gov.il/") else None))
+                                 source_url=public_link(known.source_url),
+                                 ministry=known.feed_ministry if shown else None, government=known.feed_government if shown else None))
     return CorrectionsOut(
         roles=out, titles=[CorrectedName(wrong=wrong, right=right, source="הכתיב הנכון ברור מהתואר עצמו.") for wrong, right in SPELLING],
         ministries=[CorrectedName(**name._asdict()) for name in MINISTRY_NAMES.values()])
