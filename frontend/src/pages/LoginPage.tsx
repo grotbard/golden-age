@@ -19,7 +19,7 @@ const WITH_ACCOUNT = [
   'לענות על השאלון ולראות תוצאות',
   'לראות אותן בכל מכשיר',
   // Only a plan: without a mail service, remove this line.
-  'עדכון באימייל על חוקים חדשים (בקרוב)',
+  'עדכון באימייל על חוקים חדשים (בקרוב, ורק למי שיבקש)',
 ]
 const WITHOUT_ACCOUNT = ['לענות על השאלון ולראות תוצאות', 'רק בדפדפן הזה', 'בלי למסור לנו שם או אימייל']
 
@@ -70,7 +70,12 @@ export function LoginPage() {
       <div className="mt-2">
         {loading ? <p role="status" data-loading>טוען</p>
           : googleEnabled === null ? <LoadError text="לא הצלחנו לבדוק אם אפשר להיכנס כרגע." onRetry={reload} byHand />
-          : googleEnabled ? <a className="btn-primary w-full justify-center text-center" href={googleLoginUrl} aria-describedby="joining">להמשיך עם Google</a>
+          : googleEnabled ? (
+            <>
+              <p id="agreeing" className="mb-3">{config?.joining}</p>
+              <a className="btn-primary w-full justify-center text-center" href={googleLoginUrl} aria-describedby="agreeing">להמשיך עם Google</a>
+            </>
+          )
           : <p>ההצטרפות עוד לא פתוחה. האתר עובד במלואו גם בלי חשבון.</p>}
       </div>
       {/* Beside the other choice, not under the long text. */}
@@ -81,7 +86,7 @@ export function LoginPage() {
           <h2 className="font-semibold">מה נשמר ולמה</h2>
           <p className="mt-2">אם עוד אין לך חשבון, הוא ייפתח בלחיצה על „להמשיך עם Google”.</p>
           <Notice lines={config.notice} />
-          <p className="mt-3 text-sm text-ink-soft">את התשובות שלך לשאלון אנחנו לא מוסרים ל־Google, וההצטרפות לא שומרת אותן: על זה שואלים בנפרד.</p>
+          <p className="mt-3">ההצטרפות לא שומרת את התשובות לשאלון: על זה שואלים בנפרד.</p>
         </section>
       )}
     </div>
