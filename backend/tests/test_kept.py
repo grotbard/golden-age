@@ -24,7 +24,7 @@ pytestmark = pytest.mark.skipif(not SERVER, reason="GOLDEN_TEST_POSTGRES is not 
 # Nothing that is kept shows them. The last two aren't data.
 NOT_WATCHED = {*KNOWN, "alembic_version", "data_version"}
 TABLES = sorted(set(Base.metadata.tables) - NOT_WATCHED)
-LISTS = ["/api/laws", "/api/laws/summaries", "/api/trends", "/api/legislators", "/api/committees", "/api/government/without-a-page"]
+LISTS = ["/api/laws", "/api/laws/summaries", "/api/trends", "/api/legislators", "/api/committees", "/api/government/without-a-page", "/api/members", "/api/roles/corrected"]
 
 
 @pytest.fixture(autouse=True)

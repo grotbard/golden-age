@@ -404,8 +404,10 @@ class MinistryOut(BaseModel):
 
 
 class MinisterOutside(BaseModel):
-    """Is in the government now, and has no page."""
+    """Is in the government now, and wasn't a member in the covered Knessets."""
 
+    # Null for someone who was never a member, and has no page.
+    id: int | None
     name: str
     titles: list[str]
 
@@ -428,6 +430,43 @@ class LegislatorListItem(BaseModel):
     photo_year: str | None = None
 
 
+class InKnesset(BaseModel):
+    term: int
+    # By the names of that time, the first one first.
+    factions: list[str]
+
+
+class AnyMember(BaseModel):
+    """One of everyone since the first Knesset. Little of each, since there are over a thousand."""
+
+    id: int
+    first_name: str
+    last_name: str
+    # The latest first.
+    knessets: list[InKnesset]
+
+
+class ShownRole(BaseModel):
+    title: str
+    start: date
+    end: date
+    at_the_latest: bool
+    # If the data has another one: its name, or "" if we show none.
+    ministry: str | None
+
+
+class CorrectedRole(BaseModel):
+    """A role in the Knesset's data that we show otherwise."""
+
+    name: str
+    # As the Knesset's data has it. No end: it has none.
+    title: str
+    start: date
+    end: date | None
+    # What we show. Null if the role isn't shown.
+    shown: ShownRole | None
+
+
 class LawVoteItem(BaseModel):
     law_id: int
     title: str
@@ -443,6 +482,8 @@ class LegislatorOut(LegislatorListItem):
     checked_on: date | None = None
     # The same for those from before the covered Knessets, which are read less often.
     older_checked_on: date | None = None
+    # Whether they were a member in the Knessets whose votes we have.
+    covered: bool
     # With what was before the covered Knessets, once that was read.
     service: list[Period]
     totals: VoteTotals

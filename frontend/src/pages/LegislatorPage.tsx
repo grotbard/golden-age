@@ -14,7 +14,7 @@ import { countLaws, formatDate } from '../lib/format'
 import { readPlace, writePlace } from '../lib/listState'
 import { useAxes, useLaws, useLegislator } from '../lib/queries'
 import { splitTitle } from '../lib/title'
-import type { LawVoteItem, Legislator, Period } from '../lib/types'
+import type { FactionPeriod, LawVoteItem, Legislator, Period } from '../lib/types'
 import { historyEntry } from '../lib/useScroll'
 import { useTitle } from '../lib/useTitle'
 import { NOT_RECORDED, partiesOf, RESULT_NAME, RESULTS, WHY_NOT_RECORDED } from '../lib/votes'
@@ -48,6 +48,9 @@ export function LegislatorPage() {
   const held = member.votes.length
   const offices = member.roles.filter((r) => !r.end && !r.committee).map((r) => r.title)
   const outside = member.service.every((p) => p.end)
+  // Someone of 1950 isn't in the Knesset now, and nobody would think so. A minister may be both.
+  const sayOutside = outside && (member.covered || offices.length > 0)
+  const [recent, older] = [member.factions.filter((f) => f.term >= FIRST_COVERED_TERM), member.factions.filter((f) => f.term < FIRST_COVERED_TERM)]
   return (
     <>
       <header className="bg-gold">
@@ -59,7 +62,7 @@ export function LegislatorPage() {
               <h1 className="text-title">{name}</h1>
               {offices.length > 0 && <p className="mt-2 max-w-4xl text-lg font-semibold">{offices.join(' · ')}</p>}
               {/* Two separate facts: a minister can go on without being a member. */}
-              {outside && <p className="mt-1">כעת לא בין חברי הכנסת.{offices.length > 0 && ` ${MAY_LEAVE}`}</p>}
+              {sayOutside && <p className="mt-1">כעת לא בין חברי הכנסת.{member.covered && offices.length > 0 && ` ${MAY_LEAVE}`}</p>}
             </div>
           </div>
           {member.photo && <PhotoCredit photo={member.photo} />}
@@ -67,17 +70,14 @@ export function LegislatorPage() {
             {member.factions.length > 0 && (
               <section>
                 <h2 className="font-semibold">סיעות, מהאחרונה לראשונה</h2>
-                <ul className="mt-1 space-y-3">
-                  {partiesOf(member.factions).map((party) => (
-                    <li key={party.name}>
-                      <PartyLabel name={party.name} />
-                      {/* A line for each Knesset: its new faction ids are not a member switching. */}
-                      <ul>{party.periods.map((f) => (
-                        <li key={`${f.id} ${f.start}`}>הכנסת ה־{f.term}: {f.name !== party.name && `${f.name}, `}{dates(f)}</li>
-                      ))}</ul>
-                    </li>
-                  ))}
-                </ul>
+                {recent.length > 0 && <Factions factions={recent} />}
+                {/* Folded like the older roles, for whoever also has newer ones. */}
+                {older.length > 0 && (recent.length === 0 ? <Factions factions={older} past /> : (
+                  <details className="mt-2">
+                    <summary className="min-h-11 cursor-pointer content-center font-medium">לפני הכנסת ה־{FIRST_COVERED_TERM}</summary>
+                    <Factions factions={older} past />
+                  </details>
+                ))}
               </section>
             )}
             {/* What was before is known only once it was read. */}
@@ -92,11 +92,12 @@ export function LegislatorPage() {
       </header>
       <div className="wrap pt-10">
         <RoleHistory member={member} />
-        <div className="mt-6"><LogoNotes names={member.factions.map((f) => f.party)} /></div>
+        <div className="mt-6"><LogoNotes names={recent.map((f) => f.party)} /></div>
       </div>
       <div className="wrap pt-12">
         <h2 className="text-heading">ההצבעות הסופיות על חוקים</h2>
-        {held === 0 ? <p className="mt-3 text-lg">מאז הכנסת ה־{FIRST_COVERED_TERM} לא נערכה הצבעה סופית שנרשמה לפי שמות בזמן הכהונה.</p> : (
+        {!member.covered ? <p className="mt-3 max-w-[42rem] text-lg">באתר יש הצבעות רק מהכנסת ה־{FIRST_COVERED_TERM} ואילך, ולכן אין כאן הצבעות של {name}.</p>
+          : held === 0 ? <p className="mt-3 text-lg">מאז הכנסת ה־{FIRST_COVERED_TERM} לא נערכה הצבעה סופית שנרשמה לפי שמות בזמן הכהונה.</p> : (
           <>
             <div className="mt-4"><Totals totals={member.totals} /></div>
             <p className="mt-4 text-lg font-semibold">
@@ -194,6 +195,22 @@ function List({ votes }: { votes: LawVoteItem[] }) {
           </li>
         )
       })}
+    </ul>
+  )
+}
+
+function Factions({ factions, past = false }: { factions: FactionPeriod[]; past?: boolean }) {
+  return (
+    <ul className="mt-1 space-y-3">
+      {partiesOf(factions).map((party) => (
+        <li key={party.name}>
+          <PartyLabel name={party.name} plain={past} />
+          {/* A line for each Knesset: its new faction ids are not a member switching. */}
+          <ul>{party.periods.map((f) => (
+            <li key={`${f.id} ${f.start}`}>הכנסת ה־{f.term}: {f.name !== party.name && `${f.name}, `}{dates(f)}</li>
+          ))}</ul>
+        </li>
+      ))}
     </ul>
   )
 }

@@ -275,7 +275,7 @@ async def test_ministers_without_a_page_are_named(client, db, missing):
     if missing == 2:
         rows.append(minister(7, "שרת התרבות", ministry=10, name="משרד התרבות", **noa))
     await in_the_list(client, db, *rows)
-    noa_out, ron_out = {"name": "נועה אור", "titles": ["שרת התרבות"]}, {"name": "רון לוי", "titles": ["שר העלייה", "השר המקשר בין הממשלה לבין הכנסת"]}
+    noa_out, ron_out = {"id": None, "name": "נועה אור", "titles": ["שרת התרבות"]}, {"id": None, "name": "רון לוי", "titles": ["שר העלייה", "השר המקשר בין הממשלה לבין הכנסת"]}
     assert (await client.get("/api/government/without-a-page")).json() == [[], [ron_out], [noa_out, ron_out]][missing]
 
 

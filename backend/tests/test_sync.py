@@ -500,10 +500,18 @@ async def test_the_report_says_when_the_laws_were_not_read_or_saved(feed, db):
 
 
 async def test_a_step_that_takes_too_long_is_stopped(feed, db, monkeypatch):
-    async def endless(*_):
-        await asyncio.Event().wait()
+    usual = sync.STEP_LIMIT_SECONDS
+
+    # Only this step gets the short limit, so that a slow machine doesn't stop the others: it is
+    # called just before its limit is read, and starts just after.
+    def endless(*_):
+        monkeypatch.setattr(sync, "STEP_LIMIT_SECONDS", 0.2)
+
+        async def wait():
+            monkeypatch.setattr(sync, "STEP_LIMIT_SECONDS", usual)
+            await asyncio.Event().wait()
+        return wait()
     monkeypatch.setattr(sync, "read_votes", endless)
-    monkeypatch.setattr(sync, "STEP_LIMIT_SECONDS", 0.2)
     run = await feed.sync()
     assert list(run.failed) == ["votes"] and "was stopped" in run.failed["votes"]
     assert run.laws_checked_at and await count(db, FinalVote) == 2
@@ -725,7 +733,16 @@ async def test_a_member_of_the_past_stays_and_never_counts(feed, db, client):
                                  .join(EarlierService, EarlierService.person_id == Person.id)
                                  .join(EarlierFaction, EarlierFaction.person_id == Person.id))).tuples().all()
     assert await stored() == [("ישן", 8, "סיעה ישנה")]
-    assert await answers() == before and (await client.get("/api/legislators/9")).status_code == 404
+    assert await answers() == before
+
+    # But they have a page, and are among everyone.
+    page = (await client.get("/api/legislators/9")).json()
+    assert not page["covered"] and (page["votes"], page["replaced"], page["totals"]["recorded"]) == ([], [], 0)
+    assert [(f["term"], f["name"]) for f in page["factions"]] == [(8, "סיעה ישנה")]
+    assert page["service"] == [{"start": "1974-01-21", "end": "2025-01-01"}]
+    everyone = (await client.get("/api/members")).json()
+    assert {m["id"]: m["knessets"] for m in everyone}[9] == [{"term": 8, "factions": ["סיעה ישנה"]}]
+    assert {m["id"] for m in everyone} == {m["id"] for m in (await client.get("/api/legislators")).json()} | {9}
 
     # Every day writes the votes and the roles again.
     for _ in range(2):

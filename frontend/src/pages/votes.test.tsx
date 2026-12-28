@@ -1,7 +1,7 @@
 import { Route, Routes } from 'react-router'
 import { expect, it } from 'vitest'
 import { VoteSection } from '../components/VoteSection'
-import type { FinalVote, LawVote, Legislator } from '../lib/types'
+import type { AnyMember, FinalVote, LawVote, Legislator } from '../lib/types'
 import { WHY_NOT_RECORDED } from '../lib/votes'
 import { render } from '../test/render'
 import { LegislatorPage } from './LegislatorPage'
@@ -43,7 +43,7 @@ const MEMBER: Legislator = {
   id: 1, first_name: 'דנה', last_name: 'לוי', factions: [faction(5, 25, 'סיעה א'), faction(9, 26, 'סיעה א')],
   service: [{ start: '2022-11-15', end: null }], totals: { for: 1, against: 0, abstained: 0, present: 0, recorded: 1 },
   votes: [{ law_id: 7, title: 'חוק שבע', date: '2024-03-13', result: 'for' }, { law_id: 8, title: 'חוק שמונה', date: '2024-03-12', result: null }],
-  replaced: [], roles: [], checked_on: null, older_checked_on: null, role: null, in_government: false, government_titles: [], committees: [], photo: null, small_photo: null, photo_year: null,
+  replaced: [], roles: [], checked_on: null, older_checked_on: null, covered: true, role: null, in_government: false, government_titles: [], committees: [], photo: null, small_photo: null, photo_year: null,
 }
 const VIEWS = { economy: { position: 2, importance: 1 } }
 const page = (query = '', positions: typeof VIEWS | null = null) =>
@@ -72,13 +72,54 @@ it('lists the last Knesset first, under one label of the party', () => {
 
 it('finds members by name and by any faction they had', () => {
   const others = [MEMBER, { ...MEMBER, id: 2, first_name: 'רון', last_name: 'כהן', factions: [faction(6, 25, 'סיעה ב')] }]
-  const list = (query: string) => render(<LegislatorsPage />, `/legislators${query}`, null, [[['legislators'], others]])
+  const list = (query: string) => render(<LegislatorsPage />, `/legislators${query}`, null, [[['legislators'], others], [['members'], ALL]])
   expect(list('')).toContain('2 תוצאות')
-  expect(list('').split('<option').length - 1).toBe(3) // all, and each name once
+  expect(list('').match(/<option[^>]*>סיעה /g)).toHaveLength(2) // Each name once.
   expect(list(`?faction=${encodeURIComponent('סיעה ב')}`)).not.toContain('דנה לוי')
-  expect(list(`?q=${encodeURIComponent('לוי')}`)).toContain('תוצאה אחת')
-  // Whoever looks for an earlier member reads why there is nobody, also next to the empty result.
-  const why = 'הרשימה מתחילה בכנסת ה־25 (2022). חברי הכנסת מהכנסות הקודמות יתווספו בהמשך.'
-  expect(list('').split(why)).toHaveLength(2)
-  expect(list(`?q=${encodeURIComponent('יצחק רבין')}`).split(why)).toHaveLength(3)
+  expect(list(`?q=${encodeURIComponent('דנה')}`)).toContain('תוצאה אחת')
+})
+
+const ALL: AnyMember[] = [
+  { id: 1, first_name: 'דנה', last_name: 'לוי', knessets: [{ term: 26, factions: ['סיעה א'] }, { term: 25, factions: ['סיעה א'] }] },
+  { id: 2, first_name: 'רון', last_name: 'כהן', knessets: [{ term: 25, factions: ['סיעה ב'] }] },
+  { id: 8, first_name: 'יצחק', last_name: 'ישן', knessets: [{ term: 11, factions: ['המערך'] }, { term: 10, factions: ['המערך'] }, { term: 8, factions: ['המערך', 'העבודה'] }] },
+  { id: 9, first_name: 'יצחק', last_name: 'ישן', knessets: [{ term: 1, factions: ['מפא"י'] }] },
+]
+const search = (query: string, all: AnyMember[] | null = ALL) =>
+  render(<LegislatorsPage />, `/legislators${query}`, null, [[['legislators'], [MEMBER]], ...(all ? [[['members'], all] as [unknown[], unknown]] : [])])
+const OLD = encodeURIComponent('יצחק ישן')
+
+it('searches everyone since the first Knesset, and tells apart two people of one name', () => {
+  const html = search(`?q=${OLD}`)
+  expect(html).toContain('2 תוצאות')
+  expect(html).toMatch(/legislators\/8".*הכנסות 8, 10, 11<.*legislators\/9".*הכנסת ה־1</)
+  expect(search('')).not.toContain('legislators/8')
+  // Whatever Knesset is chosen.
+  expect(search(`?q=${OLD}&knesset=8`)).toMatch(/legislators\/8".*בכנסות אחרות.*legislators\/9"/)
+  expect(search(`?q=${encodeURIComponent('דנה')}&knesset=1`)).toMatch(/בכנסות אחרות.*legislators\/1"/)
+})
+
+it('never says that there are no results before everyone was looked at', () => {
+  for (const query of [`?q=${OLD}`, '?knesset=8']) {
+    expect(search(query, null)).not.toContain('תוצאות')
+    expect(search(query, null)).not.toContain('ניקוי הסינון')
+  }
+  expect(search(`?q=${OLD}`, null)).toContain('מחפשים גם בכנסות הקודמות…')
+  expect(search('', null)).toContain('תוצאה אחת')
+  expect(search(`?q=${encodeURIComponent('אף אחד')}`)).toContain('0 תוצאות')
+})
+
+it('lists one Knesset with the factions of that time', () => {
+  const html = search('?knesset=8')
+  expect(html).toContain('תוצאה אחת')
+  expect(html.match(/<option[^>]*>[^<]*/g)!.map((o) => o.replace(/.*>/, '')).slice(-2)).toEqual(['המערך', 'העבודה'])
+  expect(html).not.toContain('member-government')
+  expect(search(`?knesset=8&faction=${encodeURIComponent('העבודה')}`)).toContain('legislators/8')
+  expect(search('?knesset=all')).toContain('4 תוצאות')
+})
+
+it('folds the factions from before for whoever also has newer ones', () => {
+  const html = render(<Routes><Route path="/legislators/:id" element={<LegislatorPage />} /></Routes>, '/legislators/1', null, [
+    [['legislator', '1'], { ...MEMBER, factions: [faction(3, 24, 'סיעה ישנה'), ...MEMBER.factions] }], [['laws'], []], [['axes'], []]])
+  expect(html).toMatch(/סיעה א<.*<details[^>]*><summary[^>]*>לפני הכנסת ה־25<\/summary>.*סיעה ישנה.*הכנסת ה־24/)
 })

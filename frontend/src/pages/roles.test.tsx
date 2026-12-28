@@ -6,6 +6,7 @@ import { render } from '../test/render'
 import { CommitteePage, MinistryPage } from './HoldersPage'
 import { LegislatorPage } from './LegislatorPage'
 import { LegislatorsPage } from './LegislatorsPage'
+import { MethodPage } from './MethodPage'
 
 const role = (title: string, more: Partial<Role> = {}): Role => ({
   kind: 'minister', title, acting: false, term: 25, government: 37, committee: null, ministry: null, faction: null, older: false, start: '2023-01-01', end: null, maybe_earlier: false, at_the_latest: false, ...more,
@@ -15,7 +16,7 @@ const on = (name: string, more: Partial<Role> = {}) =>
 const MEMBER: Legislator = {
   id: 1, first_name: 'דנה', last_name: 'לוי', factions: [{ id: 5, term: 25, name: 'סיעה א', party: 'סיעה א', start: '2022-11-15', end: null }],
   service: [{ start: '2022-11-15', end: null }], totals: { for: 0, against: 0, abstained: 0, present: 0, recorded: 0 }, votes: [], replaced: [],
-  roles: [], checked_on: '2026-12-26', older_checked_on: null, role: null, in_government: false, government_titles: [], committees: [], photo: null, small_photo: null, photo_year: null,
+  roles: [], checked_on: '2026-12-26', older_checked_on: null, covered: true, role: null, in_government: false, government_titles: [], committees: [], photo: null, small_photo: null, photo_year: null,
 }
 const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
 const page = (more: Partial<Legislator>, positions: { economy: { position: number; importance: number } } | null = null) =>
@@ -93,7 +94,7 @@ it('names the committee that a subcommittee belongs to', () => {
   expect(html).toContain('href="/committees/1"')
 })
 
-const listed = (query: string, member: Partial<Legislator>, missing: { name: string; titles: string[] }[] = []) =>
+const listed = (query: string, member: Partial<Legislator>, missing: { id: number | null; name: string; titles: string[] }[] = []) =>
   text(render(<LegislatorsPage />, `/legislators${query}`, null, [
     [['legislators'], [{ ...MEMBER, ...member }]], [['committees'], []], [['ministers-without-page'], missing]]))
 const MINISTER = { in_government: true, role: { kind: 'minister' as const, title: 'שרת התיירות', at: 'משרד התיירות' } }
@@ -104,14 +105,19 @@ it('shows every government title in the list, in the order given', () => {
   expect(listed('', { ...MINISTER, government_titles: ['ראש הממשלה', 'השר לשירותי דת', 'שר הפנים'] })).toContain('ראש הממשלה · השר לשירותי דת · שר הפנים')
 })
 
-it('names the ministers who have no page, only under the government', () => {
-  const line = 'בממשלה גם, בלי פרופיל באתר כי לא כיהנו בכנסת מאז הכנסת ה־25: '
-  const ron = { name: 'רון לוי', titles: ['שר העלייה'] }
-  const noa = { name: 'נועה אור', titles: ['שרת התרבות', 'שרת הספורט'] }
+it('names the ministers outside the list, only under the government', () => {
+  const line = 'בממשלה גם, ולא כיהנו בכנסת מאז הכנסת ה־25: '
+  const ron = { id: null, name: 'רון לוי', titles: ['שר העלייה'] }
+  const noa = { id: null, name: 'נועה אור', titles: ['שרת התרבות', 'שרת הספורט'] }
   const show = (query: string, missing: typeof ron[]) => listed(query, { ...MINISTER, government_titles: ['שרת התיירות'] }, missing)
   expect(show('?government=members', [ron])).toContain(`${line}רון לוי (שר העלייה).`)
   expect(show('?government=members', [noa, ron])).toContain(`${line}נועה אור (שרת התרבות · שרת הספורט), רון לוי (שר העלייה).`)
   expect(show('?government=members', [ron])).toContain('בממשלה 1')
+  // With a link for someone who was a member before.
+  const link = (id: number | null) => render(<LegislatorsPage />, '/legislators?government=members', null, [
+    [['legislators'], [{ ...MEMBER, ...MINISTER }]], [['ministers-without-page'], [{ ...ron, id }]]])
+  expect(link(9)).toContain('href="/legislators/9"')
+  expect(link(null)).not.toContain('href="/legislators/null"')
   for (const html of [show('?government=members', []), show('', [ron]), show('?government=deputies', [ron])]) expect(html).not.toContain('בממשלה גם')
 })
 
@@ -207,4 +213,35 @@ it('says when only the latest possible end of a role is known', () => {
   const html = text(render(<Routes><Route path="/ministries/:id" element={<MinistryPage />} /></Routes>, '/ministries/4', null, [[['ministry', '4'], data]]))
   expect(html).toContain(said)
   expect(html.match(/לכל המאוחר/g)).toHaveLength(1)
+})
+
+const RABIN: Partial<Legislator> = {
+  first_name: 'יצחק', last_name: 'רבין', covered: false, checked_on: '2026-12-26', older_checked_on: '2026-12-26',
+  service: [{ start: '1974-01-21', end: '1995-11-04' }],
+  factions: [{ id: 1, term: 8, name: 'המערך', party: 'המערך', start: '1974-01-21', end: '1977-06-13' }],
+  roles: [role('ראש הממשלה', { term: 13, government: 25, older: true, start: '1992-07-13', end: '1995-11-04' })],
+}
+it('shows a member of the past with their roles open, and says why there are no votes', () => {
+  const html = page(RABIN)
+  expect(text(html)).toContain('באתר יש הצבעות רק מהכנסת ה־25 ואילך, ולכן אין כאן הצבעות של יצחק רבין.')
+  expect(text(html)).toMatch(/הממשלה ה־25 ראש הממשלה/)
+  // Nothing of what is only true of the members of now.
+  for (const not of ['תפקידים לפני הכנסת', 'לא רשומים במאגר', 'מאז תחילת הכנסת', 'כעת לא בין', MAY_LEAVE, 'רישום ב־']) expect(html).not.toContain(not)
+  expect(html).toContain('href="/method#corrections"')
+  expect(page({ ...RABIN, roles: [] })).toContain('לא רשומים במאגר תפקידים נוספים על החברות בכנסת.')
+})
+
+it('names the provisional government, which had no number', () => {
+  const html = page({ ...RABIN, roles: [role('שר האוצר', { term: 0, government: 0, older: true, start: '1948-05-14', end: '1949-03-10' })] })
+  expect(html).toContain('הממשלה הזמנית')
+  for (const not of ['הממשלה ה־0', 'הכנסת ה־0']) expect(html).not.toContain(not)
+})
+
+it('lists what we corrected beside what the data says', () => {
+  const html = text(render(<MethodPage />, '/method#corrections', null, [[['corrected-roles'], [
+    { name: 'דנה לוי', title: 'שרת האוצר', start: '2025-07-20', end: '2026-01-01', shown: { title: 'שרת האוצר', start: '2025-07-20', end: '2025-10-20', at_the_latest: true, ministry: null } },
+    { name: 'רון בר', title: 'שר', start: '1950-01-01', end: null, shown: null }]]]))
+  expect(html).toContain('התפקידים שתיקנו (2)')
+  expect(html).toMatch(/דנה לוי במאגר: .* 1 בינו׳ 2026 באתר: .* 20 באוק׳ 2025 לכל המאוחר/)
+  expect(html).toMatch(/רון בר במאגר: .*עד היום באתר: לא מוצג/)
 })

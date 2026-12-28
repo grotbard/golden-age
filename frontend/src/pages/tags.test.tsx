@@ -92,7 +92,7 @@ it('has no sign of our own topic while its list is empty', () => {
 it('shows them on the page of a member', () => {
   const member = {
     id: 5, first_name: 'א', last_name: 'ב', committees: [], factions: [], service: [], roles: [], replaced: [], government_titles: [],
-    totals: { for: 1, against: 0, abstained: 0, present: 0, recorded: 1 }, held: 1, older_checked_on: null,
+    totals: { for: 1, against: 0, abstained: 0, present: 0, recorded: 1 }, held: 1, older_checked_on: null, covered: true,
     votes: [{ law_id: 2, title: 'חוק שני', date: '2024-01-01', result: 'for' }],
   }
   const html = render(<Routes><Route path="/legislators/:id" element={<LegislatorPage />} /></Routes>, '/legislators/5', null, [[['laws'], laws], [['axes'], []], [['legislator', '5'], member]])

@@ -12,7 +12,7 @@ export const historyEntry = ({ key, pathname }: Location) => `${key}${pathname}`
 /** New pages open at the top; going back or reloading returns to the same place. */
 export function useScroll() {
   const location = useLocation()
-  const { pathname } = location
+  const { pathname, hash } = location
   const entry = historyEntry(location)
   const type = useNavigationType()
   const previous = useRef(pathname)
@@ -45,10 +45,12 @@ export function useScroll() {
         if (restoring) frame = requestAnimationFrame(restore)
       }
       restore()
-    } else if (type === 'POP') {
-      window.scrollTo(0, 0)
-    } else if (!samePage) {
-      window.scrollTo(0, 0)
+    } else if (type === 'POP' || !samePage) {
+      const part = hash && document.getElementById(hash.slice(1))
+      if (part) part.scrollIntoView()
+      else window.scrollTo(0, 0)
+    }
+    if (type !== 'POP' && !samePage) {
       document.getElementById('main')?.focus({ preventScroll: true })
     }
 
@@ -67,5 +69,5 @@ export function useScroll() {
       window.removeEventListener('scroll', save)
       for (const event of VISITOR_ACTS) window.removeEventListener(event, stop)
     }
-  }, [entry, pathname, type])
+  }, [entry, pathname, hash, type])
 }

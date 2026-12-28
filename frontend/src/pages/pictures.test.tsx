@@ -20,7 +20,7 @@ const faction = (name: string, party: string, start: string, term = 25): Faction
 const MEMBER: Legislator = {
   id: 1, first_name: 'דנה', last_name: 'לוי', factions: [faction('אלף', 'אלף', '2022-11-15'), faction('בית בראשות גימל', 'בית', '2024-01-01'), faction('בית', 'בית', '2026-11-10', 26)],
   service: [{ start: '2022-11-15', end: null }], totals: { for: 0, against: 0, abstained: 0, present: 0, recorded: 0 },
-  votes: [], replaced: [], roles: [], checked_on: null, older_checked_on: null, role: null, in_government: false, government_titles: [], committees: [],
+  votes: [], replaced: [], roles: [], checked_on: null, older_checked_on: null, covered: true, role: null, in_government: false, government_titles: [], committees: [],
   photo: CREDIT, small_photo: '/api/pictures/bb.webp', photo_year: null,
 }
 const LOGO = { ...CREDIT, width: 200, height: 96, licence: 'Public domain', licence_url: null }

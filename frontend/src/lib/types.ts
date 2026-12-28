@@ -335,7 +335,10 @@ export interface Committee extends Omit<Ministry, 'field_moved_to' | 'gaps'> {
 }
 
 /** In the government now, and never a member since the Knesset we begin with. */
+/** Is in the government now, and is not in the list of the covered Knessets. */
 export interface MinisterWithoutPage {
+  /** null for someone who was never a member, and has no page. */
+  id: number | null
   name: string
   titles: string[]
 }
@@ -356,6 +359,22 @@ export interface LegislatorItem {
   small_photo: string | null
   photo_year: string | null
 }
+/** One of everyone since the first Knesset, with the names of their factions at the time. The latest Knesset first. */
+export interface AnyMember {
+  id: number
+  first_name: string
+  last_name: string
+  knessets: { term: number; factions: string[] }[]
+}
+/** A role that we show otherwise than the Knesset's data. */
+export interface CorrectedRole {
+  name: string
+  title: string
+  start: string
+  end: string | null
+  /** null if the role isn't shown. `ministry`: another name, or '' if none is shown. */
+  shown: { title: string; start: string; end: string; at_the_latest: boolean; ministry: string | null } | null
+}
 export interface LawVoteItem {
   law_id: number
   title: string
@@ -364,6 +383,8 @@ export interface LawVoteItem {
 }
 export interface Legislator extends LegislatorItem {
   photo: Credit | null
+  /** Whether they were a member in the Knessets whose votes we have. */
+  covered: boolean
   service: Period[]
   /** In the order of display. */
   roles: Role[]

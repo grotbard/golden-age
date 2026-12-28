@@ -1,9 +1,10 @@
 import { useParties } from '../lib/queries'
 import { LogoCredit } from './Photo'
 
-/** The party's logo with its name, or the name alone. White, so that no logo is recoloured, and unlike the labels of directions. */
-export function PartyLabel({ name }: { name: string }) {
-  const logos = useParties().data?.find((p) => p.name === name)?.logos ?? []
+/** The party's logo with its name, or the name alone, as for the parties of the past. White, so that no logo is recoloured, and unlike the labels of directions. */
+export function PartyLabel({ name, plain = false }: { name: string; plain?: boolean }) {
+  const parties = useParties().data
+  const logos = plain ? [] : (parties?.find((p) => p.name === name)?.logos ?? [])
   return (
     <span className="inline-flex min-h-9 max-w-full flex-col items-start justify-center gap-x-2 gap-y-1 rounded border border-line bg-white px-2 py-1 text-ink sm:flex-row sm:items-center">
       {logos.length > 0 && (

@@ -20,3 +20,14 @@ export function partiesOf(factions: FactionPeriod[]) {
   const latestFirst = [...factions].reverse()
   return [...new Set(latestFirst.map((f) => f.party))].map((name) => ({ name, periods: latestFirst.filter((f) => f.party === name) }))
 }
+
+/** "הכנסת ה־8", or "הכנסות 3, 8 עד 13". */
+export function knessetsOf(terms: number[]) {
+  const runs: number[][] = []
+  for (const term of [...terms].sort((a, b) => a - b)) {
+    const run = runs.at(-1)
+    if (run?.at(-1) === term - 1) run.push(term)
+    else runs.push([term])
+  }
+  return terms.length === 1 ? `הכנסת ה־${terms[0]}` : `הכנסות ${runs.map((run) => (run.length > 2 ? `${run[0]} עד ${run.at(-1)}` : run.join(', '))).join(', ')}`
+}

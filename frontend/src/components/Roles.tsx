@@ -11,10 +11,11 @@ const period = ({ start, end, maybe_earlier }: Role | Holder) =>
     : !end ? `מ־${formatDate(start)}` : end === start ? formatDate(start) : `${formatDate(start)} עד ${formatDate(end)}`
 
 /** Where the roles are from, and when they were last compared. */
-export function RolesSource({ checkedOn }: { checkedOn: string | null }) {
+export function RolesSource({ checkedOn, past = false }: { checkedOn: string | null; past?: boolean }) {
   return (
     <p className="mt-4 text-sm text-ink-soft">
-      לפי המאגר הפתוח של הכנסת, מהכנסת ה־{FIRST_COVERED_TERM} ואילך.{checkedOn && ` נבדק ב־${formatDate(checkedOn)}.`}
+      לפי המאגר הפתוח של הכנסת{!past && `, מהכנסת ה־${FIRST_COVERED_TERM} ואילך`}.{checkedOn && ` נבדק ב־${formatDate(checkedOn)}.`}{' '}
+      ייתכנו טעויות בתפקידים ובתאריכים שבמאגר. תיקנו כמה מהן: <Link to="/method#corrections" className="link inline-block py-1">רשימת התיקונים</Link>
     </p>
   )
 }
@@ -44,6 +45,16 @@ export function RoleHistory({ member }: { member: Legislator }) {
   if (!checked_on && roles.length === 0) {
     return <section><h2 className="text-heading">תפקידים</h2><p className="mt-3 text-lg">התפקידים עוד לא נטענו.</p></section>
   }
+  if (!member.covered) {
+    return (
+      <section>
+        <h2 className="text-heading">תפקידים</h2>
+        {roles.length === 0 && <p className="mt-3 text-lg">לא רשומים במאגר תפקידים נוספים על החברות בכנסת.</p>}
+        <Groups roles={roles} />
+        <RolesSource checkedOn={older_checked_on} past />
+      </section>
+    )
+  }
   const [now, before] = [roles.filter((r) => !r.older), roles.filter((r) => r.older)]
   return (
     <section>
@@ -67,7 +78,7 @@ export function RoleHistory({ member }: { member: Legislator }) {
 
 /** By government and by Knesset, the latest first. */
 function Groups({ roles }: { roles: Role[] }) {
-  const title = (r: Role) => (r.government !== null ? `הממשלה ה־${r.government}` : `הכנסת ה־${r.term}`)
+  const title = (r: Role) => (r.government === 0 ? 'הממשלה הזמנית' : r.government !== null ? `הממשלה ה־${r.government}` : `הכנסת ה־${r.term}`)
   const latest = (rows: Role[]) => rows.reduce((day, r) => (r.start > day ? r.start : day), '')
   const groups = [...new Set(roles.map(title))].map((name) => ({ name, rows: roles.filter((r) => title(r) === name) }))
     .sort((a, b) => latest(b.rows).localeCompare(latest(a.rows)))
