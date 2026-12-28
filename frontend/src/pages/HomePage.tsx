@@ -187,7 +187,7 @@ function Result({ rows, analysed, standing, pastDate, repealed, voided, continue
         <h2 className="text-heading">חוקים שלא מצאנו שבוטלו או הסתיימו ({standing.toLocaleString('he-IL')})</h2>
         <dl className={totals ? 'mt-3 grid grid-cols-2 gap-6 sm:grid-cols-3 lg:grid-cols-6' : 'mt-3 flex flex-wrap gap-x-6 gap-y-1'}>
           {OUTCOMES.filter((o) => counts[o] > 0).map((o) => (
-            <div key={o} className={`flex ${totals ? 'flex-col-reverse justify-end' : 'flex-row-reverse items-baseline gap-1.5'} ${o === 'positive' ? 'text-match' : o === 'negative' ? 'text-clash' : ''}`}>
+            <div key={o} className={`flex ${totals ? 'flex-col-reverse justify-end' : 'flex-row-reverse items-baseline gap-1.5'}`}>
               <dt className="font-medium"><span aria-hidden>{VERDICTS[o].icon} </span>{VERDICTS[o].label}</dt>
               <dd className={totals ? 'text-4xl font-bold' : 'font-bold'}>{counts[o].toLocaleString('he-IL')}</dd>
             </div>
@@ -243,11 +243,11 @@ function Result({ rows, analysed, standing, pastDate, repealed, voided, continue
             <h2 className="mt-4 text-heading">הנושאים שמאחורי זה</h2>
             <ul className="mt-2 grid gap-x-10 sm:grid-cols-2">
               {topics.map(({ axis, toward, away }) => (
-                <li key={axis.key} className="flex items-baseline justify-between gap-4 border-b border-line py-1">
+                <li key={axis.key} className="flex flex-wrap items-baseline justify-between gap-x-4 border-b border-line py-1">
                   <Link className="link min-h-11 content-center" to={`/laws?topic=${axis.key}`}>{axis.name}</Link>
                   <span className="shrink-0 font-semibold">
-                    <span className="text-match">▲ {toward}<span className="sr-only"> מתקרבים</span></span>{' '}
-                    <span className="ms-2 text-clash">▼ {away}<span className="sr-only"> מתרחקים</span></span>
+                    <span><span aria-hidden>▲ </span>{toward} מתקרבים</span>{' '}
+                    <span className="ms-3"><span aria-hidden>▼ </span>{away} מתרחקים</span>
                   </span>
                 </li>
               ))}
