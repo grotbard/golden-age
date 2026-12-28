@@ -13,7 +13,7 @@ LICENCES: dict[str, str | None] = {
     "Public domain": None,
     "CC0": "https://creativecommons.org/publicdomain/zero/1.0/",
     **{f"CC {kind} {version}": f"https://creativecommons.org/licenses/{kind.lower()}/{version}/"
-       for kind, versions in (("BY", ("2.0", "3.0", "4.0")), ("BY-SA", ("3.0", "4.0"))) for version in versions},
+       for kind, versions in (("BY", ("2.0", "3.0", "4.0")), ("BY-SA", ("2.0", "3.0", "4.0"))) for version in versions},
 }
 # These don't ask for the author's name.
 NAMELESS = {"Public domain", "CC0"}

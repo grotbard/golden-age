@@ -905,7 +905,7 @@ class Picture(Base):
     small_tag: Mapped[str | None] = mapped_column(ForeignKey("picture_files.tag"))
     width: Mapped[int] = mapped_column(Integer)
     height: Mapped[int] = mapped_column(Integer)
-    # Empty: nobody knows, and the licence doesn't ask for it.
+    # Empty: the source doesn't give a name, and the licence doesn't ask for it.
     author: Mapped[str] = mapped_column(String(255))
     # Also "לפני 2020". Null: unknown.
     year: Mapped[str | None] = mapped_column(String(32))

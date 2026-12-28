@@ -467,6 +467,9 @@ class AnyMember(BaseModel):
     last_name: str
     # The latest first.
     knessets: list[InKnesset]
+    # As in LegislatorListItem.
+    small_photo: str | None = None
+    photo_year: str | None = None
 
 
 class ShownRole(BaseModel):

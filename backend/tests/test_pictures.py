@@ -6,10 +6,10 @@ import struct
 from datetime import date
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from app.configuration import settings
-from app.models import FactionMembership, Person, Picture, PictureFile, ServicePeriod
+from app.models import EarlierService, FactionMembership, Person, Picture, PictureFile, ServicePeriod
 from app.parties import PARTIES, party_of
 from app.pictures import LICENCES, NAMELESS
 from scripts import pictures as script
@@ -70,6 +70,20 @@ async def test_lists_have_only_an_address_that_a_browser_may_keep(client, shown)
     assert "immutable" in answer.headers["cache-control"]
 
 
+async def test_the_list_of_everyone_has_them_too_also_for_who_left_long_ago(client, db, shown):
+    await db.execute(update(Picture).where(Picture.person_id == 1).values(person_id=3))
+    db.add(Person(id=3, first_name="דנה", last_name="3"))
+    await db.flush()
+    db.add(EarlierService(id=3, person_id=3, term=8, start_date=date(1974, 1, 21), end_date=date(1977, 6, 13)))
+    await db.commit()
+    everyone = {m["id"]: m for m in (await client.get("/api/members")).json()}
+    assert everyone[1]["small_photo"] is None and everyone[1]["photo_year"] is None
+    assert everyone[3]["photo_year"] == "2020" and (await client.get(everyone[3]["small_photo"])).content == webp(2)
+    # Everything else about a photo is only on their page.
+    assert set(everyone[3]) == {"id", "first_name", "last_name", "knessets", "small_photo", "photo_year"}
+    assert (await client.get("/api/legislators/3")).json()["photo"]["author"] == "A"
+
+
 async def test_a_profile_says_whose_photo_it_is(client, shown):
     photo = (await client.get("/api/legislators/1")).json()["photo"]
     assert photo.pop("address").endswith(".webp")
@@ -106,6 +120,7 @@ def test_one_label_for_one_party():
 def test_licences_are_free_ones_with_a_link():
     assert {name for name, link in LICENCES.items() if not link} == {"Public domain"}
     assert NAMELESS <= set(LICENCES)
+    assert LICENCES["CC BY-SA 2.0"] == "https://creativecommons.org/licenses/by-sa/2.0/"
     assert not any("NC" in name or "ND" in name for name in LICENCES)
 
 

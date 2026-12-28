@@ -2,7 +2,7 @@ import { Fragment, useDeferredValue } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { ListSkeleton, LoadError } from '../components/Notes'
 import { LogoNotes, PartyLabel } from '../components/PartyLabel'
-import { OldYear, Photo } from '../components/Photo'
+import { SmallPhoto } from '../components/Photo'
 import { FIRST_COVERED_TERM } from '../lib/covered'
 import { useAllMembers, useCommittees, useLegislators, useMinistersWithoutPage } from '../lib/queries'
 import type { AnyMember, LegislatorItem } from '../lib/types'
@@ -144,10 +144,7 @@ export function LegislatorsPage() {
             {found.length > 0 && <ul className="mt-3 grid border-t-2 border-ink sm:grid-cols-2 sm:gap-x-10 lg:grid-cols-3">
               {found.map((m) => (
                 <li key={m.id} className="flex gap-3 border-b border-line py-3">
-                  <div>
-                    <Photo address={m.small_photo} name={`${m.first_name} ${m.last_name}`} size="small" />
-                    <OldYear year={m.photo_year} />
-                  </div>
+                  <SmallPhoto member={m} />
                   <div className="min-w-0">
                     <Link to={`/legislators/${m.id}`} className="inline-block py-1 text-lg font-semibold decoration-gold decoration-[3px] underline-offset-4 hover:underline">
                       {m.first_name} {m.last_name}
@@ -185,19 +182,22 @@ export function LegislatorsPage() {
   )
 }
 
-/** Without photos, which we only have since the first covered Knesset. The Knessets also tell apart two people of one name. */
+/** The Knessets also tell apart two people of one name. */
 function Everyone({ members, term }: { members: AnyMember[]; term: number | null }) {
   return (
     <ul className="mt-3 grid border-t-2 border-ink sm:grid-cols-2 sm:gap-x-10 lg:grid-cols-3">
       {members.map((m) => {
         const factions = term ? m.knessets.find((k) => k.term === term)!.factions : (m.knessets[0]?.factions.slice(-1) ?? [])
         return (
-          <li key={m.id} className="border-b border-line py-3">
-            <Link to={`/legislators/${m.id}`} className="inline-block py-1 text-lg font-semibold decoration-gold decoration-[3px] underline-offset-4 hover:underline">
-              {m.first_name} {m.last_name}
-            </Link>
-            <p>{knessetsOf(m.knessets.map((k) => k.term))}</p>
-            {factions.length > 0 && <p className="text-ink-soft">{factions.join(' · ')}</p>}
+          <li key={m.id} className="flex gap-3 border-b border-line py-3">
+            <SmallPhoto member={m} />
+            <div className="min-w-0">
+              <Link to={`/legislators/${m.id}`} className="inline-block py-1 text-lg font-semibold decoration-gold decoration-[3px] underline-offset-4 hover:underline">
+                {m.first_name} {m.last_name}
+              </Link>
+              <p>{knessetsOf(m.knessets.map((k) => k.term))}</p>
+              {factions.length > 0 && <p className="text-ink-soft">{factions.join(' · ')}</p>}
+            </div>
           </li>
         )
       })}

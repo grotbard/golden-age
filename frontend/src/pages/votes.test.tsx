@@ -80,10 +80,10 @@ it('finds members by name and by any faction they had', () => {
 })
 
 const ALL: AnyMember[] = [
-  { id: 1, first_name: 'דנה', last_name: 'לוי', knessets: [{ term: 26, factions: ['סיעה א'] }, { term: 25, factions: ['סיעה א'] }] },
-  { id: 2, first_name: 'רון', last_name: 'כהן', knessets: [{ term: 25, factions: ['סיעה ב'] }] },
-  { id: 8, first_name: 'יצחק', last_name: 'ישן', knessets: [{ term: 11, factions: ['המערך'] }, { term: 10, factions: ['המערך'] }, { term: 8, factions: ['המערך', 'העבודה'] }] },
-  { id: 9, first_name: 'יצחק', last_name: 'ישן', knessets: [{ term: 1, factions: ['מפא"י'] }] },
+  { id: 1, first_name: 'דנה', last_name: 'לוי', knessets: [{ term: 26, factions: ['סיעה א'] }, { term: 25, factions: ['סיעה א'] }], small_photo: null, photo_year: null },
+  { id: 2, first_name: 'רון', last_name: 'כהן', knessets: [{ term: 25, factions: ['סיעה ב'] }], small_photo: null, photo_year: null },
+  { id: 8, first_name: 'יצחק', last_name: 'ישן', knessets: [{ term: 11, factions: ['המערך'] }, { term: 10, factions: ['המערך'] }, { term: 8, factions: ['המערך', 'העבודה'] }], small_photo: null, photo_year: null },
+  { id: 9, first_name: 'יצחק', last_name: 'ישן', knessets: [{ term: 1, factions: ['מפא"י'] }], small_photo: null, photo_year: null },
 ]
 const search = (query: string, all: AnyMember[] | null = ALL) =>
   render(<LegislatorsPage />, `/legislators${query}`, null, [[['legislators'], [MEMBER]], ...(all ? [[['members'], all] as [unknown[], unknown]] : [])])
