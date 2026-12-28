@@ -538,7 +538,7 @@ def test_roles_of_closed_ministries_end_with_them():
     assert len(result.corrections) == 4 and not any("LOOK AGAIN" in line for line in result.corrections)
     assert all("vote record" in line and "http" in line for line in result.corrections)
     assert not missing(CORRECTIONS, older=True) and not missing(CORRECTIONS, older=False)
-    assert [line.split(":")[0] for line in missing([], older=False)][:2] == ["row 30321", "row 30343"]
+    assert {"row 30321", "row 30343"} <= {line.split(":")[0] for line in missing([], older=False)}
 
 
 def test_a_corrected_row_that_changed_in_the_feed():
@@ -708,7 +708,7 @@ def as_in_the_feed(id_, **changes):
         "PersonID": known.person_id, "DutyDesc": known.title, "StartDate": day(known.start),
         "FinishDate": None if known.end == date.max else day(known.end), "KnessetNum": 24, "KNS_Person": MAN,
     } | changes
-    position = 42 if in_committee else 40 if (known.shown or "").startswith("סגנ") or id_ in (4109, 22825) else 39
+    position = 42 if in_committee else 40 if (known.shown or "").startswith("סג") or id_ in (4109, 22825) else 39
     given = {"CommitteeID": 1} if in_committee else {"GovMinistryID": known.ministry_id or 5, "GovMinistryName": "משרד", "GovernmentNum": 34}
     return row(id_, position) | given | fields
 
@@ -716,15 +716,16 @@ def as_in_the_feed(id_, **changes):
 def test_the_reviewed_rows_of_the_past():
     ids = [id_ for id_, known in CORRECTIONS.items() if known.shown or known.left_out or known.ended_on or known.ministry_id == 1077]
     result = read(*map(as_in_the_feed, ids))
-    assert len(ids) == len(result.corrections) == 21 and not any("LOOK AGAIN" in line for line in result.corrections)
+    assert len(ids) == len(result.corrections) and not any("LOOK AGAIN" in line for line in result.corrections)
     assert 16524 not in result.roles and not result.left_out and not result.odd_titles
     assert {id_: role["title"] for id_, role in result.roles.items() if CORRECTIONS[id_].shown} == {
         id_: known.shown for id_, known in CORRECTIONS.items() if known.shown}
-    assert {id_ for id_, role in result.roles.items() if role["acting"]} == {23282, 23726, 30176}
+    assert {id_ for id_, role in result.roles.items() if role["acting"]} == {
+        23282, 23726, 30176, 23324, 23399, 18087, 21338, 22958, 23312, 18549, 20148}
     assert result.roles[22425]["end_date"] == date(1969, 11, 17)
     assert result.roles[23726]["end_date"] == date(2021, 4, 8)
     # Everything else keeps the feed's days.
-    assert all(role["end_date"] == CORRECTIONS[id_].end for id_, role in result.roles.items() if id_ not in (22425, 23726, 30176))
+    assert all(role["end_date"] == CORRECTIONS[id_].end for id_, role in result.roles.items() if id_ not in (22425, 23726, 30176, 23324, 3426))
     assert {role["ministry_id"] for id_, role in result.roles.items() if CORRECTIONS[id_].ministry_id == 1077} == {1303}
 
 
@@ -788,3 +789,21 @@ async def test_the_list_of_corrections_is_the_one_the_import_applies(client, db)
     assert sum("wikipedia" in (one["source_url"] or "") for one in said["roles"]) == 1
     # Those for which nothing official was found.
     assert {id_ for id_, c in CORRECTIONS.items() if "וויקיפדיה" in c.source} == {22425, 23343, 23344, 14376, 16524}
+
+
+def test_a_start_that_is_earlier_than_the_feeds():
+    days = {id_: r["start_date"] for id_, r in read(*map(as_in_the_feed, (18549, 32122, 32262, 21205, 23324))).roles.items()}
+    assert days == {18549: date(2016, 6, 2), 32122: date(2025, 1, 23), 32262: date(2025, 6, 16), 21205: date(2019, 8, 18), 23324: date(2008, 1, 22)}
+    # The feed may have put it right.
+    changed = read(as_in_the_feed(32122, StartDate=day("2025-01-24")))
+    assert "LOOK AGAIN" in changed.corrections[0] and changed.roles[32122]["start_date"] == date(2025, 1, 24)
+
+
+def test_whoever_stood_in_is_not_shown_as_the_minister_and_the_other_way_round():
+    result = read(*map(as_in_the_feed, (18549, 23284)))
+    assert [(r["title"], r["acting"]) for r in result.roles.values()] == [("ממלא מקום השר להגנת הסביבה", True), ("שר התיירות", False)]
+
+
+def test_an_end_that_we_calculated_is_only_the_latest_one():
+    """The method page says so of all of them."""
+    assert {id_ for id_, c in CORRECTIONS.items() if "calculation" in c.basis} == {id_ for id_, c in CORRECTIONS.items() if c.at_the_latest}

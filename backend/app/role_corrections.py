@@ -71,6 +71,7 @@ class Correction:
     shown: str | None = None
     # Not stored at all.
     left_out: bool = False
+    # Also if it is earlier than the feed's.
     starts_on: date | None = None
     # The right last day, also if it is later than the feed's.
     ended_on: date | None = None
@@ -134,7 +135,7 @@ def _page_of(government: int) -> str:
 def _by_the_government(government: int, person_id: int, title: str, start: date, end: date, *,
                        starts_on: date | None = None, ends_on: date | None = None, ended_on: date | None = None,
                        shown: str | None = None, without_ministry: bool = False, feed_ministry: str | None = None) -> Correction:
-    """A stand-in for a minister, with the days that the Prime Minister's Office gives."""
+    """With the days that the Prime Minister's Office gives, mostly of someone who stood in for a minister."""
     return Correction(
         person_id=person_id, title=title, start=start, end=end, starts_on=starts_on, ends_on=ends_on, ended_on=ended_on,
         shown=shown, without_ministry=without_ministry, feed_ministry=feed_ministry,
@@ -199,8 +200,77 @@ def _information(start: date, end: date, twin: int) -> Correction:
         feed_ministry="משרד ההסברה", **_on_the_page(34))
 
 
+def _decided(number: int, starts_on: date, title: str, start: date, end: date) -> Correction:
+    """Katz stood in from the day of the government's decision, and not from the feed's."""
+    return Correction(
+        person_id=_KATZ, title=title, start=start, end=end, starts_on=starts_on,
+        why=f"government decision {number} of {starts_on.day} {starts_on:%B} 2025 took effect that day",
+        basis="AI read the decision.", source_url=f"https://www.gov.il/he/pages/dec{number}-2025",
+        source=f"החלטת ממשלה {number}, שנקראה בעזרת בינה מלאכותית.")
+
+
+def _stood_in(government: int, person_id: int, title: str, start: date, end: date, starts_on: date | None = None) -> Correction:
+    """The feed calls them the minister. The title after "ממלא מקום" is the feed's own."""
+    return Correction(
+        person_id=person_id, title=title, start=start, end=end, shown=f"ממלא מקום {title}", starts_on=starts_on,
+        why=f"the Prime Minister's Office says on its page of government {government} that they only stood in for the minister"
+            + (f", by a decision of {starts_on.day} {starts_on:%B %Y}" if starts_on else ""),
+        **_on_the_page(government))
+
+
+def _mistyped(person_id: int, title: str, start: date, end: date, shown: str) -> Correction:
+    return _titled(person_id, title, start, end, shown, "the feed has a typing mistake", source="הכתיב הנכון ברור מהתואר עצמו.")
+
+
+_NETANYAHU = 965
+_LABOUR_AND_WELFARE = "שר העבודה, הרווחה והשירותים החברתיים"
+_IN_JANUARY_2025 = dict(number=2699, starts_on=date(2025, 1, 23), start=date(2025, 1, 27), end=date(2025, 3, 19))
+_RESIGNED_IN_2008 = date(2008, 1, 22)
+
 # By the feed's id of the row.
 CORRECTIONS = {
+    32122: _decided(**_IN_JANUARY_2025, title="ממלא מקום השר לביטחון לאומי"),
+    32123: _decided(**_IN_JANUARY_2025, title="ממלא מקום שר המורשת"),
+    32124: _decided(**_IN_JANUARY_2025, title="ממלא מקום שר הנגב, הגליל והחוסן הלאומי"),
+    32262: _decided(3151, date(2025, 6, 16), "ממלא מקום שר הבינוי והשיכון", date(2025, 6, 15), date(2025, 9, 17)),
+    21205: _by_the_government(
+        34, _NETANYAHU, f"ממלא מקום {_LABOUR_AND_WELFARE}", date(2019, 8, 15), date(2019, 11, 18), starts_on=date(2019, 8, 18)),
+    23324: _by_the_government(
+        31, 1064, "ממלא מקום שר התיירות", date(2008, 1, 18), date(2008, 4, 18), starts_on=_RESIGNED_IN_2008, ended_on=date(2008, 4, 22)),
+    # The minister before.
+    3426: _by_the_government(31, 4413, "שר התיירות", date(2007, 3, 21), date(2008, 1, 18), ended_on=_RESIGNED_IN_2008),
+    23399: _stood_in(33, _NETANYAHU, "שר הרווחה והשירותים החברתיים", date(2014, 12, 5), date(2015, 3, 5)),
+    18087: _stood_in(34, _NETANYAHU, "שר הפנים", date(2015, 12, 28), date(2016, 1, 11)),
+    21338: _stood_in(34, _NETANYAHU, _LABOUR_AND_WELFARE, date(2020, 1, 1), date(2020, 1, 26)),
+    22958: _stood_in(35, _NETANYAHU, "שר הבינוי והשיכון", date(2020, 9, 15), date(2020, 10, 14)),
+    23312: _stood_in(35, _NETANYAHU, "שר הבינוי והשיכון", date(2020, 11, 15), date(2020, 11, 18)),
+    18549: _stood_in(34, 1034, "השר להגנת הסביבה", date(2016, 5, 31), date(2016, 8, 1), starts_on=date(2016, 6, 2)),
+    20148: _stood_in(34, 2291, "השר לשירותי דת", date(2018, 10, 14), date(2019, 1, 1)),
+    23284: Correction(
+        person_id=474, title="ממלא מקום שר התיירות", start=date(2004, 8, 31), end=date(2005, 1, 10), shown="שר התיירות",
+        why="the Knesset approved them as the minister on 31 August 2004", **_on_the_page(30)),
+    23201: _titled(470, "שר המדע, התרבות והספורט", date(2003, 2, 17), date(2003, 2, 27), "שרת המדע, התרבות והספורט",
+                   "the feed's own position for it says שרה"),
+    3628: _mistyped(456, "שר החווץ", date(2001, 3, 7), date(2002, 11, 2), "שר החוץ"),
+    4251: _mistyped(510, "שר החינוך, התרבות והספוורט", date(1995, 11, 22), date(1996, 6, 17), "שר החינוך, התרבות והספורט"),
+    21911: _mistyped(2375, "שר החלקאות", date(1949, 3, 22), date(1950, 11, 1), "שר החקלאות"),
+    4287: _mistyped(2216, "שר התעשיייה והמסחר", date(1972, 3, 6), date(1974, 1, 21), "שר התעשייה והמסחר"),
+    3805: _mistyped(2668, "שר התשעייה והמסחר", date(1966, 11, 22), date(1969, 3, 17), "שר התעשייה והמסחר"),
+    3844: _mistyped(2590, "שר התעשייה והמסחר.", date(1949, 3, 22), date(1950, 11, 1), "שר התעשייה והמסחר"),
+    4425: _mistyped(567, "סגן שר החינוך, התרבות והספורט.", date(1998, 11, 2), date(1999, 6, 7), "סגן שר החינוך, התרבות והספורט"),
+    3507: _mistyped(12963, "משנה לראש הממשלה ושר לעניינים אסטרטגים", date(2009, 3, 31), date(2013, 2, 5),
+                    "משנה לראש הממשלה ושר לעניינים אסטרטגיים"),
+    3587: _mistyped(12963, "משנה לראש הממשלה ושר לעניינים אסטרטגים", date(2013, 2, 5), date(2013, 3, 18),
+                    "משנה לראש הממשלה ושר לעניינים אסטרטגיים"),
+    4325: _mistyped(2642, "סגן שר לעניינים פרלמנטרים במשרד ראש הממשלה", date(1981, 8, 11), date(1983, 10, 10),
+                    "סגן שר לעניינים פרלמנטריים במשרד ראש הממשלה"),
+    22834: _mistyped(2642, "סגן שר לעניינים פרלמנטרים במשרד ראש הממשלה", date(1984, 8, 13), date(1984, 9, 13),
+                     "סגן שר לעניינים פרלמנטריים במשרד ראש הממשלה"),
+    3372: _mistyped(435, "שר התעשיה המסחר והתעסוקה", date(2009, 3, 31), date(2011, 1, 19), "שר התעשיה, המסחר והתעסוקה"),
+    3563: _mistyped(479, "שר התשתיות הלאומיות האנרגיה והמים", date(2013, 8, 25), date(2015, 3, 31), "שר התשתיות הלאומיות, האנרגיה והמים"),
+    17086: _mistyped(479, "שר התשתיות הלאומיות האנרגיה והמים", date(2015, 3, 31), date(2015, 5, 14), "שר התשתיות הלאומיות, האנרגיה והמים"),
+    4624: _mistyped(865, "סגנית שר במשרד התעשייה מסחר ותעסוקה", date(2009, 4, 1), date(2011, 1, 19),
+                    "סגנית שר במשרד התעשייה, המסחר והתעסוקה"),
     16524: Correction(
         person_id=2409, title="חבר ועדה המיוחדת לזכויות הילד", start=date(2013, 2, 5), end=date.max, left_out=True,
         why="this member was in the Knesset only from 1969 to 1981 and died in 1986. Whose row it is isn't known",
@@ -219,9 +289,10 @@ CORRECTIONS = {
                    "the feed's title lacks the word minister"),
     3599: _titled(2226, "ושר הביטחון", date(2013, 2, 5), date(2013, 3, 18), "שר הביטחון", "the feed's title is the end of a longer one"),
     3493: _titled(535, "אחראי על ענייני ירושלים, חברה ותפוצות.", date(2003, 3, 3), date(2005, 5, 4),
-                  "אחראי על ענייני ירושלים, חברה ותפוצות", "the feed ends the title with a full stop"),
+                  "השר המופקד על ענייני ירושלים, חברה ותפוצות", "the feed's title lacks the word minister", **_on_the_page(30)),
     3675: _titled(546, "בלי תיק", date(2001, 8, 29), date(2003, 2, 17), **_NO_PORTFOLIO, **_on_the_page(29, _WORDS_OF_THE_FEED)),
-    4454: _titled(474, "בלי תיק - השר המתאם בין הממשלה לבין הכנסת", date(2003, 2, 27), date(2003, 3, 4), **_NO_PORTFOLIO, **_on_the_page(30, _WORDS_OF_THE_FEED)),
+    4454: _titled(474, "בלי תיק - השר המתאם בין הממשלה לבין הכנסת", date(2003, 2, 27), date(2003, 3, 4),
+                  "שר בלי תיק, המתאם בין הממשלה לבין הכנסת", _NO_PORTFOLIO["why"], **_on_the_page(30, _WORDS_OF_THE_FEED)),
     4502: _titled(458, "בלי תיק", date(2005, 1, 10), date(2005, 11, 23), **_NO_PORTFOLIO, **_on_the_page(30, _WORDS_OF_THE_FEED)),
     4503: _titled(1067, "בלי תיק", date(2005, 1, 10), date(2005, 8, 28), **_NO_PORTFOLIO, **_on_the_page(30, _WORDS_OF_THE_FEED)),
     22425: Correction(
@@ -319,11 +390,11 @@ def correct(id_: int, person_id: int, title: str, start: date, end: date, minist
         # No longer the role that we know to be wrong.
         return Corrected(start, end, {}, f"LOOK AGAIN: the row is now of person {person_id}, „{title}”, so it is shown as in the feed")
     changed = (start, end) != (known.start, known.end)
-    if changed and known.ended_on:
+    if changed and (known.ended_on or known.starts_on and known.starts_on < known.start):
         # The feed may have put it right, so a longer role isn't made of other days.
         return Corrected(start, end, {}, f"LOOK AGAIN: „{title}” was {known.start} to {known.end} in the feed and is now "
                                          f"{start} to {end}, so it is shown as in the feed")
-    begins = max(start, known.starts_on or start)
+    begins = known.starts_on if known.starts_on and not changed else max(start, known.starts_on or start)
     ends: date | None = known.ended_on or min(end, known.ends_on or end)
     done = []
     if known.left_out or ends < begins:
