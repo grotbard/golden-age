@@ -2,7 +2,9 @@
 
     python dump.py --to postgresql://archive@localhost:PORT/NAME --folder FOLDER [--prove]
 
-The folder is outside the repository. The last four copies stay there. `--prove` restores the new copy
+The folder is outside the repository. A file's name has the database, the time, and whether the copy is
+proven. Only a run with `--prove` that went well removes old copies, and only of the same database: the last
+four that are proven stay, and the last four that aren't. `--prove` restores the new copy
 into a database made for it on the same server, compares every row of every table, and removes that
 database again. It needs the right to create one, and room for a second archive.
 """
@@ -23,7 +25,6 @@ import asyncpg
 from store import LOCK
 
 KEPT = 4
-NAME = re.compile(r"archive-\d{8}-\d{6}\.dump")
 
 
 class Failed(Exception):
@@ -81,7 +82,10 @@ async def dump(address: str, folder: Path, proven: bool) -> Path:
             raise Failed("another command is working on this archive")
         if not await db.fetchval("SELECT to_regclass('archive.passes') IS NOT NULL"):
             raise Failed("there is no archive in this database")
-        file = folder / f"archive-{datetime.now():%Y%m%d-%H%M%S}.dump"
+        name = await db.fetchval("SELECT current_database()")
+        if not re.fullmatch(r"[\w-]+", name):
+            raise Failed("the database's name can't be part of a file's name")
+        file = folder / f"{name}-{datetime.now():%Y%m%d-%H%M%S}{'.proven' if proven else ''}.dump"
         part = file.with_suffix(".part")
         os.close(os.open(part, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
         try:
@@ -93,8 +97,11 @@ async def dump(address: str, folder: Path, proven: bool) -> Path:
             part.unlink(missing_ok=True)
     finally:
         await db.close()
-    for old in sorted(one for one in folder.iterdir() if NAME.fullmatch(one.name))[:-KEPT]:
-        old.unlink()
+    if proven:
+        for kind in (r"\.proven", ""):
+            ours = re.compile(rf"{re.escape(name)}-\d{{8}}-\d{{6}}{kind}\.dump")
+            for old in sorted(one for one in folder.iterdir() if ours.fullmatch(one.name))[:-KEPT]:
+                old.unlink()
     print(f"{file}: {file.stat().st_size / 1e6:.1f} MB{'' if proven else ', NOT PROVEN'}")
     return file
 

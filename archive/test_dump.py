@@ -39,14 +39,35 @@ async def test_a_copy_that_differs_fails_and_is_not_kept(do, sql, address, tmp_p
     assert [*tmp_path.iterdir()] == [] and await databases(address) == 0
 
 
-async def test_only_the_last_four_stay_and_nothing_else_is_touched(do, address, tmp_path):
+async def test_a_copy_that_isnt_proven_removes_nothing(do, address, tmp_path, monkeypatch):
     await do("tables")
-    for day in range(1, 6):
-        (tmp_path / f"archive-2020010{day}-000000.dump").touch()
-    (tmp_path / "archive-mine.dump").touch()
-    await dump.dump(address, tmp_path, False)
-    names = sorted(one.name for one in tmp_path.iterdir())
-    assert len(names) == 5 and names[0] == "archive-20200103-000000.dump" and "archive-mine.dump" in names
+    name = address.rsplit("/", 1)[1]
+    proven = await dump.dump(address, tmp_path, True)
+    assert proven.name.startswith(f"{name}-") and proven.name.endswith(".proven.dump")
+    old = [tmp_path / f"{name}-2020010{day}-000000{kind}.dump" for day in range(1, 7) for kind in ("", ".proven")]
+    for one in old:
+        one.touch()
+    new = await dump.dump(address, tmp_path, False)
+    assert {*tmp_path.iterdir()} == {proven, new, *old} and "proven" not in new.name
+
+    def fails(*command):
+        raise dump.Failed("no")
+    monkeypatch.setattr(dump, "run", fails)
+    with pytest.raises(dump.Failed):
+        await dump.dump(address, tmp_path, True)
+    assert {*tmp_path.iterdir()} == {proven, new, *old}, "nor does a proof that failed"
+
+
+async def test_a_proven_copy_removes_the_old_ones_of_its_own_database(do, address, tmp_path):
+    await do("tables")
+    name = address.rsplit("/", 1)[1]
+    others = [tmp_path / one for one in (f"other-{name}-20200101-000000.dump", f"{name}x-20200101-000000.proven.dump", f"{name}-mine.dump")]
+    others += [tmp_path / f"other-2020010{day}-000000.proven.dump" for day in range(1, 7)]
+    ours = {kind: [tmp_path / f"{name}-2020010{day}-000000{kind}.dump" for day in range(1, 7)] for kind in ("", ".proven")}
+    for one in others + ours[""] + ours[".proven"]:
+        one.touch()
+    new = await dump.dump(address, tmp_path, True)
+    assert {*tmp_path.iterdir()} == {new, *others, *ours[""][-4:], *ours[".proven"][-3:]}
 
 
 async def test_where_it_refuses(do, address, tmp_path):
