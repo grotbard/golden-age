@@ -21,8 +21,8 @@ const VIEWS = { economy: { position: 2, importance: 1 } }
 it.each([
   ['with a verdict', LAW, VIEWS, 1],
   ['with AI text but no verdict', LAW, null, 1],
-  ['when the law touches no topic', { ...LAW, tags: [] }, null, 1],
-  ['when the law touches no topic, with views', { ...LAW, tags: [] }, VIEWS, 1],
+  ['when the law has no tag', { ...LAW, tags: [] }, null, 1],
+  ['when the law has no tag, with views', { ...LAW, tags: [] }, VIEWS, 1],
   ['when nothing was analysed', { ...LAW, tags: [], plain_summary: null, analyzed_at: null }, VIEWS, 0],
 ])('says the analysis was not reviewed exactly once: %s', (_, law, views, times) => {
   expect(page(law, views).split(NOT_REVIEWED).length - 1).toBe(times)
@@ -106,10 +106,18 @@ it.each([
   else expect(html).not.toContain('אחרי בדיקה נוספת')
 })
 
-it("doesn't say that a law touches no topic when we left out its only tag", () => {
-  const NONE = 'לא מצאנו בחוק הזה שינוי'
-  expect(page({ tags: [] }, VIEWS)).toContain(NONE)
-  const html = page({ tags: [], left_out_axes: ['economy'] }, VIEWS)
-  expect(html).not.toContain(NONE)
-  expect(html).toContain('לחוק הזה אין תגית כיוון')
+const NO_DIRECTION = 'לא מצאנו לחוק הזה כיוון באף אחד מנושאי השאלון, ולכן אין כאן השוואה לעמדות.'
+
+it.each([
+  ['the AI gave none', {}],
+  ['we left out its only one', { left_out_axes: ['economy'] }],
+])('says of an analysed law without a tag only that we found no direction: %s', (_, law) => {
+  for (const views of [null, VIEWS]) expect(page({ tags: [], ...law }, views)).toContain(NO_DIRECTION)
+  expect(page({}, VIEWS)).not.toContain(NO_DIRECTION)
+})
+
+it("doesn't say it of a law that wasn't analysed", () => {
+  const html = page({ tags: [], plain_summary: null, analyzed_at: null }, VIEWS)
+  expect(html).not.toContain(NO_DIRECTION)
+  expect(html).toContain('עוד לא ניתחנו את החוק הזה, ולכן אין כאן השוואה לעמדות.')
 })

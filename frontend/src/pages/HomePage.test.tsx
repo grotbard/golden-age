@@ -51,12 +51,10 @@ it('counts repealed laws apart from the rest', () => {
   expect(page).not.toContain('בתוקף')
 })
 
-it("doesn't say of a law whose tag we left out that it touches no topic", () => {
-  const without = { ...law('2026-01-01'), tags: [] }
-  const page = home(VIEWS, [law('2026-01-01'), { ...without, id: 2 }, { ...without, id: 3, tag_left_out: true }])
-  const counted = page.replace(/<[^>]+>/g, '|')
-  expect(counted).toMatch(/לא נוגע לנושאי השאלון\|+1\|/)
-  expect(counted).toMatch(/לא הושווה: אין תגית כיוון\|+1\|/)
+it('counts analysed laws without a tag as without a direction, and leaves out those not analysed', () => {
+  const none = { ...law('2026-01-01'), tags: [] }
+  const page = home(VIEWS, [law('2026-01-01'), { ...none, id: 2 }, { ...none, id: 3 }, { ...law(null), tags: [], id: 4 }])
+  expect(page.replace(/<[^>]+>/g, '|')).toMatch(/לא מצאנו כיוון בנושאי השאלון\|+2\|/)
   expect(page).toContain('חוקים שלא מצאנו שבוטלו או הסתיימו (3)')
 })
 

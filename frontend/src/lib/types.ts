@@ -150,8 +150,6 @@ export interface Law {
   published_at: string | null
   analyzed_at: string | null
   tags: Tag[]
-  /** We left out a tag that the AI gave it. */
-  tag_left_out?: boolean
   /** What it is about, by the Knesset, a person or AI. Nothing to do with `tags`. */
   domains: Topic[]
   domains_by?: 'knesset' | 'person' | 'ai'

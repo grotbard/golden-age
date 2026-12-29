@@ -194,8 +194,6 @@ class DecisionListItem(_Orm):
     maybe_repealed_by: LawRef | None
     # Its analysis was of an older summary.
     analysis_removed: bool
-    # We left out a tag of the AI. With no other tag, the law can't be compared with anyone's views.
-    tag_left_out: bool = False
 
     @field_validator("missing", mode="before")
     @classmethod

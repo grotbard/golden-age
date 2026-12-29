@@ -7,8 +7,7 @@ export const VERDICTS: Record<VerdictKind, { label: string; icon: string; classN
   mixed: { label: 'מעורב', icon: '◆', className: 'bg-wash text-ink' },
   neutral: { label: 'העמדה שלך באמצע', icon: '○', className: 'bg-wash text-ink' },
   no_view: { label: 'דילגת על הנושא', icon: '○', className: 'bg-wash text-ink' },
-  no_impact: { label: 'לא נוגע לנושאי השאלון', icon: '○', className: 'bg-wash text-ink' },
-  not_compared: { label: 'לא הושווה: אין תגית כיוון', icon: '○', className: 'bg-wash text-ink' },
+  no_impact: { label: 'לא מצאנו כיוון בנושאי השאלון', icon: '○', className: 'bg-wash text-ink' },
   not_analyzed: { label: 'טרם נותח', icon: '○', className: 'bg-wash text-ink' },
 }
 

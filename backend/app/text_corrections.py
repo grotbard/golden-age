@@ -9,11 +9,6 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
-
-from .models import Decision, DecisionAnalysis
-
 
 @dataclass(frozen=True, kw_only=True)
 class TextCorrection:
@@ -126,15 +121,3 @@ def corrections_of(bill: str, summary: str, tags: Iterable[dict]) -> list[TextCo
     """Those that hold for an analysis, given as the AI wrote it."""
     tags = list(tags)
     return [c for c in CORRECTIONS if c.bill == bill and c.fits(summary, tags)]
-
-
-async def corrected(db: AsyncSession, *which) -> dict[int, list[TextCorrection]]:
-    """The corrections that hold for the current analyses, by our id of the law."""
-    rows = await db.execute(
-        select(Decision.id, Decision.external_id, DecisionAnalysis.plain_summary, DecisionAnalysis.tags)
-        .join(DecisionAnalysis, DecisionAnalysis.decision_id == Decision.id)
-        .where(Decision.analyzed_at.is_not(None), Decision.external_id.in_({c.bill for c in CORRECTIONS}), *which)
-        .order_by(DecisionAnalysis.id))
-    # The last analysis of each law.
-    latest = {id_: (bill, summary, tags) for id_, bill, summary, tags in rows}
-    return {id_: corrections_of(*analysis) for id_, analysis in latest.items()}
