@@ -258,6 +258,15 @@ async def test_the_prompt_gives_no_date_of_today(claude, laws):
     assert "You don't know today's date" in system and not re.search(r"20\d\d", system)
 
 
+async def test_a_law_about_a_tax_alone_is_never_a_strong_change(claude, laws):
+    assert await tag_script.main(limit=1) == 0
+    argv = claude.calls[-1]["argv"]
+    system = argv[argv.index("--system-prompt") + 1]
+    assert "-1 for raising and 1 for lowering, never stronger" in system
+    # The two ends mirror each other.
+    assert "-2 = יותר שירותים וקצבאות, גם במחיר של יותר מיסים; +2 = פחות מיסים, גם במחיר של פחות שירותים וקצבאות" in system
+
+
 async def test_a_law_analysed_at_version_3_stays_shown_until_it_is_analysed_again(claude, client, laws, db):
     assert await tag_script.main(limit=5) == 0
     assert ANALYSIS_VERSION == 4

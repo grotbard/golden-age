@@ -13,7 +13,10 @@ import { MethodPage } from './MethodPage'
 
 // Made up, and only here.
 const axis = (key: string): Axis => ({ key, name: `תחום ${key}`, negative_pole: `ראשון של ${key}`, positive_pole: `שני של ${key}`, statement: '', statement_sign: 1 } as Axis)
+const SPECIAL = 'הסדר מיוחד ללומדי תורה'
 const AXES = [axis('economy'), axis('conscription')]
+/** As the server has it: the end of the scale is called like its tag. */
+const NAMED_ALIKE = [AXES[0], { ...AXES[1], positive_pole: SPECIAL }]
 const LAW = {
   id: 7, title: 'חוק לדוגמה', term: 25, committee: null, published_at: '2024-01-01T00:00:00Z', analyzed_at: '2026-01-01T00:00:00Z', repeal: null, repeals: [], validity: null, domains: [],
   tags: [{ axis: 'economy', direction: -1, explanation: 'הסבר כלכלה', quote: 'ציטוט כלכלה' }, { axis: 'conscription', direction: 2, explanation: 'הסבר גיוס', quote: 'ציטוט גיוס' }],
@@ -22,13 +25,15 @@ const LAW = {
 
 let root: Root
 let asked: string[]
+let axes: Axis[]
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   asked = []
+  axes = AXES
   vi.stubGlobal('fetch', async (url: string) => {
     asked.push(url)
     const found: Record<string, unknown> = {
-      '/api/axes': AXES, '/api/laws/7': LAW, '/api/laws/summaries': {}, '/api/laws': [{ ...LAW, tags: LAW.tags.map(({ axis, direction }) => ({ axis, direction })) }],
+      '/api/axes': axes, '/api/laws/7': LAW, '/api/laws/summaries': {}, '/api/laws': [{ ...LAW, tags: LAW.tags.map(({ axis, direction }) => ({ axis, direction })) }],
     }
     return new Response(JSON.stringify(found[url] ?? {}), { status: url in found ? 200 : 401 })
   })
@@ -72,7 +77,7 @@ it('opens the definition, the explanation and the quote from a tag in the list',
 
 it('never says left or right about conscription', async () => {
   await open('/laws')
-  await press('דחייה או פטור ללומדי תורה')
+  await press(SPECIAL)
   expect(box()!.textContent).toContain('הסבר גיוס')
   expect(box()!.textContent).not.toMatch(/ימין|שמאל/)
 })
@@ -82,7 +87,7 @@ it('says the direction of every area on the page of the law, in words', async ()
   const said = document.body.textContent!.replace(/[\u2066\u2069]/g, '')
   expect(said).toContain('הכיוון של החוק בכל תחום')
   expect(said).toContain('שמאל, במידה מוגבלת (−0.5)')
-  expect(said).toContain('דחייה או פטור ללומדי תורה, באופן ברור')
+  expect(said).toContain(`${SPECIAL}באופן ברורלכיוון: שני של conscription`)
   expect(said.match(/הסבר כלכלה/g)).toHaveLength(1)
 })
 
@@ -92,10 +97,32 @@ it('says the strength once beside the views of the visitor, and whose sides they
   await open('/laws/7')
   const said = document.body.textContent!.replace(/[\u2066\u2069]/g, '')
   expect(said).toContain('שמאל, במידה מוגבלת (−0.5): ראשון של economy')
-  expect(said).toContain('דחייה או פטור ללומדי תורה, באופן ברור: שני של conscription')
+  expect(said).toContain('באופן ברור: שני של conscription')
   expect(said.match(/במידה מוגבלת/g)).toHaveLength(1)
   expect([...document.querySelectorAll('section')].find((part) => part.textContent!.startsWith('מה זה אומר לגביך'))!.textContent).not.toMatch(/שינוי מוגבל|שינוי מרכזי/)
   expect(said.split(OUR_SIDES)).toHaveLength(2)
+})
+
+it('names a direction once when its tag and the end of the scale are called the same', async () => {
+  axes = NAMED_ALIKE
+  await open('/laws/7')
+  const directions = [...document.querySelectorAll('section')].find((part) => part.textContent!.startsWith('הכיוון של החוק'))!
+  expect(directions.textContent!.split(SPECIAL)).toHaveLength(2)
+  expect(directions.textContent).toContain(`${SPECIAL}באופן ברורהסבר גיוס`)
+  await press(SPECIAL)
+  // The name of the window, and once among the two ends.
+  expect(box()!.textContent!.split(SPECIAL)).toHaveLength(3)
+  expect(box()!.textContent).toContain('ראשון של conscription')
+})
+
+it('names it once beside the views of the visitor too', async () => {
+  axes = NAMED_ALIKE
+  const stored: Record<string, string> = { golden_positions: JSON.stringify({ conscription: { position: 2, importance: 1 } }) }
+  vi.stubGlobal('localStorage', { getItem: (key: string) => stored[key] ?? null, setItem: () => {}, removeItem: () => {} })
+  await open('/laws/7')
+  const mine = [...document.querySelectorAll('section')].find((part) => part.textContent!.startsWith('מה זה אומר לגביך'))!
+  expect(mine.textContent!.split(SPECIAL)).toHaveLength(2)
+  expect(mine.textContent).toContain('באופן ברורהסבר גיוס')
 })
 
 it('has every definition on the method page', async () => {

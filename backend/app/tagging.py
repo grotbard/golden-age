@@ -72,15 +72,20 @@ directly, 1 or -1 when the change is limited or indirect.
 the quote must see the change that the tag names. A passage that only says that an order was \
 extended, or that a sum grows, is not enough. If no passage shows the change, leave the tag out.
 - explanation: one neutral sentence in plain words saying what in the law moves policy that way. \
-Only facts that are in the official summary, and the rules for plain_summary hold here too. The reader doesn't know these instructions, so don't \
-use their words, such as axis, pole, tag or direction ("ציר", "קוטב", "תגית", "כיוון").
+Only facts that are in the official summary, and the rules for plain_summary hold here too. The \
+reader doesn't know these instructions, so don't use their words, such as axis, pole, tag or \
+direction ("ציר", "קוטב", "תגית", "כיוון").
+- welfare, when a law only raises or only lowers a tax, a levy or another compulsory payment: \
+-1 for raising and 1 for lowering, never stronger, because it says nothing about services. The \
+explanation says only what happens to the payment, not that services grow or shrink.
 
 Judge the law's effect, not who proposed it or how it was debated. Many laws are technical or \
 have broad agreement and touch no axis; return an empty tags list for those. Leave an axis out \
 when the summary does not settle its direction.
 
 domains: up to three of the subjects below that say what the law is about, the main one first. When \
-none of them fits, return an empty list; don't choose the nearest one. This is only for finding laws, and has nothing to do with the axes.
+none of them fits, return an empty list; don't choose the nearest one. This is only for finding \
+laws, and has nothing to do with the axes.
 
 Your answer is checked. If something in it is wrong you get it back once or twice, with what is \
 wrong.

@@ -13,7 +13,7 @@ import { ApiError } from '../lib/api'
 import { groupDocuments, type NamedDoc, type Stage } from '../lib/documents'
 import { isOlder } from '../lib/covered'
 import { formatDate, formatFullDate } from '../lib/format'
-import { directionsOf, inWords, OUR_SIDES, SIDED, TOPICS, topicsOf } from '../lib/labels'
+import { directionsOf, inWords, OUR_SIDES, poleOf, SIDED, TOPICS, topicsOf } from '../lib/labels'
 import { useAxes, useLaw } from '../lib/queries'
 import { useSession } from '../lib/session'
 import { splitTitle } from '../lib/title'
@@ -205,11 +205,11 @@ function Directions({ law, axes }: { law: LawDetail; axes: Axis[] }) {
       <h2 className="text-heading">הכיוון של החוק בכל תחום</h2>
       <ul className="mt-4 divide-y divide-line border-y border-line">
         {found.map(({ tag }) => {
-          const axis = axes.find((a) => a.key === tag.axis)
+          const pole = poleOf(tag, axes.find((a) => a.key === tag.axis))
           return (
             <li key={tag.axis} className="py-5">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1"><DirectionTags lawId={law.id} tags={[tag]} /><p className="font-semibold">{inWords(tag)}</p></div>
-              {axis && <p className="mt-2">לכיוון: {tag.direction > 0 ? axis.positive_pole : axis.negative_pole}</p>}
+              {pole && <p className="mt-2">לכיוון: {pole}</p>}
               <p className="mt-1 text-ink-soft">{tag.explanation}</p>
               <blockquote className="mt-2 border-s-4 border-gold ps-4 font-law text-lg">„{tag.quote}”</blockquote>
             </li>
@@ -268,7 +268,7 @@ function ForYou({ law, axes, positions }: { law: LawDetail; axes: Axis[]; positi
                   : <p className="font-semibold text-ink-soft">{points === undefined ? 'לא נספר: דילגת על הנושא' : 'לא נספר: העמדה שלך באמצע'}</p>}
               </div>
               <p className="mt-1">
-                {inWords(tag)}: {tag.direction > 0 ? axis?.positive_pole : axis?.negative_pole}
+                {[inWords(tag), poleOf(tag, axis)].filter(Boolean).join(': ')}
               </p>
               <p className="mt-1 text-ink-soft">{tag.explanation}</p>
               <blockquote className="mt-2 border-s-4 border-gold ps-4 font-law text-lg">„{tag.quote}”</blockquote>

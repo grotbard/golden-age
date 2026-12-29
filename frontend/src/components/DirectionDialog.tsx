@@ -41,7 +41,7 @@ export function DirectionDialog({ lawId, tag, onClose }: { lawId: number; tag: T
               return (
                 <div key={side}>
                   <dt className="font-semibold"><span aria-hidden className="me-1.5 inline-block h-3 w-3 rounded-full" style={{ backgroundColor: one.colour }} />{one.name}</dt>
-                  <dd className="mt-1">{pole}</dd>
+                  {pole !== one.name && <dd className="mt-1">{pole}</dd>}
                 </div>
               )
             })}
