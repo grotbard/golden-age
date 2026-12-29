@@ -14,12 +14,12 @@ from ..db import get_db
 from ..excerpt import official_excerpt
 from ..explanations import explained, explanation_of
 from ..kept import kept
-from ..models import Decision, DecisionAnalysis, DecisionDomain, DecisionSource, DecisionSubject, Effect, Ruling, Scope, Validity, domains_of
+from ..models import Decision, DecisionDomain, DecisionSource, DecisionSubject, Effect, Ruling, Scope, Validity, domains_of
 from ..knesset import as_utc
 from ..our_topics import our_topics, reason_of
 from ..official_status import Status, official_status, statuses_read_at
 from ..schemas import CoverageOut, DecisionDetail, DecisionListItem, ExplanationOut, OfficialStatusOut, PathId
-from ..text_corrections import CORRECTIONS, corrections_of
+from ..text_corrections import corrected
 from ..votes import israeli_day
 
 router = APIRouter(prefix="/api", tags=["laws"])
@@ -65,12 +65,14 @@ async def list_laws(db: AsyncSession):
         subjects[law].append(subject)
 
     ours, with_ours = await our_topics(db), await explained(db)
+    left_out = {law for law, found in (await corrected(db)).items() if any(c.ours is None for c in found)}
 
     def about(id_: int) -> dict:
         domains, by = domains_of(given[id_], subjects[id_])
         return {"domains": domains, "domains_by": by}
 
-    laws = [(law.published_at, law.id, DecisionListItem.model_validate(law).model_dump(mode="json") | {"our_topics": ours.get(law.id), "explained": law.id in with_ours}) for law in covered]
+    laws = [(law.published_at, law.id, DecisionListItem.model_validate(law).model_dump(mode="json") | {
+        "our_topics": ours.get(law.id), "explained": law.id in with_ours, "tag_left_out": law.id in left_out}) for law in covered]
     laws += [
         (law.published_at, law.id, {
             "id": law.id, "title": law.title, "term": law.term, "committee": law.committee,
@@ -157,12 +159,10 @@ async def get_law(decision_id: PathId, db: AsyncSession = Depends(get_db)):
     detail = DecisionDetail.model_validate(decision)
     detail.our_topics = (await our_topics(db)).get(decision.id, [])
     detail.our_topic_reason = reason_of(decision)
-    if decision.analyzed_at and decision.external_id in {c.bill for c in CORRECTIONS}:
-        latest = await db.scalar(
-            select(DecisionAnalysis).where(DecisionAnalysis.decision_id == decision.id).order_by(DecisionAnalysis.id.desc()).limit(1))
-        found = corrections_of(decision.external_id, latest.plain_summary, latest.tags) if latest else []
-        detail.text_corrected = any(c.ours is not None for c in found)
-        detail.left_out_axes = [c.axis for c in found if c.ours is None]
+    corrections = (await corrected(db, Decision.id == decision.id)).get(decision.id, [])
+    detail.text_corrected = any(c.ours is not None for c in corrections)
+    detail.left_out_axes = [c.axis for c in corrections if c.ours is None]
+    detail.tag_left_out = bool(detail.left_out_axes)
     if explanation := explanation_of(decision):
         detail.explained, detail.our_explanation = True, ExplanationOut.model_validate(explanation)
     if (found := await official_status(db, decision, israeli_day(datetime.now(timezone.utc)))) and (read_at := await statuses_read_at(db)):

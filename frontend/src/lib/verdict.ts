@@ -12,7 +12,7 @@ import type { Positions, Tag } from './types'
  * out of the score. So a law is "mixed" only when topics pull in both directions.
  */
 /** Every outcome of an analysed law. Together they account for all of them. */
-export const OUTCOMES = ['positive', 'negative', 'mixed', 'neutral', 'no_view', 'no_impact'] as const
+export const OUTCOMES = ['positive', 'negative', 'mixed', 'neutral', 'no_view', 'no_impact', 'not_compared'] as const
 export type Outcome = (typeof OUTCOMES)[number]
 export type VerdictKind = Outcome | 'not_analyzed'
 
@@ -31,10 +31,11 @@ export interface Verdict {
 /** Scores closer to zero than this are reported as mixed. */
 export const THRESHOLD = 0.25
 
-export function computeVerdict(law: { analyzed_at: string | null; tags: Tag[] }, positions: Positions): Verdict {
+export function computeVerdict(law: { analyzed_at: string | null; tags: Tag[]; tag_left_out?: boolean }, positions: Positions): Verdict {
   const empty = { score: 0, contributions: [] }
   if (!law.analyzed_at) return { kind: 'not_analyzed', ...empty }
-  if (law.tags.length === 0) return { kind: 'no_impact', ...empty }
+  // Its only tag was wrong, which doesn't mean that it touches no topic.
+  if (law.tags.length === 0) return { kind: law.tag_left_out ? 'not_compared' : 'no_impact', ...empty }
 
   let total = 0
   let max = 0

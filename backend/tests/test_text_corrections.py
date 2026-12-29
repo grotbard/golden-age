@@ -30,6 +30,7 @@ async def shown(client, db, bill, *answers):
     [listed] = (await client.get("/api/laws")).json()
     law = (await client.get(f"/api/laws/{id_}")).json()
     assert (await client.get("/api/laws/summaries")).json()[str(id_)]["plain"] == law["plain_summary"]
+    assert listed.get("tag_left_out", False) == law["tag_left_out"]
     # The labels, the filters and the counts are made from the list.
     assert {(t["axis"], t["direction"]) for t in listed["tags"]} == {(t["axis"], t["direction"]) for t in law["tags"]}
     return law, {t["axis"]: t["explanation"] for t in law["tags"]}
@@ -51,6 +52,7 @@ async def test_each_is_shown_everywhere_and_the_original_stays(client, db, c, ti
     assert law["plain_summary"] == ("תקציר" if c.axis else c.ours)
     assert tags == {"environment": "הסבר אחר"} | ({c.axis: c.ours} if c.axis and c.ours else {})
     assert (law["text_corrected"], law["left_out_axes"]) == (c.ours is not None, [] if c.ours else [c.axis])
+    assert law["tag_left_out"] == (c.ours is None)
 
     history = (await db.scalars(select(DecisionAnalysis))).all()
     original = answer(c)
