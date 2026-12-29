@@ -1,3 +1,5 @@
+import type { Axis } from './types'
+
 /**
  * The one table of every tag and label on the site: its name and its colour, the same on every
  * page. The name is always written beside the colour. No two share a colour (see the test).
@@ -58,7 +60,7 @@ export const DIRECTIONS: Record<string, readonly [Label, Label]> = {
   ...Object.fromEntries(Object.entries(AREAS).map(([axis, area]) =>
     [axis, [{ ...LEFT, name: `${area}: ${LEFT.name}` }, { ...RIGHT, name: `${area}: ${RIGHT.name}` }] as const])),
   // Never left or right.
-  conscription: [{ name: 'שוויון בגיוס', colour: '#B65577' }, { name: 'דחייה או פטור ללומדי תורה', colour: '#6F046C' }],
+  conscription: [{ name: 'שוויון בגיוס', colour: '#B65577' }, { name: 'הסדר מיוחד ללומדי תורה', colour: '#6F046C' }],
 }
 
 /** The directions of a law that have a tag, the strongest first. */
@@ -69,12 +71,18 @@ export function directionsOf<T extends { axis: string; direction: number }>(tags
 
 /** From 1 to -1: half of the stored direction. Only where there is a left and a right. */
 export const scoreOf = ({ axis, direction }: { axis: string; direction: number }) => (SIDED.has(axis) ? direction / 2 : null)
-/** "ימין, באופן ברור (1)". The marks around the number keep its minus on its left in Hebrew text. */
+/** "ימין, באופן ברור (1)", or "באופן ברור" where the tag's own name says the direction. The marks around the number keep its minus on its left in Hebrew text. */
 export function inWords(tag: { axis: string; direction: number }): string {
   const score = scoreOf(tag)
   const how = Math.abs(tag.direction) === 2 ? 'באופן ברור' : 'במידה מוגבלת'
-  if (score === null) return `${DIRECTIONS[tag.axis]?.[tag.direction < 0 ? 0 : 1].name ?? ''}, ${how}`
+  if (score === null) return how
   return `${(score < 0 ? LEFT : RIGHT).name}, ${how} (\u2066${String(score).replace('-', '−')}\u2069)`
+}
+
+/** The end of the scale that a tag points to. Null when the tag beside it is called just that. */
+export function poleOf(tag: { axis: string; direction: number }, axis: Axis | undefined): string | null {
+  const pole = tag.direction > 0 ? axis?.positive_pole : axis?.negative_pole
+  return pole && pole !== DIRECTIONS[tag.axis]?.[tag.direction < 0 ? 0 : 1].name ? pole : null
 }
 
 /** What became of a law. White text on the full colour. */

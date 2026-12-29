@@ -92,7 +92,7 @@ it('has a tag for both ends of every axis of the server, and a side for all but 
   for (const axis of keys) {
     const tags = [-1, 1].map((direction) => directionsOf([{ axis, direction }])[0].label)
     if (axis === 'conscription') {
-      expect(tags.map((t) => t.name)).toEqual(['שוויון בגיוס', 'דחייה או פטור ללומדי תורה'])
+      expect(tags.map((t) => t.name)).toEqual(['שוויון בגיוס', 'הסדר מיוחד ללומדי תורה'])
       expect(tags.map((t) => t.colour)).not.toContain('#C8102E')
     } else {
       expect(tags).toEqual([{ name: `${AREAS[axis]}: שמאל`, colour: '#C8102E' }, { name: `${AREAS[axis]}: ימין`, colour: '#154DE9' }])
@@ -104,7 +104,7 @@ it('says the score of one area in words and as half of the direction', () => {
   const said = ([-2, -1, 1, 2]).map((direction) => inWords({ axis: 'economy', direction }).replace(/[\u2066\u2069]/g, ''))
   expect(said).toEqual(['שמאל, באופן ברור (−1)', 'שמאל, במידה מוגבלת (−0.5)', 'ימין, במידה מוגבלת (0.5)', 'ימין, באופן ברור (1)'])
   expect(scoreOf({ axis: 'conscription', direction: 2 })).toBeNull()
-  expect(inWords({ axis: 'conscription', direction: -2 })).toBe('שוויון בגיוס, באופן ברור')
+  expect(inWords({ axis: 'conscription', direction: -2 })).toBe('באופן ברור')
 })
 
 it('shows a verdict in black and white only, with an arrow and words', () => {
