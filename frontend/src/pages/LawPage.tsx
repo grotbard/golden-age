@@ -231,7 +231,7 @@ function ForYou({ law, axes, positions }: { law: LawDetail; axes: Axis[]; positi
       <section>
         <h2 className="text-heading">{heading}</h2>
         {asPassed}
-        <p className="mt-3 text-lg">{law.left_out_axes?.length ? 'לחוק הזה אין תגית כיוון, ולכן אין כאן השוואה לעמדות.' : 'לא מצאנו בחוק הזה שינוי באף אחד מהנושאים שבשאלון.'}</p>
+        <p className="mt-3 text-lg">לא מצאנו לחוק הזה כיוון באף אחד מנושאי השאלון, ולכן אין כאן השוואה לעמדות.</p>
         <div className="mt-2"><NotReviewed /></div>
       </section>
     )

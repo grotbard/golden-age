@@ -51,6 +51,13 @@ it('counts repealed laws apart from the rest', () => {
   expect(page).not.toContain('בתוקף')
 })
 
+it('counts analysed laws without a tag as without a direction, and leaves out those not analysed', () => {
+  const none = { ...law('2026-01-01'), tags: [] }
+  const page = home(VIEWS, [law('2026-01-01'), { ...none, id: 2 }, { ...none, id: 3 }, { ...law(null), tags: [], id: 4 }])
+  expect(page.replace(/<[^>]+>/g, '|')).toMatch(/לא מצאנו כיוון בנושאי השאלון\|+2\|/)
+  expect(page).toContain('חוקים שלא מצאנו שבוטלו או הסתיימו (3)')
+})
+
 it('counts a chain once, and links to the laws that are not counted', () => {
   const validity: Law['validity'] = {
     scope: 'whole', valid_until: null, at_latest: false, source: 'summary', law_url: null, summary_changed: false, basis: 'ai', extended_by: null, extended_until: null,
