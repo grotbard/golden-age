@@ -14,6 +14,7 @@ import { MethodPage } from './MethodPage'
 // Made up, and only here.
 const axis = (key: string): Axis => ({ key, name: `תחום ${key}`, negative_pole: `ראשון של ${key}`, positive_pole: `שני של ${key}`, statement: '', statement_sign: 1 } as Axis)
 const SPECIAL = 'הסדר מיוחד ללומדי תורה'
+const LEFT_MEANS = 'מה זה שמאל בתחום הזה: ראשון של economy'
 const AXES = [axis('economy'), axis('conscription')]
 /** As the server has it: the end of the scale is called like its tag. */
 const NAMED_ALIKE = [AXES[0], { ...AXES[1], positive_pole: SPECIAL }]
@@ -70,7 +71,11 @@ it('opens the definition, the explanation and the quote from a tag in the list',
   expect(asked).not.toContain('/api/laws/7')
   await press('כלכלה: שמאל')
   const said = box()!.textContent!
-  for (const part of ['שמאל, במידה מוגבלת', 'הסבר כלכלה', 'ציטוט כלכלה', 'כלכלה: שמאלראשון של economy', 'כלכלה: ימיןשני של economy', OUR_SIDES]) expect(said).toContain(part)
+  for (const part of ['שמאל, במידה מוגבלת', 'הסבר כלכלה', 'ציטוט כלכלה', OUR_SIDES]) expect(said).toContain(part)
+  // Both definitions, each once and after the quote, the side of the law first.
+  expect(said).toContain(`ציטוט כלכלה”${LEFT_MEANS}מה זה ימין בתחום הזה: שני של economy${OUR_SIDES}`)
+  expect(said.split('ראשון של economy')).toHaveLength(2)
+  expect(said.split('שני של economy')).toHaveLength(2)
   await press('סגירה', box()!)
   expect(box()).toBeNull()
 })
@@ -79,15 +84,21 @@ it('never says left or right about conscription', async () => {
   await open('/laws')
   await press(SPECIAL)
   expect(box()!.textContent).toContain('הסבר גיוס')
-  expect(box()!.textContent).not.toMatch(/ימין|שמאל/)
+  expect(box()!.textContent).not.toMatch(/ימין|שמאל|מה זה/)
+  // Its window keeps the two ends beside each other.
+  expect([...box()!.querySelectorAll('dl > div')].map((one) => one.textContent)).toEqual([`${SPECIAL}שני של conscription`, 'שוויון בגיוסראשון של conscription'])
 })
 
 it('says the direction of every area on the page of the law, in words', async () => {
   await open('/laws/7')
   const said = document.body.textContent!.replace(/[\u2066\u2069]/g, '')
   expect(said).toContain('הכיוון של החוק בכל תחום')
-  expect(said).toContain('שמאל, במידה מוגבלת (−0.5)')
-  expect(said).toContain(`${SPECIAL}באופן ברורלכיוון: שני של conscription`)
+  // The label with its strength, the reason, the quote, and only then what the side means.
+  expect(said).toContain(`כלכלה: שמאלשמאל, במידה מוגבלת (−0.5)הסבר כלכלה„ציטוט כלכלה”${LEFT_MEANS}`)
+  expect(said).toContain(`${SPECIAL}באופן ברור: שני של conscriptionהסבר גיוס„ציטוט גיוס”`)
+  // For screen readers, beside the drawing of the main topic.
+  expect(document.querySelector('figure .sr-only')!.textContent).toBe(`${SPECIAL}, באופן ברור`)
+  expect(said).not.toContain('לכיוון')
   expect(said.match(/הסבר כלכלה/g)).toHaveLength(1)
 })
 
@@ -96,7 +107,8 @@ it('says the strength once beside the views of the visitor, and whose sides they
   vi.stubGlobal('localStorage', { getItem: (key: string) => stored[key] ?? null, setItem: () => {}, removeItem: () => {} })
   await open('/laws/7')
   const said = document.body.textContent!.replace(/[\u2066\u2069]/g, '')
-  expect(said).toContain('שמאל, במידה מוגבלת (−0.5): ראשון של economy')
+  expect(said).toContain(`שמאל, במידה מוגבלת (−0.5)הסבר כלכלה„ציטוט כלכלה”${LEFT_MEANS}`)
+  expect(said).not.toContain('לכיוון')
   expect(said).toContain('באופן ברור: שני של conscription')
   expect(said.match(/במידה מוגבלת/g)).toHaveLength(1)
   expect([...document.querySelectorAll('section')].find((part) => part.textContent!.startsWith('מה זה אומר לגביך'))!.textContent).not.toMatch(/שינוי מוגבל|שינוי מרכזי/)

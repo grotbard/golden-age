@@ -79,10 +79,16 @@ export function inWords(tag: { axis: string; direction: number }): string {
   return `${(score < 0 ? LEFT : RIGHT).name}, ${how} (\u2066${String(score).replace('-', '−')}\u2069)`
 }
 
-/** The end of the scale that a tag points to. Null when the tag beside it is called just that. */
+/** What the tag's name leaves out, in an area without left and right. Null when the end of the scale is called just that. */
 export function poleOf(tag: { axis: string; direction: number }, axis: Axis | undefined): string | null {
   const pole = tag.direction > 0 ? axis?.positive_pole : axis?.negative_pole
-  return pole && pole !== DIRECTIONS[tag.axis]?.[tag.direction < 0 ? 0 : 1].name ? pole : null
+  return pole && !SIDED.has(tag.axis) && pole !== DIRECTIONS[tag.axis]?.[tag.direction < 0 ? 0 : 1].name ? pole : null
+}
+
+/** What we call left or right in an area. A definition: it says nothing about the law beside it. */
+export function sideMeans(axis: Axis | undefined, direction: number): string | null {
+  if (!axis || !SIDED.has(axis.key)) return null
+  return `מה זה ${(direction < 0 ? LEFT : RIGHT).name} בתחום הזה: ${direction < 0 ? axis.negative_pole : axis.positive_pole}`
 }
 
 /** What became of a law. White text on the full colour. */

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { DIRECTIONS } from '../lib/labels'
 import type { Axis, LawDetail, TagDetail } from '../lib/types'
 import { isDescribedAsPassed } from '../lib/validity'
 import { computeVerdict, type VerdictKind } from '../lib/verdict'
@@ -64,7 +65,7 @@ export function TwoViews({ law, axis, evidence = true, children }: {
         <div className="absolute left-1/2 top-1/2 h-5 w-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-4 border-ink bg-gold" />
       </div>
       <p className="sr-only">
-        {Math.abs(tag.direction) === 2 ? 'שינוי מרכזי' : 'שינוי מוגבל'} לכיוון: {towardFirst ? axis.positive_pole : axis.negative_pole}
+        {DIRECTIONS[tag.axis][towardFirst ? 1 : 0].name}, {Math.abs(tag.direction) === 2 ? 'באופן ברור' : 'במידה מוגבלת'}
       </p>
 
       <div className="mt-2 grid grid-cols-2 gap-px bg-line">
