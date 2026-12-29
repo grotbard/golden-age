@@ -92,3 +92,24 @@ it('leads with what a repealing law repeals, not with a missing summary', () => 
   expect(html.indexOf('מה החוק מבטל')).toBeLessThan(html.indexOf('הכנסת עוד לא פרסמה תקציר'))
   expect(html).toContain('href="/laws/3"')
 })
+
+it.each([
+  ['nothing', {}, null],
+  ['a text', { text_corrected: true }, 'חלק מהטקסט תוקן אחרי בדיקה נוספת, גם היא בבינה מלאכותית.'],
+  ['a tag', { left_out_axes: ['economy'] }, 'תגית הכיוון בתחום „כלכלה” הוסרה אחרי בדיקה נוספת, גם היא בבינה מלאכותית.'],
+  ['both', { text_corrected: true, left_out_axes: ['economy'] }, 'חלק מהטקסט תוקן, ותגית הכיוון בתחום „כלכלה” הוסרה אחרי בדיקה נוספת, גם היא בבינה מלאכותית.'],
+])('says what we corrected in the words of the AI, and that no person did: %s', (_, law, says) => {
+  const html = page(law, null)
+  expect(html).toContain('הטקסט נכתב בבינה מלאכותית')
+  expect(html).toContain(NOT_REVIEWED)
+  if (says) expect(html).toContain(says)
+  else expect(html).not.toContain('אחרי בדיקה נוספת')
+})
+
+it("doesn't say that a law touches no topic when we left out its only tag", () => {
+  const NONE = 'לא מצאנו בחוק הזה שינוי'
+  expect(page({ tags: [] }, VIEWS)).toContain(NONE)
+  const html = page({ tags: [], left_out_axes: ['economy'] }, VIEWS)
+  expect(html).not.toContain(NONE)
+  expect(html).toContain('לחוק הזה אין תגית כיוון')
+})

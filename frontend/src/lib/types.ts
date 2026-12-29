@@ -204,6 +204,10 @@ export interface LawDetail extends Law {
   documents: { title: string; format: string; url: string }[]
   analysis_model: string | null
   analysis_partial: boolean
+  /** We corrected some of the AI's words. */
+  text_corrected?: boolean
+  /** The axes of the AI's tags that we left out. */
+  left_out_axes?: string[]
   /** What the Knesset's own list says became of an older law. Null when it says nothing clear. */
   official_status?: OfficialStatus | null
   /** Why it has our own topic. */

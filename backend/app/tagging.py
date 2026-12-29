@@ -17,6 +17,7 @@ from .axes import ANALYSIS_VERSION, AXES
 from .configuration import settings
 from .domains import MOST_DOMAINS, Domain
 from .models import Basis, Decision, DecisionAnalysis, DecisionDomain, DecisionTag
+from .text_corrections import corrections_of
 
 AxisKey = Literal[tuple(axis.key for axis in AXES)]  # type: ignore[valid-type]
 
@@ -199,16 +200,24 @@ async def analyse(title: str, summary: str) -> Accepted:
 
 
 def apply_analysis(decision: Decision, accepted: Accepted) -> None:
-    """Store the result on the decision, whose `domain_rows` must be loaded."""
+    """Store the result on the decision, whose `domain_rows` must be loaded: the AI's own words in
+    the history, and on the decision itself with our corrections."""
     analysis = accepted.analysis
+    summary = analysis.plain_summary.strip()
+    original = [tag.model_dump() for tag in analysis.tags]
+    # By axis; the summary's is None.
+    ours = {c.axis: c.ours for c in corrections_of(decision.external_id, summary, original)}
     # Reuse rows by axis: SQLAlchemy inserts before it deletes, so replacing a
     # row outright would break the one-tag-per-axis constraint.
     existing = {tag.axis: tag for tag in decision.tags}
     updated = []
     for draft in analysis.tags:
+        explanation = ours.get(draft.axis, draft.explanation)
+        if explanation is None:
+            continue
         row = existing.get(draft.axis) or DecisionTag(axis=draft.axis)
         row.direction = draft.direction
-        row.explanation = draft.explanation
+        row.explanation = explanation
         row.quote = draft.quote
         updated.append(row)
     decision.tags = updated
@@ -217,7 +226,7 @@ def apply_analysis(decision: Decision, accepted: Accepted) -> None:
         had = {row.domain: row for row in decision.domain_rows}
         decision.domain_rows = [
             had.get(domain) or DecisionDomain(domain=domain, basis=Basis.ai) for domain in analysis.domains]
-    decision.plain_summary = analysis.plain_summary.strip()
+    decision.plain_summary = ours.get(None, summary)
     decision.analyzed_at = datetime.now(timezone.utc)
     decision.analysis_model = accepted.model
     decision.analysis_version = ANALYSIS_VERSION
@@ -228,8 +237,8 @@ def apply_analysis(decision: Decision, accepted: Accepted) -> None:
             model=accepted.model,
             version=ANALYSIS_VERSION,
             source_summary=decision.official_summary or "",
-            plain_summary=decision.plain_summary,
-            tags=[tag.model_dump() for tag in analysis.tags],
+            plain_summary=summary,
+            tags=original,
             rejected_tags=[tag.model_dump() for tag in accepted.dropped],
         )
     )
