@@ -246,6 +246,9 @@ class DecisionDetail(DecisionListItem):
     documents: list[dict]
     analysis_model: str | None
     analysis_partial: bool
+    # Words of the AI that we corrected, and the axes of its tags that we left out.
+    text_corrected: bool = False
+    left_out_axes: list[str] = []
     # Null for the covered Knessets, for amendments, and where the list says nothing clear.
     official_status: OfficialStatusOut | None = None
     # Why it has our own topic.

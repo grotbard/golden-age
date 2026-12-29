@@ -13,6 +13,9 @@ changes in plain Hebrew, and whether it moves toward or away from **your** views
    tries, and leaving a tag out is as good as correcting it. A law whose tag was left out like
    this is shown as partly analysed; without an accepted answer it stays unanalysed. Subject
    tags that a person set are never replaced.
+   `app/text_corrections.py` lists words of the AI that we corrected and tags that we left out.
+   They hold only while the AI's words are exactly those, its original stays in
+   `decision_analyses`, and the law's page says that something was corrected.
 3. The user answers ten statements (`backend/app/axes.py`).
 4. An open formula (`frontend/src/lib/verdict.ts`) compares the two in the browser.
 

@@ -14,11 +14,12 @@ from ..db import get_db
 from ..excerpt import official_excerpt
 from ..explanations import explained, explanation_of
 from ..kept import kept
-from ..models import Decision, DecisionDomain, DecisionSource, DecisionSubject, Effect, Ruling, Scope, Validity, domains_of
+from ..models import Decision, DecisionAnalysis, DecisionDomain, DecisionSource, DecisionSubject, Effect, Ruling, Scope, Validity, domains_of
 from ..knesset import as_utc
 from ..our_topics import our_topics, reason_of
 from ..official_status import Status, official_status, statuses_read_at
 from ..schemas import CoverageOut, DecisionDetail, DecisionListItem, ExplanationOut, OfficialStatusOut, PathId
+from ..text_corrections import CORRECTIONS, corrections_of
 from ..votes import israeli_day
 
 router = APIRouter(prefix="/api", tags=["laws"])
@@ -156,6 +157,12 @@ async def get_law(decision_id: PathId, db: AsyncSession = Depends(get_db)):
     detail = DecisionDetail.model_validate(decision)
     detail.our_topics = (await our_topics(db)).get(decision.id, [])
     detail.our_topic_reason = reason_of(decision)
+    if decision.analyzed_at and decision.external_id in {c.bill for c in CORRECTIONS}:
+        latest = await db.scalar(
+            select(DecisionAnalysis).where(DecisionAnalysis.decision_id == decision.id).order_by(DecisionAnalysis.id.desc()).limit(1))
+        found = corrections_of(decision.external_id, latest.plain_summary, latest.tags) if latest else []
+        detail.text_corrected = any(c.ours is not None for c in found)
+        detail.left_out_axes = [c.axis for c in found if c.ours is None]
     if explanation := explanation_of(decision):
         detail.explained, detail.our_explanation = True, ExplanationOut.model_validate(explanation)
     if (found := await official_status(db, decision, israeli_day(datetime.now(timezone.utc)))) and (read_at := await statuses_read_at(db)):

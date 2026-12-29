@@ -80,7 +80,7 @@ export function LawPage() {
         <div className="space-y-14">
           <AboutBasicLaw title={law.title} />
           <Repeals repeals={law.repeals} />
-          <WhatChanges law={law} notReviewed={!positions && law.tags.length > 0 /* otherwise said beside the verdict */} />
+          <WhatChanges law={law} axes={axes.data ?? []} notReviewed={!positions && law.tags.length > 0 /* otherwise said beside the verdict */} />
           {/* With views, the same is said beside each result. */}
           {!positions && <Directions law={law} axes={axes.data ?? []} />}
           {/* Votes on older laws were never looked up. */}
@@ -108,7 +108,7 @@ export function LawPage() {
   )
 }
 
-function WhatChanges({ law, notReviewed }: { law: LawDetail; notReviewed: boolean }) {
+function WhatChanges({ law, axes, notReviewed }: { law: LawDetail; axes: Axis[]; notReviewed: boolean }) {
   const heading = isDescribedAsPassed(law) ? 'מה החוק שינה כשהתקבל' : 'מה משתנה'
   if (law.plain_summary) {
     return (
@@ -120,6 +120,7 @@ function WhatChanges({ law, notReviewed }: { law: LawDetail; notReviewed: boolea
           <p className="text-sm text-ink-soft">
             הטקסט נכתב בבינה מלאכותית ({law.analysis_model}) לפי התקציר הרשמי, ב־{formatDate(law.analyzed_at)}.{!notReviewed && <> <HowItWorks /></>}
           </p>
+          <Corrected law={law} axes={axes} />
           {law.analysis_partial && (
             <p className="text-sm font-medium">הניתוח חלקי: חלק מהסימונים של המודל נפסלו בבדיקה האוטומטית.</p>
           )}
@@ -157,6 +158,18 @@ function WhatChanges({ law, notReviewed }: { law: LawDetail; notReviewed: boolea
         הכנסת עוד לא פרסמה תקציר, ובלעדיו אנחנו לא מנתחים את החוק ולא משווים אותו לעמדות. הנוסח המלא והדרך שעבר בכנסת נמצאים כאן בדף.
       </p>
     </section>
+  )
+}
+
+/** What we changed in the AI's answer. No person did the check, so it says who did. */
+function Corrected({ law, axes }: { law: LawDetail; axes: Axis[] }) {
+  const left = (law.left_out_axes ?? []).map((key) => `„${axes.find((a) => a.key === key)?.name ?? key}”`)
+  if (!law.text_corrected && !left.length) return null
+  return (
+    <p className="text-sm text-ink-soft">
+      {[law.text_corrected && 'חלק מהטקסט תוקן', left.length > 0 && `${left.length > 1 ? 'תגיות הכיוון בתחומים' : 'תגית הכיוון בתחום'} ${left.join(', ')} ${left.length > 1 ? 'הוסרו' : 'הוסרה'}`]
+        .filter(Boolean).join(', ו')} אחרי בדיקה נוספת, גם היא בבינה מלאכותית.
+    </p>
   )
 }
 
@@ -218,7 +231,7 @@ function ForYou({ law, axes, positions }: { law: LawDetail; axes: Axis[]; positi
       <section>
         <h2 className="text-heading">{heading}</h2>
         {asPassed}
-        <p className="mt-3 text-lg">לא מצאנו בחוק הזה שינוי באף אחד מהנושאים שבשאלון.</p>
+        <p className="mt-3 text-lg">{law.left_out_axes?.length ? 'לחוק הזה אין תגית כיוון, ולכן אין כאן השוואה לעמדות.' : 'לא מצאנו בחוק הזה שינוי באף אחד מהנושאים שבשאלון.'}</p>
         <div className="mt-2"><NotReviewed /></div>
       </section>
     )
