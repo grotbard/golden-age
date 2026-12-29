@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import sys
 
 import pytest
@@ -167,7 +168,7 @@ async def test_a_wrong_tag_can_be_left_out(claude, laws, db, capsys):
 
 
 @pytest.mark.parametrize("change", [
-    {"domains": []}, {"domains": ["sport"]}, {"domains": ["social", "social"]}, {"plain_summary": ""},
+    {"domains": ["sport"]}, {"domains": ["social", "social"]}, {"plain_summary": ""},
     {"tags": [{"axis": "left", "direction": 1, "explanation": "", "quote": QUOTE}]},
     {"tags": [{"axis": "welfare", "direction": 0, "explanation": "", "quote": QUOTE}]},
 ])
@@ -249,14 +250,28 @@ async def test_the_prompt_asks_to_keep_the_official_terms(claude, laws):
     ) in argv[argv.index("--system-prompt") + 1]
 
 
-async def test_a_law_analysed_at_version_2_is_analysed_again(claude, laws, db):
+async def test_the_prompt_gives_no_date_of_today(claude, laws):
+    """So the same law always gets the same question, and the text stays true as time passes."""
+    assert await tag_script.main(limit=1) == 0
+    argv = claude.calls[-1]["argv"]
+    system = argv[argv.index("--system-prompt") + 1]
+    assert "You don't know today's date" in system and not re.search(r"20\d\d", system)
+
+
+async def test_a_law_analysed_at_version_3_stays_shown_until_it_is_analysed_again(claude, client, laws, db):
     assert await tag_script.main(limit=5) == 0
-    assert ANALYSIS_VERSION == 3
-    await db.execute(update(Decision).where(Decision.title == "חוק 2").values(analysis_version=2))
+    assert ANALYSIS_VERSION == 4
+    await db.execute(update(Decision).where(Decision.title == "חוק 2").values(analysis_version=3))
     await db.commit()
+    db.expire_all()
+    [listed] = [law for law in (await client.get("/api/laws")).json() if law["title"] == "חוק 2"]
+    assert listed["tags"] and listed["analyzed_at"]
+    law = (await client.get(f"/api/laws/{listed['id']}")).json()
+    assert law["tags"] and law["plain_summary"] == "תקציר"
+
     assert await tag_script.main(limit=5) == 0
     assert len(claude.prompts) == 4 and "<title>חוק 2</title>" in claude.prompts[-1]
-    assert set(await db.scalars(select(Decision.analysis_version))) == {3}
+    assert set(await db.scalars(select(Decision.analysis_version))) == {4}
 
 
 async def test_chosen_ids(claude, laws, db, capsys):

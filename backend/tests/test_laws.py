@@ -80,13 +80,14 @@ def test_what_an_answer_must_have():
     summary = BILL["SummaryLaw"]
     good = analysis(("welfare", -2, "מרחיב את קצבת הנכות"))  # only the spaces differ from the source
     assert problems_with(good, summary) == [] == problems_with(analysis(), summary)
+    # No subject has to fit.
+    assert problems_with(good.model_copy(update={"domains": []}), summary) == []
     for wrong, says in (
         (analysis(("economy", 1, "ציטוט שלא קיים")), "economy"),
         (analysis(("economy", 1, " ")), "economy"),
         (analysis(("welfare", 1, "החוק"), ("welfare", 2, "החוק")), "welfare is there more than once"),
         (good.model_copy(update={"plain_summary": " "}), "plain_summary"),
-        (good.model_copy(update={"domains": []}), "1 to 3"),
-        (good.model_copy(update={"domains": list(Domain)[:4]}), "1 to 3"),
+        (good.model_copy(update={"domains": list(Domain)[:4]}), "at most 3"),
         (good.model_copy(update={"domains": [Domain.health] * 2}), "more than once"),
     ):
         problems = problems_with(wrong, summary)
@@ -111,6 +112,20 @@ async def test_subject_tags_of_a_person_stay(db):
     await db.commit()
     store(await load(db), domains=["health"])
     assert await tags() == {("justice", "person")}
+
+
+async def test_a_law_without_a_subject(client, db):
+    await write_laws(db, [BILL])
+    await db.commit()
+    store(await load(db), domains=["health"])
+    await db.commit()
+    store(await load(db), domains=[])
+    await db.commit()
+    db.expire_all()
+    [listed] = (await client.get("/api/laws")).json()
+    detail = (await client.get(f"/api/laws/{listed['id']}")).json()
+    assert listed["analyzed_at"] and "domains" not in listed and "domains_by" not in listed
+    assert detail["domains"] == [] and detail["domains_by"] is None and detail["plain_summary"]
 
 
 async def test_a_dropped_tag_makes_the_analysis_partial(db):
