@@ -9,6 +9,10 @@ from app.text_corrections import CORRECTIONS
 from .test_laws import BILL, load
 
 
+def name(c):
+    return f"{c.bill}-{c.axis or 'summary'}-{CORRECTIONS.index(c) + 1}"
+
+
 def answer(correction, wording=None):
     """An answer with the words we corrected, or with others in the same place, and a tag that is never corrected."""
     ai = wording or correction.ai
@@ -36,7 +40,7 @@ async def shown(client, db, bill, *answers):
 
 
 def test_the_list_itself():
-    assert len(CORRECTIONS) == 7 == len({(c.bill, c.axis) for c in CORRECTIONS})
+    assert len(CORRECTIONS) == 11 == len({(c.bill, c.axis, c.ai) for c in CORRECTIONS})
     for c in CORRECTIONS:
         assert c.why and c.ai != c.ours
         # A summary can't be left out, and only a tag that is left out needs all of its fields.
@@ -45,7 +49,7 @@ def test_the_list_itself():
 
 
 @pytest.mark.parametrize("times", [1, 2])
-@pytest.mark.parametrize("c", CORRECTIONS, ids=lambda c: f"{c.bill}-{c.axis or 'summary'}")
+@pytest.mark.parametrize("c", CORRECTIONS, ids=name)
 async def test_each_is_shown_everywhere_and_the_original_stays(client, db, c, times):
     law, tags = await shown(client, db, c.bill, *[answer(c)] * times)
     assert law["plain_summary"] == ("תקציר" if c.axis else c.ours)
@@ -57,7 +61,7 @@ async def test_each_is_shown_everywhere_and_the_original_stays(client, db, c, ti
     assert [(h.plain_summary, h.tags) for h in history] == [(original.plain_summary, [t.model_dump() for t in original.tags])] * times
 
 
-@pytest.mark.parametrize("c", CORRECTIONS, ids=lambda c: f"{c.bill}-{c.axis or 'summary'}")
+@pytest.mark.parametrize("c", CORRECTIONS, ids=name)
 async def test_other_words_are_shown_as_they_are(client, db, c):
     # Also after an analysis that we did correct.
     law, tags = await shown(client, db, c.bill, answer(c), answer(c, c.ai + " ועוד"))

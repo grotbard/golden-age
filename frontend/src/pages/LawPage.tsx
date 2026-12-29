@@ -13,11 +13,11 @@ import { ApiError } from '../lib/api'
 import { groupDocuments, type NamedDoc, type Stage } from '../lib/documents'
 import { isOlder } from '../lib/covered'
 import { formatDate, formatFullDate } from '../lib/format'
-import { directionsOf, inWords, OUR_SIDES, poleOf, SIDED, TOPICS, topicsOf } from '../lib/labels'
+import { directionsOf, inWords, OUR_SIDES, poleOf, sideMeans, SIDED, TOPICS, topicsOf } from '../lib/labels'
 import { useAxes, useLaw } from '../lib/queries'
 import { useSession } from '../lib/session'
 import { splitTitle } from '../lib/title'
-import type { Axis, Explanation, LawDetail, Positions } from '../lib/types'
+import type { Axis, Explanation, LawDetail, Positions, TagDetail } from '../lib/types'
 import { useTitle } from '../lib/useTitle'
 import { isDescribedAsPassed, voidedBy } from '../lib/validity'
 import { computeVerdict } from '../lib/verdict'
@@ -196,6 +196,20 @@ function OurExplanation({ said, since, what_is_left, sources, checked_on }: Expl
   )
 }
 
+const strength = (tag: TagDetail, axis: Axis | undefined) => [inWords(tag), poleOf(tag, axis)].filter(Boolean).join(': ')
+
+/** Why the law has a tag. What the side means comes last, so that nobody reads it as something the law does. */
+function Reason({ tag, axis }: { tag: TagDetail; axis: Axis | undefined }) {
+  const means = sideMeans(axis, tag.direction)
+  return (
+    <>
+      <p className="mt-1 text-ink-soft">{tag.explanation}</p>
+      <blockquote className="mt-2 border-s-4 border-gold ps-4 font-law text-lg">„{tag.quote}”</blockquote>
+      {means && <p className="mt-3 text-sm text-ink-soft">{means}</p>}
+    </>
+  )
+}
+
 /** Where the law moves things in each area, and why. */
 function Directions({ law, axes }: { law: LawDetail; axes: Axis[] }) {
   const found = directionsOf(law.tags)
@@ -205,13 +219,11 @@ function Directions({ law, axes }: { law: LawDetail; axes: Axis[] }) {
       <h2 className="text-heading">הכיוון של החוק בכל תחום</h2>
       <ul className="mt-4 divide-y divide-line border-y border-line">
         {found.map(({ tag }) => {
-          const pole = poleOf(tag, axes.find((a) => a.key === tag.axis))
+          const axis = axes.find((a) => a.key === tag.axis)
           return (
             <li key={tag.axis} className="py-5">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1"><DirectionTags lawId={law.id} tags={[tag]} /><p className="font-semibold">{inWords(tag)}</p></div>
-              {pole && <p className="mt-2">לכיוון: {pole}</p>}
-              <p className="mt-1 text-ink-soft">{tag.explanation}</p>
-              <blockquote className="mt-2 border-s-4 border-gold ps-4 font-law text-lg">„{tag.quote}”</blockquote>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1"><DirectionTags lawId={law.id} tags={[tag]} /><p className="font-semibold">{strength(tag, axis)}</p></div>
+              <Reason tag={tag} axis={axis} />
             </li>
           )
         })}
@@ -267,11 +279,8 @@ function ForYou({ law, axes, positions }: { law: LawDetail; axes: Axis[]; positi
                 {points ? <p><VerdictBadge kind={points > 0 ? 'positive' : 'negative'} /></p>
                   : <p className="font-semibold text-ink-soft">{points === undefined ? 'לא נספר: דילגת על הנושא' : 'לא נספר: העמדה שלך באמצע'}</p>}
               </div>
-              <p className="mt-1">
-                {[inWords(tag), poleOf(tag, axis)].filter(Boolean).join(': ')}
-              </p>
-              <p className="mt-1 text-ink-soft">{tag.explanation}</p>
-              <blockquote className="mt-2 border-s-4 border-gold ps-4 font-law text-lg">„{tag.quote}”</blockquote>
+              <p className="mt-1">{strength(tag, axis)}</p>
+              <Reason tag={tag} axis={axis} />
             </li>
           )
         })}

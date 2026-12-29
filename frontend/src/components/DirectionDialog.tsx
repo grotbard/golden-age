@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef } from 'react'
-import { DIRECTIONS, inWords, OUR_SIDES, SIDED } from '../lib/labels'
+import { DIRECTIONS, inWords, OUR_SIDES, SIDED, sideMeans } from '../lib/labels'
 import { useAxes, useLaw } from '../lib/queries'
 import type { Tag } from '../lib/types'
 import { NotReviewed } from './Notes'
@@ -34,7 +34,7 @@ export function DirectionDialog({ lawId, tag, onClose }: { lawId: number; tag: T
           </>
         ) : law.isError ? <p className="mt-4">לא הצלחנו לטעון את ההסבר והציטוט. הם נמצאים גם בדף החוק.</p>
           : <p role="status" data-loading className="mt-4 text-ink-soft">טוען את ההסבר</p>}
-        {axis && (
+        {axis && !sided && (
           <dl className="mt-5 grid grid-cols-2 gap-4 border-t border-line pt-4">
             {([[1, axis.positive_pole], [0, axis.negative_pole]] as const).map(([side, pole]) => {
               const one = DIRECTIONS[tag.axis][side]
@@ -47,7 +47,13 @@ export function DirectionDialog({ lawId, tag, onClose }: { lawId: number; tag: T
             })}
           </dl>
         )}
-        {sided && <p className="mt-4 text-sm text-ink-soft">{OUR_SIDES}</p>}
+        {sided && (
+          <div className="mt-5 space-y-2 border-t border-line pt-4 text-sm text-ink-soft">
+            {/* Definitions, each once: the side of this law first. */}
+            {[tag.direction, -tag.direction].map((side) => <p key={side}>{sideMeans(axis, side)}</p>)}
+            <p>{OUR_SIDES}</p>
+          </div>
+        )}
         <div className="mt-2"><NotReviewed /></div>
         <button type="button" className="btn-primary mt-5" onClick={() => box.current?.close()}>סגירה</button>
       </div>
