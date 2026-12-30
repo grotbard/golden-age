@@ -125,6 +125,22 @@ it('filters by side and score, and finds a tie under both sides', async () => {
   expect(shown()).toEqual([3])
 })
 
+it('shows both filters in the colours of the label, and marks the chosen one without colour too', async () => {
+  await open('/laws')
+  const chips = (group: string) => [...document.querySelectorAll<HTMLElement>(`[aria-label="${group}"] button`)]
+  const colours = (group: string) => chips(group).map((b) => b.style.backgroundColor)
+  const [right, lightRight, none, lightLeft, left] = colours('ציון')
+  expect(new Set(colours('ציון')).size).toBe(5)
+  expect([right, left]).toEqual(['rgb(21, 77, 233)', 'rgb(200, 16, 46)'])
+  expect([lightRight, lightLeft]).not.toContain(none)
+  expect(colours('ימין או שמאל')).toEqual([right, none, left])
+  // Right after the search, before every other filter.
+  expect(document.querySelector('[role=search]')!.nextElementSibling!.getAttribute('aria-label')).toBe('ימין או שמאל')
+  await press('ימין או שמאל', 'שמאל')
+  expect(chips('ימין או שמאל').map((b) => [b.getAttribute('aria-pressed'), b.textContent!.startsWith('✓'), b.className.includes('ring-offset-2')])).toEqual([
+    ['false', false, false], ['false', false, false], ['true', true, true]])
+})
+
 it('puts the groups as headings when sorted by score', async () => {
   await open('/laws')
   await sort('left')

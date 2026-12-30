@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { basicLaw } from '../lib/basicLaw'
 import { countLaws } from '../lib/format'
-import { BASIC_LAW, CHOSEN, directionsOf, type Ending, ENDINGS, GROUND, type Label, OFFICIAL, scoreOf, SIDED, tint, toneOf, type Topic, TOPIC_KEYS, TOPICS, topicsOf } from '../lib/labels'
+import { BASIC_LAW, CHOSEN, directionsOf, type Ending, ENDINGS, GROUND, type Label, OFFICIAL, scoreOf, SIDED, tint, type Tone, toneOf, type Topic, TOPIC_KEYS, TOPICS, topicsOf } from '../lib/labels'
 import type { Law, Tag } from '../lib/types'
 import { BasicLawLabel } from './BasicLawLabel'
 import { DirectionDialog } from './DirectionDialog'
@@ -111,6 +111,32 @@ export function TopicFilter({ value, counts, onChange }: { value: string; counts
       <div className="mt-1.5 flex flex-wrap gap-2">
         {TOPIC_KEYS.filter((key) => counts[key] > 0).map((key) => button(key, TOPICS[key].name, TOPICS[key].colour))}
         {counts[NO_TOPIC] > 0 && button(NO_TOPIC, 'בלי נושא')}
+      </div>
+    </div>
+  )
+}
+
+/** Sides or scores, in the colours of the law's label. A second tap on the chosen one removes it. */
+export function ToneFilter({ label, value, options, onChange }: {
+  label: string
+  value: string
+  options: { value: string; label: string; count: number; tone: Tone }[]
+  onChange: (value: string) => void
+}) {
+  return (
+    <div role="group" aria-label={label} className="mt-4">
+      <p aria-hidden className="font-medium">{label}</p>
+      <div className="mt-1.5 flex flex-wrap gap-2">
+        {options.map(({ value: key, label: name, count, tone: { ground, text, border } }) => {
+          const chosen = value === key
+          return (
+            <button key={key} type="button" aria-pressed={chosen} onClick={() => onChange(chosen ? '' : key)}
+              className={`${CHIP} ${chosen ? PRESSED : 'hover:ring-1 hover:ring-ink hover:ring-offset-1'}`}
+              style={{ backgroundColor: ground, color: text, borderColor: border }}>
+              {chosen && <span aria-hidden>✓</span>}{name} <Count count={count} />
+            </button>
+          )
+        })}
       </div>
     </div>
   )

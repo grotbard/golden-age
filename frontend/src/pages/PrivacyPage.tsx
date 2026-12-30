@@ -7,7 +7,7 @@ import { useSession } from '../lib/session'
 import { useTitle } from '../lib/useTitle'
 
 /** The day the text was last changed. By hand, together with the text here or in the server's app/consent.py. */
-const UPDATED = '2026-12-28'
+const UPDATED = '2026-12-31'
 
 /**
  * What is kept about a visitor. The parts about accounts are the server's own
@@ -25,7 +25,7 @@ export function PrivacyPage() {
       <div className="mt-8 divide-y divide-line border-t-2 border-ink">
         <Part title="בלי חשבון">
           <p>אפשר להשתמש בכל האתר בלי חשבון. התשובות לשאלון נשמרות אז רק בדפדפן הזה ולא נשלחות אלינו. גם ההשוואה בין החוקים לעמדות שלך נעשית בדפדפן.</p>
-          <p>הדפדפן זוכר גם אם בחרת להמשיך בלי חשבון. עד סגירת הלשונית הוא זוכר את הסינון לפי העמדות, את המקום ברשימה ואת הדף שאליו לחזור אחרי הכניסה.</p>
+          <p>הדפדפן זוכר גם אם בחרת להמשיך בלי חשבון. עד סגירת הלשונית הוא זוכר את הסינון לפי העמדות, את הסינון והסדר לפי ימין, שמאל וציון, את המקום ברשימה ואת הדף שאליו לחזור אחרי הכניסה.</p>
           <p>את התשובות אפשר למחוק ב„<Link to="/views" className="link">העמדות שלי</Link>”. מי שמשתמש באותו דפדפן יכול לראות אותן, ולכן במחשב משותף כדאי למחוק אותן בסוף.</p>
         </Part>
         <Part title="מה השרת רושם">

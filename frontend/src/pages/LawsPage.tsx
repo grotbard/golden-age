@@ -4,13 +4,13 @@ import { Choices } from '../components/Choices'
 import { KnessetSelect } from '../components/KnessetSelect'
 import { MonthList } from '../components/MonthList'
 import { ListSkeleton, LoadError, LOADING_LAWS, NoLawsYet, NotReviewed } from '../components/Notes'
-import { LabelFilter, NO_TOPIC, TopicFilter } from '../components/Tags'
+import { LabelFilter, NO_TOPIC, ToneFilter, TopicFilter } from '../components/Tags'
 import { VERDICTS } from '../components/VerdictBadge'
 import { basicLaw } from '../lib/basicLaw'
 import { isOlder, OLDER_IN_LIST } from '../lib/covered'
 import { analysedOf, countLaws } from '../lib/format'
 import { byScore, groupInWords, isOnSide, type Order, SCORES, SIDE_FILTERS, type SideFilter, TIE } from '../lib/score'
-import { BASIC_LAW, ENDINGS, OUR_TOPIC_MORE, OUR_TOPIC_RULE, signed, TOPIC_KEYS, topicsOf } from '../lib/labels'
+import { BASIC_LAW, ENDINGS, OUR_TOPIC_MORE, OUR_TOPIC_RULE, signed, toneOf, TOPIC_KEYS, topicsOf } from '../lib/labels'
 import { type ByScore, readByScore, readOutcome, readPlace, writeByScore, writeOutcome, writePlace } from '../lib/listState'
 import { useSummaries } from '../lib/queries'
 import { useSession } from '../lib/session'
@@ -115,9 +115,9 @@ export function LawsPage() {
     }
     return counts
   }, [rows])
-  const sides = useMemo(() => (Object.keys(SIDE_FILTERS) as SideFilter[]).map((key) => ({ value: key, label: SIDE_FILTERS[key], count: rows.filter((r) => isOnSide(r.law, key)).length })).filter((o) => o.count > 0), [rows])
+  const sides = useMemo(() => (Object.keys(SIDE_FILTERS) as SideFilter[]).map((key) => ({ value: key, label: SIDE_FILTERS[key], tone: toneOf({ right: 1, none: 0, left: -1 }[key]), count: rows.filter((r) => isOnSide(r.law, key)).length })).filter((o) => o.count > 0), [rows])
   // The right on the right, as on the scale.
-  const scores = useMemo(() => [...SCORES].reverse().map((one) => ({ value: String(one), label: signed(one), count: rows.filter((r) => r.law.score === one).length })).filter((o) => o.count > 0), [rows])
+  const scores = useMemo(() => [...SCORES].reverse().map((one) => ({ value: String(one), label: signed(one), tone: toneOf(one), count: rows.filter((r) => r.law.score === one).length })).filter((o) => o.count > 0), [rows])
   const basicCount = useMemo(() => rows.filter((r) => basicLaw(r.law.title)).length, [rows])
   const repealedCount = covered.filter((r) => r.law.repeal).length
   const voidCount = covered.filter((r) => voidedBy(r.law)).length
@@ -148,6 +148,12 @@ export function LawsPage() {
         <input id="search" type="search" className="mt-1.5 block min-h-11 w-full max-w-xl rounded border border-ink/60 px-4 py-2"
           value={search} onChange={(e) => filter('q', e.target.value)} />
       </div>
+      {analysed > 0 && (
+        <>
+          <ToneFilter label="ימין או שמאל" value={side} onChange={(v) => filterByScore({ side: v as SideFilter | '' })} options={sides} />
+          <p className="mt-1.5 text-sm text-ink-soft">חוק שהוא „{TIE}” מופיע בשני הצדדים. <Link to="/method#score" className="link">מה הציון אומר</Link></p>
+        </>
+      )}
       {topicCounts[NO_TOPIC] < rows.length && <TopicFilter value={about} counts={topicCounts} onChange={(v) => filter('about', v)} />}
       {about === 'women' && topicCounts.women > 0 && (
         <div className="mt-3 max-w-[42rem]">
@@ -180,11 +186,9 @@ export function LawsPage() {
       )}
       {analysed > 0 && (
         <>
-          <Choices label="ימין או שמאל" value={side} onChange={(v) => filterByScore({ side: v as SideFilter | '' })} options={sides} />
           <div id="score-filter" className={unfolded ? '' : 'hidden sm:block'}>
-            <Choices label="ציון" value={score} onChange={(v) => filterByScore({ score: v })} options={scores} />
+            <ToneFilter label="ציון" value={score} onChange={(v) => filterByScore({ score: v })} options={scores} />
           </div>
-          <p className="mt-1.5 text-sm text-ink-soft">חוק שהוא „{TIE}” מופיע בשני הצדדים. <Link to="/method#score" className="link">מה הציון אומר</Link></p>
           <div className="mt-5 sm:w-64">
             <label htmlFor="order" className="font-medium">סדר</label>
             <select id="order" value={order} onChange={(e) => filterByScore({ order: e.target.value as Order | '' })}
