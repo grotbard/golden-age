@@ -188,7 +188,7 @@ function List({ votes }: { votes: LawVoteItem[] }) {
               <h3 className="font-semibold">
                 <Link to={`/laws/${v.law_id}`} className="inline-block py-0.5 decoration-gold decoration-[3px] underline-offset-4 hover:underline">{subject}</Link>
               </h3>
-              <LawTags law={{ id: v.law_id, title: v.title, domains: law?.domains ?? [], our_topics: law?.our_topics, tags: law?.tags ?? [] }} className="my-1.5" />
+              <LawTags law={{ ...law, id: v.law_id, title: v.title, domains: law?.domains ?? [], tags: law?.tags ?? [] }} className="my-1.5" />
               <p className="text-sm text-ink-soft">{[formatDate(v.date), details].filter(Boolean).join(' · ')}</p>
             </div>
             <p className={v.result ? 'font-semibold' : 'text-ink-soft'}>{LABEL[kind(v)]}</p>

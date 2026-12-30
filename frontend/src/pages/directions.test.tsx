@@ -19,7 +19,7 @@ const AXES = [axis('economy'), axis('conscription')]
 /** As the server has it: the end of the scale is called like its tag. */
 const NAMED_ALIKE = [AXES[0], { ...AXES[1], positive_pole: SPECIAL }]
 const LAW = {
-  id: 7, title: 'חוק לדוגמה', term: 25, committee: null, published_at: '2024-01-01T00:00:00Z', analyzed_at: '2026-01-01T00:00:00Z', repeal: null, repeals: [], validity: null, domains: [],
+  id: 7, title: 'חוק לדוגמה', term: 25, committee: null, published_at: '2024-01-01T00:00:00Z', analyzed_at: '2026-01-01T00:00:00Z', lean: 'left', score: -0.5, repeal: null, repeals: [], validity: null, domains: [],
   tags: [{ axis: 'economy', direction: -1, explanation: 'הסבר כלכלה', quote: 'ציטוט כלכלה' }, { axis: 'conscription', direction: 2, explanation: 'הסבר גיוס', quote: 'ציטוט גיוס' }],
   plain_summary: 'סיכום', official_summary: 'תקציר', initiative: null, source_url: 'https://x', documents: [], analysis_model: 'm', analysis_partial: false,
 } as unknown as LawDetail
@@ -65,10 +65,21 @@ async function press(name: string, within: ParentNode = document) {
   await settle()
 }
 
-it('opens the definition, the explanation and the quote from a tag in the list', async () => {
+it('opens the reasons from the label of the law in the list, area by area', async () => {
   await open('/laws')
   // Nothing about one law is asked for until someone taps.
   expect(asked).not.toContain('/api/laws/7')
+  await press('שמאל \u2066−0.5\u2069')
+  const said = box()!.textContent!.replace(/[\u2066\u2069]/g, '')
+  expect(said).toContain(`שמאל −0.5כלכלה: שמאלשמאל, במידה מוגבלת (−0.5)הסבר כלכלה„ציטוט כלכלה”${LEFT_MEANS}${OUR_SIDES}`)
+  // It has a label of its own.
+  expect(said).not.toContain('הסבר גיוס')
+  await press('סגירה', box()!)
+  expect(box()).toBeNull()
+})
+
+it('opens the definitions, the explanation and the quote from the label of an area', async () => {
+  await open('/laws/7')
   await press('כלכלה: שמאל')
   const said = box()!.textContent!
   for (const part of ['שמאל, במידה מוגבלת', 'הסבר כלכלה', 'ציטוט כלכלה', OUR_SIDES]) expect(said).toContain(part)

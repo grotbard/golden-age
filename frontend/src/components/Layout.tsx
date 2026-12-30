@@ -70,7 +70,7 @@ export function Layout() {
           </section>
           <section>
             <h2 className="font-semibold text-gold">השיטה</h2>
-            <p className="mt-2 text-white/85">בינה מלאכותית מסמנת מה כל חוק משנה, עם ציטוט. נוסחה גלויה משווה את זה לעמדות. {NOT_REVIEWED}</p>
+            <p className="mt-2 text-white/85">בחוקים שנותחו, בינה מלאכותית מסמנת מה החוק משנה, עם ציטוט. נוסחה גלויה משווה את זה לעמדות. {NOT_REVIEWED}</p>
             <Link to="/method" className="mt-2 inline-block underline underline-offset-4">איך זה עובד</Link>
           </section>
           <section>

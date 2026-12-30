@@ -46,7 +46,7 @@ it('shows our explanation where there is no summary, and says that it is ours', 
 })
 
 it('says in the list that there is an explanation on the page, and only there', () => {
-  const line = 'אין לחוק הזה תקציר במאגר של הכנסת. יש הסבר שלנו בדף החוק.'
+  const line = 'אין תקציר רשמי לנתח. יש הסבר שלנו בדף החוק.'
   expect(text(list('', [law(4, 1, { explained: true }), law(3, 20)])).split('יש הסבר שלנו')).toHaveLength(2)
   expect(text(list('', [law(4, 1, { explained: true })]))).toContain(line)
   expect(text(list('', [law(4, 1, { explained: true })], { 4: { official: 'תקציר' } }))).not.toContain('הסבר שלנו')
@@ -72,7 +72,7 @@ it('offers every Knesset, the newest first', () => {
 it('waits for a summary only where one will come', () => {
   const html = text(list('?waiting=1'))
   expect(html).toContain('חוק אחד שממתינים לתקציר')
-  expect(text(list())).toContain('אין לחוק הזה תקציר במאגר של הכנסת.')
+  expect(text(list())).toContain('אין תקציר רשמי לנתח.')
   const home = text(render(<HomePage />, '/', null, [[['laws'], laws], [['axes'], []], [['summaries'], { 2: { official: 'תקציר' }, 3: { official: 'ישן' } }], [['example'], null]]))
   expect(home).toContain('עוד חוק אחד ממתין לתקציר')
   expect(home).not.toContain('חוק מספר 3')

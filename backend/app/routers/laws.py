@@ -19,11 +19,14 @@ from ..knesset import as_utc
 from ..our_topics import our_topics, reason_of
 from ..official_status import Status, official_status, statuses_read_at
 from ..schemas import CoverageOut, DecisionDetail, DecisionListItem, ExplanationOut, OfficialStatusOut, PathId
+from ..score import Lean, lean_of
 from ..text_corrections import CORRECTIONS, corrections_of
 from ..votes import israeli_day
 
 router = APIRouter(prefix="/api", tags=["laws"])
 
+# What str.strip takes off, for the database.
+BLANK = " \t\n\r\v\f\u00a0"
 # What a law is about.
 ABOUT = selectinload(Decision.domain_rows), selectinload(Decision.subject_rows)
 
@@ -40,7 +43,8 @@ async def list_domains() -> list[dict]:
 
 def _filled(fields: dict) -> dict:
     """Without what is null, false or an empty list. The browser puts those back."""
-    return {name: value for name, value in fields.items() if value not in (None, False, [])}
+    # A score of 0 stays: it equals False, but it says something.
+    return {name: value for name, value in fields.items() if value is not None and value is not False and value != []}
 
 
 @router.get("/laws", responses={200: {"model": list[DecisionListItem]}})
@@ -56,7 +60,9 @@ async def list_laws(db: AsyncSession):
     covered = await db.scalars(select(Decision).where(full).options(selectinload(Decision.repeals), *ABOUT).order_by(*order))
     # Nothing else is known of the others, and there are thousands of them.
     older = await db.execute(
-        select(Decision.id, Decision.title, Decision.term, Decision.committee, Decision.published_at, Decision.missing_since)
+        select(
+            Decision.id, Decision.title, Decision.term, Decision.committee, Decision.published_at, Decision.missing_since,
+            (func.trim(func.coalesce(Decision.official_summary, ""), BLANK) != "").label("has_summary"))
         .where(not_(full)).order_by(*order))
     given, subjects = defaultdict(list), defaultdict(list)
     for law, domain, basis in await db.execute(select(DecisionDomain.decision_id, DecisionDomain.domain, DecisionDomain.basis)):
@@ -75,13 +81,14 @@ async def list_laws(db: AsyncSession):
         (law.published_at, law.id, {
             "id": law.id, "title": law.title, "term": law.term, "committee": law.committee,
             "published_at": law.published_at and f"{as_utc(law.published_at).astimezone(timezone.utc):%Y-%m-%dT%H:%M:%SZ}",
-            "missing": law.missing_since is not None, "our_topics": ours.get(law.id), "explained": law.id in with_ours, **about(law.id),
+            "lean": lean_of(False, (), law.has_summary).lean, "missing": law.missing_since is not None, "our_topics": ours.get(law.id), "explained": law.id in with_ours, **about(law.id),
         })
         for law in older
     ]
     # Together again, the newest first and those without a date last.
     laws.sort(key=lambda law: (law[0] is not None, as_utc(law[0]) or law[1], law[1]), reverse=True)
-    return [_filled(fields) for *_, fields in laws]
+    # Most laws have no summary, so that is what a missing `lean` means.
+    return [_filled(fields | {"lean": None if fields["lean"] == Lean.no_summary else fields["lean"]}) for *_, fields in laws]
 
 
 @router.get("/coverage", response_model=CoverageOut)

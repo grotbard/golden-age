@@ -10,6 +10,7 @@ from .domains import Domain
 from .our_topics import OurTopic
 from .models import Basis, ConsentKind, Effect, RoleKind, Scope, Step, Validity, VoteMethod, VoteResult
 from .official_status import Status
+from .score import Lean
 
 
 class _Orm(BaseModel):
@@ -173,6 +174,12 @@ class DecisionListItem(_Orm):
     published_at: datetime | None
     analyzed_at: datetime | None
     tags: list[TagSummary]
+    # Its side, or why it has none. Left out of the list when there is no official summary.
+    lean: Lean
+    # From -1 (left) to 1 (right), and 0 only when no direction was found. Null without one number.
+    score: float | None
+    # The areas in which it goes to the other side, but less strongly.
+    against: list[str]
     # What it is about: by a person, else by the Knesset. Has nothing to do with `tags`, which
     # move the visitor's result.
     domains: list[Domain]

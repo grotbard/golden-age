@@ -102,15 +102,16 @@ it('shows them on the page of a member', () => {
 // Made up, and only here: the site has directions once laws are analysed.
 const tags = [{ axis: 'judiciary', direction: 1 }, { axis: 'economy', direction: -2 }, { axis: 'environment', direction: -1 }]
 
-it('shows two directions in a row and how many are left, before the topics', () => {
-  const analysed = [law(1, 'חוק-יסוד: דוגמה', { tags, domains: ['justice'], domains_by: 'knesset', analyzed_at: '2026-01-01T00:00:00Z' })]
+it('shows one label for the whole law in the list, before everything else, and no area', () => {
+  const analysed = [law(1, 'חוק-יסוד: דוגמה', { tags, domains: ['justice'], domains_by: 'knesset', analyzed_at: '2026-01-01T00:00:00Z', lean: 'left', score: -1, against: ['judiciary'] })]
   const html = render(<LawsPage />, '/laws', null, [[['laws'], analysed], [['axes'], []], [['summaries'], {}]])
-  expect(text(html)).toContain('חוק-יסוד: דוגמה חוק יסוד כלכלה: שמאל מערכת המשפט: ימין ועוד 1 משפט')
+  expect(text(html).replace(/[\u2066\u2069]/g, '')).toContain('חוק-יסוד: דוגמה שמאל −1 −1 +1 חוק יסוד משפט')
+  expect(text(html)).not.toMatch(/כלכלה: |מערכת המשפט: /)
   expect(list()).not.toContain('aria-label="כיוונים"')
 })
 
 it('shows every direction on the page of the law, and who marked them', () => {
   const details = tags.map((t) => ({ ...t, explanation: 'הסבר', quote: 'ציטוט' }))
-  expect(text(page({ tags: details }))).toContain('כלכלה: שמאל מערכת המשפט: ימין סביבה: שמאל תגיות הכיוון סומנו בבינה מלאכותית, ואדם עוד לא בדק אותן.')
+  expect(text(page({ tags: details, analyzed_at: '2026-01-01T00:00:00Z' }))).toContain('כלכלה: שמאל מערכת המשפט: ימין סביבה: שמאל תגיות הכיוון סומנו בבינה מלאכותית, ואדם עוד לא בדק אותן.')
   expect(page({ domains: ['finance'] })).not.toContain('תגיות הכיוון')
 })

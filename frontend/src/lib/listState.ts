@@ -1,3 +1,4 @@
+import type { Order, SideFilter } from './score'
 import type { Outcome } from './verdict'
 
 /**
@@ -27,6 +28,23 @@ function write(key: string, value: string) {
 
 export const readOutcome = () => (read(OUTCOME) ?? '') as Outcome | ''
 export const writeOutcome = (outcome: Outcome | '') => write(OUTCOME, outcome)
+
+/** Which side someone looks for hints at their views as well. */
+export interface ByScore {
+  side: SideFilter | ''
+  score: string
+  order: Order | ''
+}
+const BY_SCORE = `${PREFIX}by_score`
+export function readByScore(): ByScore {
+  const none: ByScore = { side: '', score: '', order: '' }
+  try {
+    return { ...none, ...JSON.parse(read(BY_SCORE) ?? '{}') }
+  } catch {
+    return none
+  }
+}
+export const writeByScore = (chosen: ByScore) => write(BY_SCORE, chosen.side || chosen.score || chosen.order ? JSON.stringify(chosen) : '')
 
 /** A place belongs to one entry of the browser's history. */
 export interface Place {
