@@ -5,6 +5,8 @@ import { HowItWorks, LoadError, NotReviewed } from '../components/Notes'
 import { OpenQuestionsBanner } from '../components/OpenQuestions'
 import { Repeals } from '../components/RepealNotice'
 import { EndedBanner } from '../components/RulingNotice'
+import { Against, LawLabel } from '../components/LawLabel'
+import { Reason, strength } from '../components/Reason'
 import { mainTag, TwoViews } from '../components/TwoViews'
 import { DirectionTags, TopicTags } from '../components/Tags'
 import { VoteSection } from '../components/VoteSection'
@@ -13,11 +15,11 @@ import { ApiError } from '../lib/api'
 import { groupDocuments, type NamedDoc, type Stage } from '../lib/documents'
 import { isOlder } from '../lib/covered'
 import { formatDate, formatFullDate } from '../lib/format'
-import { directionsOf, inWords, OUR_SIDES, poleOf, sideMeans, SIDED, TOPICS, topicsOf } from '../lib/labels'
+import { directionsOf, OUR_SIDES, SIDED, TOPICS, topicsOf } from '../lib/labels'
 import { useAxes, useLaw } from '../lib/queries'
 import { useSession } from '../lib/session'
 import { splitTitle } from '../lib/title'
-import type { Axis, Explanation, LawDetail, Positions, TagDetail } from '../lib/types'
+import type { Axis, Explanation, LawDetail, Positions } from '../lib/types'
 import { useTitle } from '../lib/useTitle'
 import { isDescribedAsPassed, voidedBy } from '../lib/validity'
 import { computeVerdict } from '../lib/verdict'
@@ -58,10 +60,17 @@ export function LawPage() {
         <div className="wrap pb-6 pt-2">
           <Link to={list} className="link inline-block min-h-11 content-center decoration-ink/60">לכל החוקים</Link>
           <h1 className="max-w-4xl text-title">{subject}</h1>
-          {topicsOf(law).length + law.tags.length > 0 && (
-            <div className="mt-3 flex flex-wrap items-center gap-1.5"><DirectionTags lawId={law.id} tags={law.tags} all /><TopicTags topics={topicsOf(law)} /></div>
+          {(typeof law.score === 'number' || law.lean === 'tie') && (
+            <div className="mt-3">
+              <LawLabel law={law} />
+              <Against law={law} />
+              <p className="text-sm"><Link to="/method#score" className="link decoration-ink/60">מה הציון אומר</Link></p>
+            </div>
           )}
-          {law.tags.length > 0 && <p className="mt-1.5 text-sm">תגיות הכיוון סומנו בבינה מלאכותית, ואדם עוד לא בדק אותן.</p>}
+          {topicsOf(law).length + law.tags.length > 0 && (
+            <div className="mt-3 flex flex-wrap items-center gap-1.5"><DirectionTags lawId={law.id} tags={law.tags} /><TopicTags topics={topicsOf(law)} /></div>
+          )}
+          {law.analyzed_at && <p className="mt-1.5 text-sm">תגיות הכיוון סומנו בבינה מלאכותית, ואדם עוד לא בדק אותן.</p>}
           {law.domains.length > 0 && law.domains_by === 'knesset' && <p className="mt-1.5 text-sm">הנושאים לפי הסיווג של הכנסת לחוק המקורי.</p>}
           {/* With an analysis, the page already says that it is by AI. */}
           {law.domains.length > 0 && law.domains_by === 'ai' && !law.analyzed_at && <p className="mt-1.5 text-sm">הנושאים נבחרו בבינה מלאכותית ועוד לא נבדקו.</p>}
@@ -193,20 +202,6 @@ function OurExplanation({ said, since, what_is_left, sources, checked_on }: Expl
         })}
       </ul>
     </section>
-  )
-}
-
-const strength = (tag: TagDetail, axis: Axis | undefined) => [inWords(tag), poleOf(tag, axis)].filter(Boolean).join(': ')
-
-/** Why the law has a tag. What the side means comes last, so that nobody reads it as something the law does. */
-function Reason({ tag, axis }: { tag: TagDetail; axis: Axis | undefined }) {
-  const means = sideMeans(axis, tag.direction)
-  return (
-    <>
-      <p className="mt-1 text-ink-soft">{tag.explanation}</p>
-      <blockquote className="mt-2 border-s-4 border-gold ps-4 font-law text-lg">„{tag.quote}”</blockquote>
-      {means && <p className="mt-3 text-sm text-ink-soft">{means}</p>}
-    </>
   )
 }
 

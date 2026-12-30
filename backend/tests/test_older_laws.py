@@ -304,7 +304,7 @@ async def test_the_list_has_every_law_newest_first_without_empty_fields(feed, db
     laws = (await client.get("/api/laws")).json()
     assert len(laws) == LAWS + 301
     days = [i.get("published_at", "") for i in laws]
-    assert days == sorted(days, reverse=True) and laws[-1] == {"id": laws[-1]["id"], "title": "חוק בלי תאריך", "term": 3}
+    assert days == sorted(days, reverse=True) and laws[-1] == {"id": laws[-1]["id"], "title": "חוק בלי תאריך", "term": 3, "lean": "not_analysed"}
     assert laws[-2]["published_at"] == "1951-01-01T22:00:00Z" and set(laws[-2]) == {"id", "title", "term", "published_at"}
 
 

@@ -9,8 +9,9 @@ import { VERDICTS } from '../components/VerdictBadge'
 import { basicLaw } from '../lib/basicLaw'
 import { isOlder, OLDER_IN_LIST } from '../lib/covered'
 import { analysedOf, countLaws } from '../lib/format'
-import { BASIC_LAW, ENDINGS, OUR_TOPIC_MORE, OUR_TOPIC_RULE, TOPIC_KEYS, topicsOf } from '../lib/labels'
-import { readOutcome, readPlace, writeOutcome, writePlace } from '../lib/listState'
+import { byScore, groupInWords, isOnSide, type Order, SCORES, SIDE_FILTERS, type SideFilter, TIE } from '../lib/score'
+import { BASIC_LAW, ENDINGS, OUR_TOPIC_MORE, OUR_TOPIC_RULE, signed, TOPIC_KEYS, topicsOf } from '../lib/labels'
+import { type ByScore, readByScore, readOutcome, readPlace, writeByScore, writeOutcome, writePlace } from '../lib/listState'
 import { useSummaries } from '../lib/queries'
 import { useSession } from '../lib/session'
 import { hasText, useRows } from '../lib/useRows'
@@ -44,7 +45,11 @@ export function LawsPage() {
   // The verdict filter does, so it never gets there.
   const [savedOutcome, setOutcome] = useState<Outcome | ''>(readOutcome)
   const outcome = positions && savedOutcome && counts[savedOutcome] > 0 ? savedOutcome : ''
-  const [unfolded, setUnfolded] = useState(Boolean(knesset || basic || repealed || voided || past))
+  // Nor do these: which side someone looks for says something about them.
+  const [chosenScore, setByScore] = useState<ByScore>(readByScore)
+  // Nothing to choose from without an analysis.
+  const { side, score, order }: ByScore = analysed > 0 ? chosenScore : { side: '', score: '', order: '' }
+  const [unfolded, setUnfolded] = useState(Boolean(knesset || basic || repealed || voided || past || chosenScore.score))
   const [shown, setShown] = useState(() => (returning && readPlace(entry)?.shown) || PAGE)
 
   function filter(key: 'q' | 'about' | 'topic' | 'knesset' | 'basic' | 'repealed' | 'void' | 'past' | 'continued', value: string) {
@@ -60,13 +65,19 @@ export function LawsPage() {
     setOutcome(value)
     writeOutcome(value)
   }
+  function filterByScore(change: Partial<ByScore>) {
+    setShown(PAGE)
+    setByScore({ ...chosenScore, ...change })
+    writeByScore({ ...chosenScore, ...change })
+  }
   function clearFilters() {
     filterOutcome('')
+    filterByScore({ side: '', score: '' })
     setParams({}, { replace: true })
   }
 
   const query = useDeferredValue(search)
-  const found = useMemo(() => {
+  const matching = useMemo(() => {
     const words = query.trim().split(/\s+/).filter(Boolean)
     return rows.filter(({ law, verdict }) => {
       const text = summaries.data?.[law.id]
@@ -77,6 +88,8 @@ export function LawsPage() {
         (!topic || law.tags.some((t) => t.axis === topic)) &&
         // Counted apart, so an outcome never includes them.
         (!outcome || (verdict.kind === outcome && groups.get(law.id) === 'standing')) &&
+        (!side || isOnSide(law, side)) &&
+        (!score || String(law.score) === score) &&
         (!knesset || String(law.term) === knesset) &&
         (!basic || basicLaw(law.title)) &&
         (!repealed || law.repeal) &&
@@ -86,7 +99,8 @@ export function LawsPage() {
         (!waiting || (!isOlder(law) && (!summaries.data || !hasText(law, summaries.data))))
       )
     })
-  }, [rows, summaries.data, query, about, topic, outcome, waiting, repealed, voided, past, continued, knesset, basic, groups])
+  }, [rows, summaries.data, query, about, topic, outcome, waiting, repealed, voided, past, continued, knesset, basic, groups, side, score])
+  const found = useMemo(() => (order ? byScore(matching, order) : matching), [matching, order])
 
   const terms = useMemo(() => {
     const counts = new Map<number, number>()
@@ -101,6 +115,9 @@ export function LawsPage() {
     }
     return counts
   }, [rows])
+  const sides = useMemo(() => (Object.keys(SIDE_FILTERS) as SideFilter[]).map((key) => ({ value: key, label: SIDE_FILTERS[key], count: rows.filter((r) => isOnSide(r.law, key)).length })).filter((o) => o.count > 0), [rows])
+  // The right on the right, as on the scale.
+  const scores = useMemo(() => [...SCORES].reverse().map((one) => ({ value: String(one), label: signed(one), count: rows.filter((r) => r.law.score === one).length })).filter((o) => o.count > 0), [rows])
   const basicCount = useMemo(() => rows.filter((r) => basicLaw(r.law.title)).length, [rows])
   const repealedCount = covered.filter((r) => r.law.repeal).length
   const voidCount = covered.filter((r) => voidedBy(r.law)).length
@@ -111,10 +128,10 @@ export function LawsPage() {
     { key: 'void', name: 'חוקים שנפסלו בבג״ץ', colour: ENDINGS.void.colour, count: voidCount, chosen: voided },
     { key: 'past', name: ENDINGS.past_date.name, colour: ENDINGS.past_date.colour, count: pastCount, chosen: past },
   ].filter((c) => c.count > 0)
-  const folded = [knesset, basic, repealed, voided, past].filter(Boolean).length
+  const folded = [knesset, basic, repealed, voided, past, score].filter(Boolean).length
   const first = Math.min(...terms.keys())
   const older = useMemo(() => found.some((r) => isOlder(r.law)), [found])
-  const filtered = Boolean(search || about || topic || outcome || waiting || repealed || voided || past || continued || knesset || basic)
+  const filtered = Boolean(search || about || topic || outcome || side || score || waiting || repealed || voided || past || continued || knesset || basic)
   const more = () => {
     writePlace(entry, { shown: shown + PAGE })
     setShown(shown + PAGE)
@@ -144,7 +161,7 @@ export function LawsPage() {
 
       {/* On a phone these are behind a button, so the laws come sooner. It says when any is on. */}
       {(terms.size > 1 || labels.length > 0) && (
-        <button type="button" className="btn-quiet mt-4 w-full sm:hidden" aria-expanded={unfolded} aria-controls="more-filters" onClick={() => setUnfolded(!unfolded)}>
+        <button type="button" className="btn-quiet mt-4 w-full sm:hidden" aria-expanded={unfolded} aria-controls={analysed > 0 ? 'more-filters score-filter' : 'more-filters'} onClick={() => setUnfolded(!unfolded)}>
           {unfolded ? 'פחות סינון' : 'עוד סינון'}{folded > 0 && ` (${folded === 1 ? 'אחד פעיל' : `${folded} פעילים`})`}
         </button>
       )}
@@ -160,6 +177,24 @@ export function LawsPage() {
       {topics.length > 0 && (
         <Choices label="נושאי השאלון" value={topic} onChange={(v) => filter('topic', v)}
           options={topics.map(({ axis, count }) => ({ value: axis.key, label: axis.name, count }))} />
+      )}
+      {analysed > 0 && (
+        <>
+          <Choices label="ימין או שמאל" value={side} onChange={(v) => filterByScore({ side: v as SideFilter | '' })} options={sides} />
+          <div id="score-filter" className={unfolded ? '' : 'hidden sm:block'}>
+            <Choices label="ציון" value={score} onChange={(v) => filterByScore({ score: v })} options={scores} />
+          </div>
+          <p className="mt-1.5 text-sm text-ink-soft">חוק שהוא „{TIE}” מופיע בשני הצדדים. <Link to="/method#score" className="link">מה הציון אומר</Link></p>
+          <div className="mt-5 sm:w-64">
+            <label htmlFor="order" className="font-medium">סדר</label>
+            <select id="order" value={order} onChange={(e) => filterByScore({ order: e.target.value as Order | '' })}
+              className="mt-1.5 block min-h-11 w-full rounded border border-ink/60 bg-white px-3 py-2">
+              <option value="">מהחדש לישן</option>
+              <option value="left">לפי הציון, משמאל לימין</option>
+              <option value="right">לפי הציון, מימין לשמאל</option>
+            </select>
+          </div>
+        </>
       )}
       {positions && analysed > 0 ? (
         <>
@@ -197,12 +232,12 @@ export function LawsPage() {
             <div className="mt-8 border-t-2 border-ink py-8">
               <h2 className="text-heading">אין חוקים שמתאימים לסינון</h2>
               <p className="mt-2">
-                {search ? `לא מצאנו את „${search}” בשם החוק, בתקציר או בשם הוועדה${about || topic || outcome || waiting || repealed || voided || past || continued || knesset || basic ? ', יחד עם שאר הסינון' : ''}.` : 'אין חוק שמתאים לכל הבחירות יחד.'}
+                {search ? `לא מצאנו את „${search}” בשם החוק, בתקציר או בשם הוועדה${about || topic || outcome || side || score || waiting || repealed || voided || past || continued || knesset || basic ? ', יחד עם שאר הסינון' : ''}.` : 'אין חוק שמתאים לכל הבחירות יחד.'}
               </p>
               <button className="btn-primary mt-5" onClick={clearFilters}>ניקוי הסינון</button>
             </div>
           ) : (
-            <MonthList rows={found.slice(0, shown)} showOutcome={Boolean(outcome)}
+            <MonthList rows={found.slice(0, shown)} showOutcome={Boolean(outcome)} headingOf={order ? ({ law }) => groupInWords(law) : undefined}
               summaries={summaries.data ?? (summaries.isError ? null : undefined)} />
           )}
           {found.length > shown && (

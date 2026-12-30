@@ -17,6 +17,7 @@ from sqlalchemy.orm import (
 from sqlalchemy.types import JSON
 
 from .domains import Domain, topics
+from .score import Lean, Side, lean_of
 
 # BigInteger autoincrements on Postgres but not on SQLite, which tests use.
 BigIntPK = BigInteger().with_variant(Integer, "sqlite")
@@ -210,6 +211,24 @@ class Decision(Base):
     @property
     def domains_by(self) -> str | None:
         return domains_of(((row.domain, row.basis) for row in self.domain_rows), (row.subject for row in self.subject_rows))[1]
+
+    @property
+    def _side(self) -> Side:
+        return lean_of(
+            self.analyzed_at is not None, ((tag.axis, tag.direction) for tag in self.tags),
+            bool(self.official_summary and self.official_summary.strip()))
+
+    @property
+    def lean(self) -> Lean:
+        return self._side.lean
+
+    @property
+    def score(self) -> float | None:
+        return self._side.score
+
+    @property
+    def against(self) -> list[str]:
+        return list(self._side.against)
 
 
 def domains_of(given: Iterable[tuple[Domain, Basis]], subjects: Iterable[str]) -> tuple[list[Domain], str | None]:

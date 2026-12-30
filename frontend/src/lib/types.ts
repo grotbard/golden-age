@@ -142,6 +142,9 @@ export interface ValidityDetail extends Validity {
   summary_until: string | null
 }
 
+/** The side of a law, or why it has none. The server works it out. */
+export type Lean = 'left' | 'right' | 'tie' | 'none' | 'own_words' | 'not_analysed' | 'no_summary'
+
 export interface Law {
   id: number
   title: string
@@ -150,6 +153,12 @@ export interface Law {
   published_at: string | null
   analyzed_at: string | null
   tags: Tag[]
+  /** Left out when there is no official summary. See leanOf. */
+  lean?: Lean
+  /** From -1 (left) to 1 (right), and 0 only when no direction was found. None when no one number says it. */
+  score?: number | null
+  /** The areas in which it goes to the other side, but less strongly. */
+  against?: string[]
   /** What it is about, by the Knesset, a person or AI. Nothing to do with `tags`. */
   domains: Topic[]
   domains_by?: 'knesset' | 'person' | 'ai'

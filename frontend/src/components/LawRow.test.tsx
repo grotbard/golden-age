@@ -22,5 +22,5 @@ it('never takes a repeal from the title', () => {
   const law: Law = { id: 1, title: 'חוק התקשורת (ביטול)', term: 26, committee: null, published_at: null, analyzed_at: null, tags: [], repeal: null, repeals: [], domains: [], validity: null }
   const html = render(<LawRow law={law} verdict={{ kind: 'not_analyzed', score: 0, contributions: [] }} summaries={{}} />, '/laws', null, [])
   expect(html).not.toContain('מבטל את')
-  expect(html).toContain('הכנסת עוד לא פרסמה תקציר')
+  expect(html).toContain('אין תקציר רשמי לנתח. הכנסת עוד לא פרסמה אותו.')
 })

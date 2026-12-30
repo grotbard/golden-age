@@ -1,38 +1,37 @@
 import { useState } from 'react'
 import { basicLaw } from '../lib/basicLaw'
 import { countLaws } from '../lib/format'
-import { BASIC_LAW, CHOSEN, directionsOf, type Ending, ENDINGS, GROUND, type Label, OFFICIAL, tint, type Topic, TOPIC_KEYS, TOPICS, topicsOf } from '../lib/labels'
+import { BASIC_LAW, CHOSEN, directionsOf, type Ending, ENDINGS, GROUND, type Label, OFFICIAL, scoreOf, SIDED, tint, toneOf, type Topic, TOPIC_KEYS, TOPICS, topicsOf } from '../lib/labels'
 import type { Law, Tag } from '../lib/types'
 import { BasicLawLabel } from './BasicLawLabel'
 import { DirectionDialog } from './DirectionDialog'
+import { LawLabel } from './LawLabel'
 
 const Square = ({ colour }: { colour: string }) => (
   <span aria-hidden className="h-3 w-3 shrink-0 rounded-[2px]" style={{ backgroundColor: colour }} />
 )
 
-/** Where a law moves things. A full pill, so it is never taken for a topic. It opens its definition. */
+/** Where a law moves things in one area, as light or strong as its score. A pill, so it is never taken for a topic. It opens its definition. */
 function DirectionTag({ lawId, tag, label }: { lawId: number; tag: Tag; label: Label }) {
   const [open, setOpen] = useState(false)
+  const score = scoreOf(tag)
+  const { ground, text, border } = score ? toneOf(score) : { ground: label.colour, text: '#FFFFFF', border: label.colour }
   return (
     <>
       <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}
-        className="ground min-h-8 rounded-full px-3 text-start text-sm font-semibold text-white hover:ring-2 hover:ring-ink hover:ring-offset-1"
-        style={{ backgroundColor: label.colour }}>{label.name}</button>
+        className="ground min-h-8 rounded-full border-[1.5px] px-3 text-start text-sm font-semibold hover:ring-2 hover:ring-ink hover:ring-offset-1"
+        style={{ backgroundColor: ground, color: text, borderColor: border }}>{label.name}</button>
       {open && <DirectionDialog lawId={lawId} tag={tag} onClose={() => setOpen(false)} />}
     </>
   )
 }
 
-/** In a row at most two, and how many are left. */
-const IN_A_ROW = 2
-export function DirectionTags({ lawId, tags, all = false }: { lawId: number; tags: Tag[]; all?: boolean }) {
+export function DirectionTags({ lawId, tags }: { lawId: number; tags: Tag[] }) {
   const found = directionsOf(tags)
-  const shown = all ? found : found.slice(0, IN_A_ROW)
   if (!found.length) return null
   return (
     <ul aria-label="כיוונים" className="flex flex-wrap items-center gap-1.5">
-      {shown.map(({ tag, label }) => <li key={tag.axis}><DirectionTag lawId={lawId} tag={tag} label={label} /></li>)}
-      {found.length > shown.length && <li className="text-sm text-ink-soft">ועוד {found.length - shown.length}</li>}
+      {found.map(({ tag, label }) => <li key={tag.axis}><DirectionTag lawId={lawId} tag={tag} label={label} /></li>)}
     </ul>
   )
 }
@@ -69,13 +68,16 @@ export function OfficialLabel({ status }: { status: keyof typeof OFFICIAL }) {
   return <strong className="inline-block rounded border-2 bg-white px-2 text-sm font-semibold text-ink" style={{ borderColor: colour }}>{name}</strong>
 }
 
-/** The line under a law's name, the same wherever a law is shown. Nothing for a law with neither. */
-export function LawTags({ law, className = 'mt-2' }: { law: Pick<Law, 'id' | 'title' | 'domains' | 'our_topics' | 'tags'>; className?: string }) {
-  if (!basicLaw(law.title) && !topicsOf(law).length && !directionsOf(law.tags).length) return null
+/** The line under a law's name, the same wherever a law is shown. Nothing for a law with none of them. */
+export function LawTags({ law, className = 'mt-2' }: { law: Pick<Law, 'id' | 'title' | 'domains' | 'our_topics' | 'tags' | 'lean' | 'score' | 'against'>; className?: string }) {
+  // The other areas are behind the law's own label.
+  const inOwnWords = law.tags.filter((tag) => !SIDED.has(tag.axis))
+  if (!basicLaw(law.title) && !topicsOf(law).length && !directionsOf(law.tags).length && typeof law.score !== 'number') return null
   return (
     <div className={`flex flex-wrap items-center gap-1.5 ${className}`}>
+      <LawLabel law={law} />
+      <DirectionTags lawId={law.id} tags={inOwnWords} />
       <BasicLawLabel title={law.title} />
-      <DirectionTags lawId={law.id} tags={law.tags} />
       <TopicTags topics={topicsOf(law)} />
     </div>
   )
