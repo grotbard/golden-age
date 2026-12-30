@@ -98,9 +98,9 @@ function Intro() {
     <section className="overflow-hidden bg-gold">
       <div className="wrap relative grid items-center gap-10 py-10 sm:py-16 lg:min-h-[30rem] lg:grid-cols-[5fr_6fr] lg:gap-14">
         <div className="relative z-[1]">
-          <h1 className="text-display">אותו חוק,<br />שתי דעות</h1>
+          <h1 className="text-display">הם החליטו.{' '}<br />תורך לדעת.</h1>
           <p className="mt-5 max-w-lg text-lg">
-            כאן רואים מה כל חוק של הכנסת משנה בפועל, ואם הוא מתקרב לעמדות שלך או מתרחק מהן.
+            כאן רואים מה חוקים של הכנסת משנים בפועל, ואם הם מתקרבים לעמדות שלך או מתרחקים מהן.
           </p>
           <div className="mt-7 flex flex-wrap items-center gap-x-6 gap-y-3">
             <Link to="/views" className="btn-primary px-7 text-lg">לשאלון: עשר שאלות</Link>

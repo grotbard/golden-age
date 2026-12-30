@@ -20,6 +20,13 @@ it('invites a visitor who has not answered', () => {
   expect(home(null, [law(null)])).toContain(INVITE)
 })
 
+it('says the slogan on two lines of one heading, and doesn\'t promise an answer for every law', () => {
+  const page = home(null, [law(null)])
+  expect(page.match(/<h1[^>]*>(.*?)<\/h1>/g)).toEqual(['<h1 class="text-display">הם החליטו. <br/>תורך לדעת.</h1>'])
+  expect(page).toContain('מה חוקים של הכנסת משנים בפועל')
+  expect(page).not.toContain('כל חוק של הכנסת')
+})
+
 it('confirms saved answers when no law is analysed, instead of asking again', () => {
   const page = home(VIEWS, [law(null)])
   expect(page).toContain('העמדות שלך נשמרו')
