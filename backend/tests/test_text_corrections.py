@@ -40,7 +40,7 @@ async def shown(client, db, bill, *answers):
 
 
 def test_the_list_itself():
-    assert len(CORRECTIONS) == 11 == len({(c.bill, c.axis, c.ai) for c in CORRECTIONS})
+    assert len(CORRECTIONS) == 12 == len({(c.bill, c.axis, c.ai) for c in CORRECTIONS})
     for c in CORRECTIONS:
         assert c.why and c.ai != c.ours
         # A summary can't be left out, and only a tag that is left out needs all of its fields.
