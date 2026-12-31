@@ -55,6 +55,9 @@ jobs:
       # The tests of loads and restores are skipped without it, and need version 16 or later.
       - run: pg_restore --version
       - run: python -m pytest -q -rs ${{ matrix.tests }}
+      - if: matrix.group == 'postgres'
+        run: python -m pytest -q -rs
+        working-directory: archive
 
   frontend:
     name: Frontend
