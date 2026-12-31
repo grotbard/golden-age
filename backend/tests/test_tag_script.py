@@ -262,15 +262,27 @@ async def test_a_law_about_a_tax_alone_is_never_a_strong_change(claude, laws):
     assert await tag_script.main(limit=1) == 0
     argv = claude.calls[-1]["argv"]
     system = argv[argv.index("--system-prompt") + 1]
-    assert "-1 for raising and 1 for lowering, never stronger" in system
+    assert "the direction is -1, and when it only lowers it or exempts from it the direction is 1, never stronger" in system
     # The two ends mirror each other.
     assert "-2 = יותר שירותים וקצבאות, גם במחיר של יותר מיסים; +2 = פחות מיסים, גם במחיר של פחות שירותים וקצבאות" in system
 
 
-async def test_a_law_analysed_at_version_3_stays_shown_until_it_is_analysed_again(claude, client, laws, db):
+async def test_the_rules_for_tags_follow_the_explanation_line(claude, laws):
+    assert await tag_script.main(limit=1) == 0
+    argv = claude.calls[-1]["argv"]
+    system = argv[argv.index("--system-prompt") + 1]
+    tags = system[system.index("\ntags:"):system.index("\n\nJudge the law's effect")]
+    assert re.findall(r"^- ([^:]+):", tags, re.M) == [
+        "direction", "quote", "explanation", "main change", "both ways", "extension", "ending",
+        "security_liberties, powers", "security_liberties, punishment", "welfare, payments", "commemoration"]
+    # The answer has a direction from -2 to 2, and no field called strength.
+    assert "The direction is always 1 or -1, never stronger." in tags and "strength" not in system
+
+
+async def test_a_law_analysed_at_version_4_stays_shown_until_it_is_analysed_again(claude, client, laws, db):
     assert await tag_script.main(limit=5) == 0
-    assert ANALYSIS_VERSION == 4
-    await db.execute(update(Decision).where(Decision.title == "חוק 2").values(analysis_version=3))
+    assert ANALYSIS_VERSION == 5
+    await db.execute(update(Decision).where(Decision.title == "חוק 2").values(analysis_version=4))
     await db.commit()
     db.expire_all()
     [listed] = [law for law in (await client.get("/api/laws")).json() if law["title"] == "חוק 2"]
@@ -280,7 +292,7 @@ async def test_a_law_analysed_at_version_3_stays_shown_until_it_is_analysed_agai
 
     assert await tag_script.main(limit=5) == 0
     assert len(claude.prompts) == 4 and "<title>חוק 2</title>" in claude.prompts[-1]
-    assert set(await db.scalars(select(Decision.analysis_version))) == {4}
+    assert set(await db.scalars(select(Decision.analysis_version))) == {5}
 
 
 async def test_chosen_ids(claude, laws, db, capsys):
