@@ -1,16 +1,17 @@
 import { useDeferredValue, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router'
+import { ArrowLink } from '../components/Arrow'
 import { Choices } from '../components/Choices'
 import { KnessetSelect } from '../components/KnessetSelect'
 import { MonthList } from '../components/MonthList'
 import { ListSkeleton, LoadError, LOADING_LAWS, NoLawsYet, NotReviewed } from '../components/Notes'
-import { LabelFilter, NO_TOPIC, ToneFilter, TopicFilter } from '../components/Tags'
+import { ArrowFilter, LabelFilter, NO_TOPIC, TopicFilter } from '../components/Tags'
 import { VERDICTS } from '../components/VerdictBadge'
 import { basicLaw } from '../lib/basicLaw'
 import { isOlder, OLDER_IN_LIST } from '../lib/covered'
 import { analysedOf, countLaws } from '../lib/format'
-import { byScore, groupInWords, isOnSide, type Order, SCORES, SIDE_FILTERS, type SideFilter, TIE } from '../lib/score'
-import { BASIC_LAW, ENDINGS, OUR_TOPIC_MORE, OUR_TOPIC_RULE, signed, toneOf, TOPIC_KEYS, topicsOf } from '../lib/labels'
+import { byScore, headingOf, isOnSide, type Order, SCORES, SIDE_MARKS, type SideFilter } from '../lib/score'
+import { BASIC_LAW, ENDINGS, OUR_TOPIC_MORE, OUR_TOPIC_RULE, TOPIC_KEYS, topicsOf } from '../lib/labels'
 import { type ByScore, readByScore, readOutcome, readPlace, writeByScore, writeOutcome, writePlace } from '../lib/listState'
 import { useSummaries } from '../lib/queries'
 import { useSession } from '../lib/session'
@@ -115,9 +116,10 @@ export function LawsPage() {
     }
     return counts
   }, [rows])
-  const sides = useMemo(() => (Object.keys(SIDE_FILTERS) as SideFilter[]).map((key) => ({ value: key, label: SIDE_FILTERS[key], tone: toneOf({ right: 1, none: 0, left: -1 }[key]), count: rows.filter((r) => isOnSide(r.law, key)).length })).filter((o) => o.count > 0), [rows])
-  // The right on the right, as on the scale.
-  const scores = useMemo(() => [...SCORES].reverse().map((one) => ({ value: String(one), label: signed(one), tone: toneOf(one), count: rows.filter((r) => r.law.score === one).length })).filter((o) => o.count > 0), [rows])
+  const sides = useMemo(() => (Object.keys(SIDE_MARKS) as SideFilter[]).map((key) => ({ value: key, mark: SIDE_MARKS[key], count: rows.filter((r) => isOnSide(r.law, key)).length })).filter((o) => o.count > 0), [rows])
+  const ties = useMemo(() => rows.some((r) => r.law.lean === 'tie'), [rows])
+  // The right on the right.
+  const scores = useMemo(() => [...SCORES].reverse().map((one) => ({ value: String(one), mark: one, count: rows.filter((r) => r.law.score === one).length })).filter((o) => o.count > 0), [rows])
   const basicCount = useMemo(() => rows.filter((r) => basicLaw(r.law.title)).length, [rows])
   const repealedCount = covered.filter((r) => r.law.repeal).length
   const voidCount = covered.filter((r) => voidedBy(r.law)).length
@@ -150,8 +152,8 @@ export function LawsPage() {
       </div>
       {analysed > 0 && (
         <>
-          <ToneFilter label="ימין או שמאל" value={side} onChange={(v) => filterByScore({ side: v as SideFilter | '' })} options={sides} />
-          <p className="mt-1.5 text-sm text-ink-soft">חוק שהוא „{TIE}” מופיע בשני הצדדים. <Link to="/method#score" className="link">מה הציון אומר</Link></p>
+          <ArrowFilter label="כיוון" value={side} onChange={(v) => filterByScore({ side: v as SideFilter | '' })} options={sides} />
+          {ties && <p className="mt-1.5 text-sm text-ink-soft">חוק שהחץ שלו מצביע לשני הצדדים מופיע בשניהם.</p>}
         </>
       )}
       {topicCounts[NO_TOPIC] < rows.length && <TopicFilter value={about} counts={topicCounts} onChange={(v) => filter('about', v)} />}
@@ -187,15 +189,15 @@ export function LawsPage() {
       {analysed > 0 && (
         <>
           <div id="score-filter" className={unfolded ? '' : 'hidden sm:block'}>
-            <ToneFilter label="ציון" value={score} onChange={(v) => filterByScore({ score: v })} options={scores} />
+            <ArrowFilter label="אורך החץ" value={score} onChange={(v) => filterByScore({ score: v })} options={scores} />
           </div>
           <div className="mt-5 sm:w-64">
             <label htmlFor="order" className="font-medium">סדר</label>
             <select id="order" value={order} onChange={(e) => filterByScore({ order: e.target.value as Order | '' })}
               className="mt-1.5 block min-h-11 w-full rounded border border-ink/60 bg-white px-3 py-2">
               <option value="">מהחדש לישן</option>
-              <option value="left">לפי הציון, משמאל לימין</option>
-              <option value="right">לפי הציון, מימין לשמאל</option>
+              <option value="left">לפי החץ: ← קודם</option>
+              <option value="right">לפי החץ: → קודם</option>
             </select>
           </div>
         </>
@@ -228,7 +230,7 @@ export function LawsPage() {
             {analysed === 0 ? 'עדיין לא ניתחנו את החוקים.'
               : analysed < covered.length && analysedOf(analysed, covered.length)}
           </p>
-          {analysed > 0 && <NotReviewed />}
+          {analysed > 0 && <><NotReviewed /><p className="mt-1"><ArrowLink /></p></>}
           {older && <p className="mt-2 max-w-[42rem] font-medium">{OLDER_IN_LIST}</p>}
           {summaries.isError && <LoadError text="התקצירים לא נטענו." onRetry={() => summaries.refetch()} />}
 
@@ -241,7 +243,7 @@ export function LawsPage() {
               <button className="btn-primary mt-5" onClick={clearFilters}>ניקוי הסינון</button>
             </div>
           ) : (
-            <MonthList rows={found.slice(0, shown)} showOutcome={Boolean(outcome)} headingOf={order ? ({ law }) => groupInWords(law) : undefined}
+            <MonthList rows={found.slice(0, shown)} showOutcome={Boolean(outcome)} headingOf={order ? ({ law }) => headingOf(law) : undefined}
               summaries={summaries.data ?? (summaries.isError ? null : undefined)} />
           )}
           {found.length > shown && (

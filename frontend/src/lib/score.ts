@@ -1,4 +1,4 @@
-import { AREAS, LEFT, RIGHT, scoreOf, signed } from './labels'
+import { CLEARLY, LEFT, LIMITED, RIGHT } from './labels'
 import type { Law, Lean } from './types'
 
 /** The five scores a law can have. Nothing lies between them. */
@@ -13,7 +13,8 @@ export const leanOf = (law: Pick<Law, 'lean'>): Lean => law.lean ?? 'no_summary'
 
 /** What the visitor can filter by. A tie is found under both sides. */
 export type SideFilter = 'left' | 'right' | 'none'
-export const SIDE_FILTERS: Record<SideFilter, string> = { right: RIGHT.name, none: NO_DIRECTION, left: LEFT.name }
+/** In the order of the buttons, which starts on the right: the arrow to the right is there too. */
+export const SIDE_MARKS: Record<SideFilter, number> = { right: 1, none: 0, left: -1 }
 export const isOnSide = (law: Law, side: SideFilter) => leanOf(law) === side || (leanOf(law) === 'tie' && side !== 'none')
 
 export type Order = 'left' | 'right'
@@ -25,19 +26,33 @@ export function byScore<T extends { law: Law }>(rows: T[], order: Order): T[] {
   return [...rows].sort((a, b) => place(a) - place(b))
 }
 
-/** "ימין +0.5", or "0 · לא מצאנו כיוון". Null for a law without one number. */
-export function scoreInWords({ score, lean }: Pick<Law, 'score' | 'lean'>): string | null {
-  if (typeof score !== 'number') return null
-  if (lean === 'none') return `${signed(0)} · ${NO_DIRECTION}`
-  return `${(score < 0 ? LEFT : RIGHT).name} ${signed(score)}`
-}
+/** What an arrow can show: one of the scores, or both sides alike. */
+export type Mark = number | 'tie'
+/** Null for a law without an arrow: not analysed, or only about conscription. */
+export const markOf = (law: Pick<Law, 'score' | 'lean'>): Mark | null => (leanOf(law) === 'tie' ? 'tie' : law.score ?? null)
 
-/** The heading over laws of one kind, in a list sorted by score. */
-export function groupInWords(law: Law): string {
-  const lean = leanOf(law)
-  return scoreInWords(law) ?? { tie: TIE, own_words: 'גיוס ושירות, בלי ימין או שמאל', not_analysed: NOT_ANALYSED, no_summary: NOTHING_TO_ANALYSE }[lean as 'tie']
-}
+const FULL = 24
+const DOT = 6
+/** In pixels. The one place that says how long an arrow is: as its score. */
+export const arrowLength = (mark: Mark) => (mark === 'tie' ? FULL : mark === 0 ? DOT : FULL * Math.abs(mark))
 
-/** The weaker side of a law, by area: "בתחום „סביבה”: שמאל −0.5". */
-export const againstInWords = (law: Pick<Law, 'against' | 'tags'>) =>
-  law.tags.filter((tag) => law.against?.includes(tag.axis)).map((tag) => `בתחום „${AREAS[tag.axis]}”: ${(tag.direction < 0 ? LEFT : RIGHT).name} ${signed(scoreOf(tag)!)}`)
+/** The name of an arrow, which only screen readers say: "ימין, 0.5". */
+export const markInWords = (mark: Mark) =>
+  mark === 'tie' ? TIE : mark === 0 ? NO_DIRECTION : `${(mark < 0 ? LEFT : RIGHT).name}, ${Math.abs(mark)}`
+
+/** The heading over some laws of a list. The key is its name for screen readers. */
+export interface Heading {
+  key: string
+  mark?: Mark
+  text?: string
+}
+/** For a list sorted by the arrow: the arrow itself, and what its length says. */
+export function headingOf(law: Law): Heading {
+  const mark = markOf(law)
+  if (mark !== null) {
+    const text = mark === 'tie' ? 'לשני הצדדים' : mark === 0 ? NO_DIRECTION : Math.abs(mark) === 1 ? CLEARLY : LIMITED
+    return { key: markInWords(mark), mark, text }
+  }
+  const text = { own_words: 'גיוס ושירות, בלי חץ', not_analysed: NOT_ANALYSED, no_summary: NOTHING_TO_ANALYSE }[leanOf(law) as 'own_words']
+  return { key: text, text }
+}

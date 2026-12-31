@@ -5,7 +5,7 @@ import { HowItWorks, LoadError, NotReviewed } from '../components/Notes'
 import { OpenQuestionsBanner } from '../components/OpenQuestions'
 import { Repeals } from '../components/RepealNotice'
 import { EndedBanner } from '../components/RulingNotice'
-import { Against, LawLabel } from '../components/LawLabel'
+import { ArrowLink, LawArrow } from '../components/Arrow'
 import { Reason, strength } from '../components/Reason'
 import { mainTag, TwoViews } from '../components/TwoViews'
 import { DirectionTags, TopicTags } from '../components/Tags'
@@ -18,6 +18,7 @@ import { formatDate, formatFullDate } from '../lib/format'
 import { directionsOf, OUR_SIDES, SIDED, TOPICS, topicsOf } from '../lib/labels'
 import { useAxes, useLaw } from '../lib/queries'
 import { useSession } from '../lib/session'
+import { markOf } from '../lib/score'
 import { splitTitle } from '../lib/title'
 import type { Axis, Explanation, LawDetail, Positions } from '../lib/types'
 import { useTitle } from '../lib/useTitle'
@@ -60,12 +61,8 @@ export function LawPage() {
         <div className="wrap pb-6 pt-2">
           <Link to={list} className="link inline-block min-h-11 content-center decoration-ink/60">לכל החוקים</Link>
           <h1 className="max-w-4xl text-title">{subject}</h1>
-          {(typeof law.score === 'number' || law.lean === 'tie') && (
-            <div className="mt-3">
-              <LawLabel law={law} />
-              <Against law={law} />
-              <p className="text-sm"><Link to="/method#score" className="link decoration-ink/60">מה הציון אומר</Link></p>
-            </div>
+          {markOf(law) !== null && (
+            <div className="mt-3 flex flex-wrap items-center gap-x-3"><LawArrow law={law} /><ArrowLink className="decoration-ink/60" /></div>
           )}
           {topicsOf(law).length + law.tags.length > 0 && (
             <div className="mt-3 flex flex-wrap items-center gap-1.5"><DirectionTags lawId={law.id} tags={law.tags} /><TopicTags topics={topicsOf(law)} /></div>
@@ -270,7 +267,7 @@ function ForYou({ law, axes, positions }: { law: LawDetail; axes: Axis[]; positi
           return (
             <li key={tag.axis} className="py-5">
               <div className="flex flex-wrap justify-between gap-x-6 gap-y-3">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1"><h3 className="font-semibold">{axis?.name}</h3><DirectionTags lawId={law.id} tags={[tag]} /></div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1"><h3 className="font-semibold">{axis?.name}</h3><DirectionTags lawId={law.id} tags={[tag]} named={false} /></div>
                 {points ? <p><VerdictBadge kind={points > 0 ? 'positive' : 'negative'} /></p>
                   : <p className="font-semibold text-ink-soft">{points === undefined ? 'לא נספר: דילגת על הנושא' : 'לא נספר: העמדה שלך באמצע'}</p>}
               </div>

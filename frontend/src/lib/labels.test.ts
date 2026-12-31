@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
 // @ts-expect-error: a plain JavaScript file
 import tailwind from '../../tailwind.config.js'
-import { AREAS, BASIC_LAW, CHOSEN, DIRECTIONS, directionsOf, ENDINGS, inWords, scoreOf, GROUND, OFFICIAL, tint, toneOf, TOPICS } from './labels'
+import { AREAS, BASIC_LAW, CHOSEN, DIRECTIONS, directionsOf, ENDINGS, GROUND, LEFT, NO_SIDE, OFFICIAL, RIGHT, tint, TOPICS } from './labels'
 
 const INK = '#1B1A17'
 const light = (colour: string) =>
@@ -73,15 +73,11 @@ it('keeps our own topic apart from the other topics on their pale grounds, and f
   }
 })
 
-it('colours a score by its side and strength, and keeps its words easy to read', () => {
-  const tones = [-1, -0.5, 0, 0.5, 1].map(toneOf)
-  expect(tones.map((t) => t.border)).toEqual(['#C8102E', '#C8102E', '#56534C', '#154DE9', '#154DE9'])
-  expect(tones.map((t) => t.text)).toEqual(['#FFFFFF', INK, INK, INK, '#FFFFFF'])
-  expect([tones[0].ground, tones[4].ground]).toEqual(['#C8102E', '#154DE9'])
-  for (const { ground, text } of tones) expect(contrast(text, ground)).toBeGreaterThan(4.5)
-  // The two strengths of a side, and all five, are told apart at a glance.
+it('tells the colours of the arrows apart, also with red-green blindness, and shows them on white', () => {
+  const colours = [LEFT.colour, NO_SIDE, RIGHT.colour]
+  for (const colour of colours) expect(contrast(colour, '#FFFFFF')).toBeGreaterThan(4.5)
   for (const eyes of ['most', 'protan', 'deutan'] as const) {
-    for (const [i, one] of tones.entries()) for (const other of tones.slice(i + 1)) expect(apart(lab(one.ground, eyes), lab(other.ground, eyes))).toBeGreaterThan(10)
+    for (const [i, one] of colours.entries()) for (const other of colours.slice(i + 1)) expect(apart(lab(one, eyes), lab(other, eyes))).toBeGreaterThan(10)
   }
 })
 
@@ -110,13 +106,6 @@ it('has a tag for both ends of every axis of the server, and a side for all but 
       expect(tags).toEqual([{ name: `${AREAS[axis]}: שמאל`, colour: '#C8102E' }, { name: `${AREAS[axis]}: ימין`, colour: '#154DE9' }])
     }
   }
-})
-
-it('says the score of one area in words and as half of the direction', () => {
-  const said = ([-2, -1, 1, 2]).map((direction) => inWords({ axis: 'economy', direction }).replace(/[\u2066\u2069]/g, ''))
-  expect(said).toEqual(['שמאל, באופן ברור (−1)', 'שמאל, במידה מוגבלת (−0.5)', 'ימין, במידה מוגבלת (+0.5)', 'ימין, באופן ברור (+1)'])
-  expect(scoreOf({ axis: 'conscription', direction: 2 })).toBeNull()
-  expect(inWords({ axis: 'conscription', direction: -2 })).toBe('באופן ברור')
 })
 
 it('shows a verdict in black and white only, with an arrow and words', () => {

@@ -14,7 +14,8 @@ import { MethodPage } from './MethodPage'
 // Made up, and only here.
 const axis = (key: string): Axis => ({ key, name: `תחום ${key}`, negative_pole: `ראשון של ${key}`, positive_pole: `שני של ${key}`, statement: '', statement_sign: 1 } as Axis)
 const SPECIAL = 'הסדר מיוחד ללומדי תורה'
-const LEFT_MEANS = 'מה זה שמאל בתחום הזה: ראשון של economy'
+const LEFT_MEANS = 'הצד שהחץ מצביע אליו בתחום הזה: ראשון של economy'
+const WHERE = 'לאן החץ מצביע'
 const AXES = [axis('economy'), axis('conscription')]
 /** As the server has it: the end of the scale is called like its tag. */
 const NAMED_ALIKE = [AXES[0], { ...AXES[1], positive_pole: SPECIAL }]
@@ -60,19 +61,23 @@ async function open(address: string) {
   await settle()
 }
 const box = () => document.querySelector('dialog')
+/** As a screen reader says it: the words, and the names of the arrows. */
+const nameOf = (el: Element) => [el.textContent!.trim(), ...[...el.querySelectorAll('svg[role=img]')].map((a) => a.getAttribute('aria-label'))].filter(Boolean).join(' ')
 async function press(name: string, within: ParentNode = document) {
-  await act(async () => [...within.querySelectorAll('button')].find((b) => b.textContent === name)!.click())
+  await act(async () => [...within.querySelectorAll('button')].find((b) => nameOf(b) === name)!.click())
   await settle()
 }
 
-it('opens the reasons from the label of the law in the list, area by area', async () => {
+it('opens the reasons from the arrow of the law in the list, area by area', async () => {
   await open('/laws')
   // Nothing about one law is asked for until someone taps.
   expect(asked).not.toContain('/api/laws/7')
-  await press('שמאל \u2066−0.5\u2069')
-  const said = box()!.textContent!.replace(/[\u2066\u2069]/g, '')
-  expect(said).toContain(`שמאל −0.5כלכלה: שמאלשמאל, במידה מוגבלת (−0.5)הסבר כלכלה„ציטוט כלכלה”${LEFT_MEANS}${OUR_SIDES}`)
-  // It has a label of its own.
+  await press('שמאל, 0.5')
+  const said = box()!.textContent!
+  expect(said).toContain(`${WHERE}כלכלה במידה מוגבלתהסבר כלכלה„ציטוט כלכלה”${LEFT_MEANS}${OUR_SIDES}`)
+  expect(nameOf(box()!.querySelector('h3')!)).toBe('כלכלה שמאל, 0.5')
+  expect(said).not.toMatch(/ימין|שמאל/)
+  // It has a tag of its own.
   expect(said).not.toContain('הסבר גיוס')
   await press('סגירה', box()!)
   expect(box()).toBeNull()
@@ -80,11 +85,12 @@ it('opens the reasons from the label of the law in the list, area by area', asyn
 
 it('opens the definitions, the explanation and the quote from the label of an area', async () => {
   await open('/laws/7')
-  await press('כלכלה: שמאל')
+  await press('כלכלה שמאל, 0.5')
   const said = box()!.textContent!
-  for (const part of ['שמאל, במידה מוגבלת', 'הסבר כלכלה', 'ציטוט כלכלה', OUR_SIDES]) expect(said).toContain(part)
+  expect(said).not.toMatch(/ימין|שמאל/)
+  for (const part of [WHERE, 'במידה מוגבלת', 'הסבר כלכלה', 'ציטוט כלכלה', OUR_SIDES]) expect(said).toContain(part)
   // Both definitions, each once and after the quote, the side of the law first.
-  expect(said).toContain(`ציטוט כלכלה”${LEFT_MEANS}מה זה ימין בתחום הזה: שני של economy${OUR_SIDES}`)
+  expect(said).toContain(`ציטוט כלכלה”${LEFT_MEANS}הצד השני בתחום הזה: שני של economy${OUR_SIDES}`)
   expect(said.split('ראשון של economy')).toHaveLength(2)
   expect(said.split('שני של economy')).toHaveLength(2)
   await press('סגירה', box()!)
@@ -95,17 +101,17 @@ it('never says left or right about conscription', async () => {
   await open('/laws')
   await press(SPECIAL)
   expect(box()!.textContent).toContain('הסבר גיוס')
-  expect(box()!.textContent).not.toMatch(/ימין|שמאל|מה זה/)
+  expect(box()!.textContent).not.toMatch(/ימין|שמאל|החץ|הצד/)
   // Its window keeps the two ends beside each other.
   expect([...box()!.querySelectorAll('dl > div')].map((one) => one.textContent)).toEqual([`${SPECIAL}שני של conscription`, 'שוויון בגיוסראשון של conscription'])
 })
 
-it('says the direction of every area on the page of the law, in words', async () => {
+it('says how clear the direction of every area is on the page of the law', async () => {
   await open('/laws/7')
-  const said = document.body.textContent!.replace(/[\u2066\u2069]/g, '')
+  const said = document.body.textContent!
   expect(said).toContain('הכיוון של החוק בכל תחום')
   // The label with its strength, the reason, the quote, and only then what the side means.
-  expect(said).toContain(`כלכלה: שמאלשמאל, במידה מוגבלת (−0.5)הסבר כלכלה„ציטוט כלכלה”${LEFT_MEANS}`)
+  expect(said).toContain(`כלכלה במידה מוגבלתהסבר כלכלה„ציטוט כלכלה”${LEFT_MEANS}`)
   expect(said).toContain(`${SPECIAL}באופן ברור: שני של conscriptionהסבר גיוס„ציטוט גיוס”`)
   // For screen readers, beside the drawing of the main topic.
   expect(document.querySelector('figure .sr-only')!.textContent).toBe(`${SPECIAL}, באופן ברור`)
@@ -117,8 +123,8 @@ it('says the strength once beside the views of the visitor, and whose sides they
   const stored: Record<string, string> = { golden_positions: JSON.stringify({ economy: { position: 2, importance: 1 } }) }
   vi.stubGlobal('localStorage', { getItem: (key: string) => stored[key] ?? null, setItem: () => {}, removeItem: () => {} })
   await open('/laws/7')
-  const said = document.body.textContent!.replace(/[\u2066\u2069]/g, '')
-  expect(said).toContain(`שמאל, במידה מוגבלת (−0.5)הסבר כלכלה„ציטוט כלכלה”${LEFT_MEANS}`)
+  const said = document.body.textContent!
+  expect(said).toContain(`במידה מוגבלתהסבר כלכלה„ציטוט כלכלה”${LEFT_MEANS}`)
   expect(said).not.toContain('לכיוון')
   expect(said).toContain('באופן ברור: שני של conscription')
   expect(said.match(/במידה מוגבלת/g)).toHaveLength(1)

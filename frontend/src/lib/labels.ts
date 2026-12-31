@@ -32,9 +32,10 @@ export const OUR_TOPIC_MORE = 'חוק נכלל עם תיקוניו אם הוא �
 /** Everything a law is about: the Knesset's subjects, or a person's or AI's, and then ours. */
 export const topicsOf = (law: { domains: Topic[]; our_topics?: OurTopic[] }): Topic[] => [...law.domains, ...(law.our_topics ?? [])]
 
-const INK = '#1B1A17'
 export const LEFT = { name: 'שמאל', colour: '#C8102E' }
 export const RIGHT = { name: 'ימין', colour: '#154DE9' }
+/** The dot of a law without a direction. */
+export const NO_SIDE = '#56534C'
 /** Whether conscription has a left and a right. backend/app/score.py has the same line, and a test holds the two together. */
 const CONSCRIPTION_HAS_SIDES: boolean = false
 /**
@@ -54,31 +55,18 @@ export const AREAS: Record<string, string> = {
   ...(CONSCRIPTION_HAS_SIDES ? { conscription: 'גיוס' } : {}),
 }
 export const SIDED = new Set(Object.keys(AREAS))
-export const OUR_SIDES = 'ימין ושמאל כאן הם לפי ההגדרות שלנו לכל תחום, ולא לפי עמדת המפלגות.'
+export const OUR_SIDES = 'הצדדים הם לפי ההגדרות שלנו לכל תחום, ולא לפי עמדת המפלגות.'
 
 /**
  * Where a law moves things, by the axis of the questionnaire: toward its first pole or its second.
- * White text on the full colour. From the analysis only. These are the labels of single areas, on a law's own page. The law as a
- * whole has one label, from the server: see lib/score.ts.
+ * From the analysis only. Where there is a left and a right the page shows an arrow, and these names are for
+ * screen readers. The others are tags, with white text on the full colour. The law as a whole: see lib/score.ts.
  */
 export const DIRECTIONS: Record<string, readonly [Label, Label]> = {
   ...Object.fromEntries(Object.entries(AREAS).map(([axis, area]) =>
     [axis, [{ ...LEFT, name: `${area}: ${LEFT.name}` }, { ...RIGHT, name: `${area}: ${RIGHT.name}` }] as const])),
   // Never left or right.
   ...(CONSCRIPTION_HAS_SIDES ? {} : { conscription: [{ name: 'שוויון בגיוס', colour: '#B65577' }, { name: 'הסדר מיוחד ללומדי תורה', colour: '#6F046C' }] as const }),
-}
-
-/** The colours of a score: full where a law moves policy clearly, and light, with a full border, where in a limited way. */
-export interface Tone {
-  ground: string
-  text: string
-  border: string
-}
-export const LIGHT = 0.45
-export function toneOf(score: number): Tone {
-  if (!score) return { ground: '#DCDAD5', text: INK, border: '#56534C' }
-  const { colour } = score < 0 ? LEFT : RIGHT
-  return Math.abs(score) === 1 ? { ground: colour, text: '#FFFFFF', border: colour } : { ground: tint(colour, LIGHT), text: INK, border: colour }
 }
 
 /** The directions of a law that have a tag, the strongest first. */
@@ -89,15 +77,10 @@ export function directionsOf<T extends { axis: string; direction: number }>(tags
 
 /** From 1 to -1: half of the stored direction. Only where there is a left and a right. */
 export const scoreOf = ({ axis, direction }: { axis: string; direction: number }) => (SIDED.has(axis) ? direction / 2 : null)
-/** A score with its sign. The marks around it keep the sign on its left in Hebrew text. */
-export const signed = (score: number) => `\u2066${score > 0 ? '+' : ''}${String(score).replace('-', '−')}\u2069`
-/** "ימין, באופן ברור (+1)", or "באופן ברור" where the tag's own name says the direction. */
-export function inWords(tag: { axis: string; direction: number }): string {
-  const score = scoreOf(tag)
-  const how = Math.abs(tag.direction) === 2 ? 'באופן ברור' : 'במידה מוגבלת'
-  if (score === null) return how
-  return `${(score < 0 ? LEFT : RIGHT).name}, ${how} (${signed(score)})`
-}
+export const CLEARLY = 'באופן ברור'
+export const LIMITED = 'במידה מוגבלת'
+/** How clear a direction is. Which one it is, the arrow or the tag's own name says. */
+export const inWords = ({ direction }: { direction: number }) => (Math.abs(direction) === 2 ? CLEARLY : LIMITED)
 
 /** What the tag's name leaves out, in an area without left and right. Null when the end of the scale is called just that. */
 export function poleOf(tag: { axis: string; direction: number }, axis: Axis | undefined): string | null {
@@ -105,10 +88,10 @@ export function poleOf(tag: { axis: string; direction: number }, axis: Axis | un
   return pole && !SIDED.has(tag.axis) && pole !== DIRECTIONS[tag.axis]?.[tag.direction < 0 ? 0 : 1].name ? pole : null
 }
 
-/** What we call left or right in an area. A definition: it says nothing about the law beside it. */
-export function sideMeans(axis: Axis | undefined, direction: number): string | null {
+/** What an arrow means in an area, by our definitions. It says nothing about the law beside it. */
+export function sideMeans(axis: Axis | undefined, direction: number, other = false): string | null {
   if (!axis || !SIDED.has(axis.key)) return null
-  return `מה זה ${(direction < 0 ? LEFT : RIGHT).name} בתחום הזה: ${direction < 0 ? axis.negative_pole : axis.positive_pole}`
+  return `${other ? 'הצד השני' : 'הצד שהחץ מצביע אליו'} בתחום הזה: ${(direction < 0) !== other ? axis.negative_pole : axis.positive_pole}`
 }
 
 /** What became of a law. White text on the full colour. */
