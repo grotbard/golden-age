@@ -42,7 +42,13 @@ function Followed({ validity }: { validity: Validity }) {
 function End({ validity }: { validity: Validity }) {
   const { scope, valid_until, at_latest, extended_by, extended_until, followed_by, source, summary_changed } = validity
   const day = `${formatDate(valid_until)}${at_latest ? ' לכל המאוחר' : ''}`
-  const part = `חלק מהחוק נקבע לזמן מוגבל${valid_until ? `, עד ${day}` : ''}.`
+  const passed = !followed_by && isBefore(lastDate(validity))
+  // A law of which only a part ended has no heading that says so, so its sentence does.
+  // Never with a later law named beside it: that one says what came next.
+  const partPassed = scope === 'part' && passed
+  const part = partPassed && !extended_by
+    ? `חלק מהחוק נקבע לזמן מוגבל, שהסתיים ${at_latest ? 'לכל המאוחר ' : ''}ב־${formatDate(valid_until)}.`
+    : `חלק מהחוק נקבע לזמן מוגבל${valid_until ? `, עד ${day}` : ''}.`
   const whole = !valid_until ? 'החוק נקבע לזמן מוגבל.' : isBefore(valid_until) ? `תוקף החוק היה עד ${day}.` : `החוק נקבע עד ${day}.`
   return (
     <>
@@ -54,10 +60,10 @@ function End({ validity }: { validity: Validity }) {
           <Link to={`/laws/${extended_by.id}`} className="link">
             {extended_until ? `הוארך עד ${formatDate(extended_until)}` : 'הוארך בחוק מאוחר יותר'}
           </Link>
-          {extended_until ? '.' : ', בלי תאריך סיום בתקציר.'}
+          {!extended_until ? ', בלי תאריך סיום בתקציר.' : partPassed ? `, ${valid_until ? 'וגם התאריך הזה' : 'והתאריך הזה'} עבר.` : '.'}
         </>
       )}
-      {!followed_by && isBefore(lastDate(validity)) && (extended_by ? ' ייתכן שהוארך שוב.' : ' ייתכן שהוארך.')}
+      {passed && (extended_by ? ' ייתכן שהוארך שוב.' : ' ייתכן שהוארך.')}
     </>
   )
 }

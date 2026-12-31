@@ -59,7 +59,7 @@ it('names the previous summary when its words are gone, and says on the page alo
   const permanent = { followed_by: later, outcome: 'permanent' as const }
   for (const [more, said] of [
     [{}, `לפי התקציר הקודם, תוקף החוק היה עד ${day('2024-03-31')}. ייתכן שהוארך.`],
-    [{ scope: 'part' }, `לפי התקציר הקודם, חלק מהחוק נקבע לזמן מוגבל, עד ${day('2024-03-31')}.`],
+    [{ scope: 'part' }, `לפי התקציר הקודם, חלק מהחוק נקבע לזמן מוגבל, שהסתיים ב־${day('2024-03-31')}. ייתכן שהוארך.`],
     [{ ...permanent }, 'לפי התקציר הקודם, החוק נקבע לזמן מוגבל. ההסדר הפך לקבוע'],
     [{ ...permanent, scope: 'part' }, 'לפי התקציר הקודם, חלק מהחוק נקבע לזמן מוגבל. ההסדר הפך לקבוע'],
   ] as [Partial<Validity>, string][]) {
@@ -113,8 +113,67 @@ it('does not count a law as past its date when it was extended to an unknown one
 it('speaks of a temporary part only on the law page', () => {
   const part = until('2024-03-31', { scope: 'part' })
   expect(row(law(part))).not.toContain('לזמן מוגבל')
-  expect(text(page(part))).toContain(`חלק מהחוק נקבע לזמן מוגבל, עד ${day('2024-03-31')}.`)
+  expect(text(page(part))).toContain(`חלק מהחוק נקבע לזמן מוגבל, שהסתיים ב־${day('2024-03-31')}. ייתכן שהוארך.`)
   expect(groupOf(law(part))).toBe('standing')
+  expect(text(page(part))).not.toContain('עבר התאריך שנקבע')
+})
+
+/** What the page says of a law limited only in part, from its first word to the sentence on AI. */
+const ofPart = (valid_until: string | null, more: Partial<Validity> = {}) => {
+  const said = text(page(until(valid_until, { scope: 'part', ...more })))
+  return said.slice(0, said.search(/(התאריך|ההגבלה בזמן) (זוה|והחוק)/))
+}
+const LIMITED = 'חלק מהחוק נקבע לזמן מוגבל'
+
+it('says that the part ended from the day after its last day, in Israel', () => {
+  const END = '2025-12-31'
+  const [own, extended] = [() => ofPart(END), () => ofPart('2023-07-31', { extended_by: later, extended_until: END })]
+  // A minute before midnight in Israel, and midnight. In UTC both are still the last day.
+  vi.setSystemTime(new Date('2025-12-31T21:59:00Z'))
+  expect(own()).toBe(`${LIMITED}, עד ${day(END)}.`)
+  expect(extended()).toBe(`${LIMITED}, עד ${day('2023-07-31')}. הוארך עד ${day(END)}.`)
+  vi.setSystemTime(new Date('2025-12-31T22:00:00Z'))
+  expect(own()).toBe(`${LIMITED}, שהסתיים ב־${day(END)}. ייתכן שהוארך.`)
+  expect(extended()).toBe(`${LIMITED}, עד ${day('2023-07-31')}. הוארך עד ${day(END)}, וגם התאריך הזה עבר. ייתכן שהוארך שוב.`)
+  expect(page(until('2023-07-31', { scope: 'part', extended_by: later, extended_until: END }))).toMatch(/<a [^>]*href="\/laws\/9"[^>]*>הוארך עד [^<,]+<\/a>, וגם/)
+})
+
+it.each(['Pacific/Kiritimati', 'Pacific/Pago_Pago'])("goes by Israel's day with the visitor's clock in %s", (zone) => {
+  vi.stubEnv('TZ', zone)
+  try {
+    expect(Intl.DateTimeFormat().resolvedOptions().timeZone).toBe(zone)
+    vi.setSystemTime(new Date('2025-12-31T21:59:00Z'))
+    expect(ofPart('2025-12-31')).toBe(`${LIMITED}, עד ${day('2025-12-31')}.`)
+    vi.setSystemTime(new Date('2025-12-31T22:00:00Z'))
+    expect(ofPart('2025-12-31')).toBe(`${LIMITED}, שהסתיים ב־${day('2025-12-31')}. ייתכן שהוארך.`)
+  } finally {
+    vi.unstubAllEnvs()
+  }
+})
+
+it('says of a part that ended which text says so, and that the date was the latest possible', () => {
+  expect(ofPart('2024-07-31', { source: 'law', law_url: 'https://fs.knesset.gov.il/x.pdf' })).toBe(`לפי נוסח החוק, ${LIMITED}, שהסתיים ב־${day('2024-07-31')}. ייתכן שהוארך.`)
+  expect(ofPart('2024-07-31', { at_latest: true })).toBe(`${LIMITED}, שהסתיים לכל המאוחר ב־${day('2024-07-31')}. ייתכן שהוארך.`)
+  // Only the extension states a date.
+  expect(ofPart(null, { extended_by: later, extended_until: '2025-06-30' })).toBe(`${LIMITED}. הוארך עד ${day('2025-06-30')}, והתאריך הזה עבר. ייתכן שהוארך שוב.`)
+})
+
+it.each([
+  ['renewed', 'הסדר דומה נקבע מחדש בחוק מאוחר יותר'], ['replaced', 'הסדר חדש נקבע בחוק מאוחר יותר'],
+] as const)('leaves the sentence of a part that ended as it was when a later law is named beside it (%s)', (outcome, said) => {
+  const next = { followed_by: { ...later, id: 11 }, outcome }
+  expect(ofPart('2023-07-31', next)).toBe(`${LIMITED}, עד ${day('2023-07-31')}. ${said}.`)
+  for (const own of ['2023-07-31', null]) {
+    expect(ofPart(own, { extended_by: later, extended_until: '2025-06-30', followed_until: '2028-12-31', ...next }))
+      .toBe(`${LIMITED}${own ? `, עד ${day(own)}` : ''}. הוארך עד ${day('2025-06-30')}. ${said}, עד ${day('2028-12-31')}.`)
+  }
+})
+
+it('changes nothing for a part with a date ahead, or without a date, nor for a whole law', () => {
+  expect(ofPart('2027-06-30')).toBe(`${LIMITED}, עד ${day('2027-06-30')}.`)
+  expect(ofPart(null)).toBe(`${LIMITED}.`)
+  expect(ofPart('2024-03-31', { extended_by: later })).toBe(`${LIMITED}, עד ${day('2024-03-31')}. הוארך בחוק מאוחר יותר, בלי תאריך סיום בתקציר.`)
+  expect(text(page(until('2024-03-31', { extended_by: later, extended_until: '2025-06-30' })))).toContain(`תוקף החוק היה עד ${day('2024-03-31')}. הוארך עד ${day('2025-06-30')}. ייתכן שהוארך שוב.`)
 })
 
 it('says a law is temporary when no date is stated, in the words of its source', () => {
