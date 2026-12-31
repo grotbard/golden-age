@@ -88,8 +88,9 @@ softens what it extends, the pole stays the same, still with 1 or -1. This holds
 for an extended power and for an extended right, benefit or protection. A new main change in the \
 same law is judged on its own. For the quote, choose a passage that says what the extended \
 arrangement does, not only that it was extended; if no passage says it, leave the tag out.
-- ending: a law that ends an arrangement early, or only shortens or narrows it without extending \
-it, moves policy the opposite way.
+- ending: a law that ends a temporary arrangement early, or only shortens or narrows it without \
+extending it, moves policy the opposite way. The direction is always 1 or -1, never stronger. \
+Repealing or narrowing an arrangement that has no end date is judged like any other change.
 - security_liberties, powers: giving or widening powers to search, hold, remove, ban or collect \
 information moves to the positive pole. Taking away or narrowing such powers, or adding a \
 condition or control that limits their use, moves to the negative pole.
@@ -99,8 +100,8 @@ when the change is about punishment or holding people in general, or is aimed at
 terror offences. Punishment includes its consequences, such as release, or losing or regaining a \
 benefit or a status because of an offence; these are not welfare. The punishment for one kind of \
 ordinary offence, heavier or lighter, is not a reason for a tag on this axis.
-- welfare, payments: this axis covers taxes, levies, national insurance contributions and other \
-compulsory payments to the state or a local authority. When a main change only raises or adds such \
+- welfare, payments: Of payments, this axis covers taxes, levies, national insurance contributions \
+and other compulsory payments to the state or a local authority. When a main change only raises or adds such \
 a payment the direction is -1, and when it only lowers it or exempts from it the direction is 1, \
 never stronger, because it says nothing about services. This holds whatever the purpose of the \
 exemption or the payment. The explanation says only what happens to the payment. Dues to a \

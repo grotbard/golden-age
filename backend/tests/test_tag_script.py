@@ -276,7 +276,10 @@ async def test_the_rules_for_tags_follow_the_explanation_line(claude, laws):
         "direction", "quote", "explanation", "main change", "both ways", "extension", "ending",
         "security_liberties, powers", "security_liberties, punishment", "welfare, payments", "commemoration"]
     # The answer has a direction from -2 to 2, and no field called strength.
-    assert "The direction is always 1 or -1, never stronger." in tags and "strength" not in system
+    for rule in ("extension", "ending"):
+        [line] = re.findall(rf"^- {rule}: .*", tags, re.M)
+        assert "The direction is always 1 or -1, never stronger." in line
+    assert "strength" not in system
 
 
 async def test_a_law_analysed_at_version_4_stays_shown_until_it_is_analysed_again(claude, client, laws, db):

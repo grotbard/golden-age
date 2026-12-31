@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { Fragment, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
 import { LoadError, NOT_REVIEWED } from '../components/Notes'
 import { NOT_ACTIVITY } from '../components/Roles'
@@ -11,6 +11,11 @@ import { SCORES, TIE } from '../lib/score'
 import { useTitle } from '../lib/useTitle'
 import { THRESHOLD } from '../lib/verdict'
 import { WHY_NOT_RECORDED } from '../lib/votes'
+
+/** What else counts in an area, beside its two definitions. Only on this page: not part of the prompt. */
+const ALSO: Record<string, string | undefined> = {
+  security_liberties: 'גם שינוי בעונשים נחשב כאן, אם הוא נוגע לענישה או להחזקה במעצר ובמאסר באופן כללי, או לעבירות ביטחון וטרור: החמרה היא ימין, הקלה היא שמאל.',
+}
 
 const SCORE_MEANS: Record<(typeof SCORES)[number], string> = {
   [-1]: 'החוק מזיז את המדיניות שמאלה, באופן ברור',
@@ -104,7 +109,7 @@ export function MethodPage() {
           <p>התגית „ימין” או „שמאל” היא שלנו, לפי ההגדרות שלנו לכל תחום. בינה מלאכותית נותנת את הציונים לפי התקציר הרשמי של החוק. {NOT_REVIEWED}</p>
           <p>צבע חזק אומר שהחוק מזיז את המדיניות לצד הזה באופן ברור, וצבע בהיר אומר שבמידה מוגבלת או בעקיפין. הצבע והציון לא אומרים אם החוק טוב, חשוב או קיצוני, ולא מתארים את מי שהצביעו עליו. הם זהים לכל מי שנכנס לאתר.</p>
           <p>הציון של החוק הוא של התחום שבו הכיוון הכי ברור. אם הוא מושך בתחומים שונים לצדדים שונים, הצד הברור יותר נותן את התגית, ודף החוק אומר איפה הוא מושך לצד השני. רק כששני הצדדים ברורים באותה מידה כתוב „{TIE}”, בלי ציון.</p>
-          <p>לכמה מקרים יש כלל מיוחד. חוק שרק מאריך הסדר זמני, וחוק שרק מעלה או מוריד מס או תשלום חובה אחר, מקבלים בתחום הזה את הצבע הבהיר גם כשהכיוון ברור. שינוי בעונש נחשב לכיוון בתחום „ביטחון וחירויות” רק כשהוא נוגע לענישה או להחזקה במעצר ובמאסר באופן כללי, או לעבירות ביטחון וטרור. חוק שרק מנציח אדם, קהילה או אירוע לא מקבל כיוון. הכללים האלה נוספו או חודדו עם הזמן, ולכן חוק שניתחנו קודם אולי סומן אחרת.</p>
+          <p>לכמה מקרים יש כלל מיוחד. חוק שרק מאריך הסדר זמני או מסיים אותו מוקדם, וחוק שרק מעלה או מוריד מס או תשלום חובה אחר, מקבלים צבע בהיר גם כשהכיוון ברור. שינוי בעונש על עבירה רגילה אחת לא נחשב לכיוון בתחום „ביטחון וחירויות”. חוק שרק מנציח אדם, קהילה או אירוע לא מקבל כיוון. הכללים האלה נוספו או חודדו עם הזמן, ולכן חוק שניתחנו קודם אולי סומן אחרת.</p>
           <p>0 ניתן רק לחוק שניתחנו ושלא מצאנו לו כיוון. לחוק שעוד לא ניתחנו, או שאין לו תקציר רשמי, אין ציון.</p>
           <p>ההגדרות נמצאות ב„<a className="link" href="#sides">ימין ושמאל בכל תחום</a>”.</p>
         </Part>
@@ -123,11 +128,14 @@ export function MethodPage() {
               </thead>
               <tbody className="divide-y divide-line">
                 {axes.data.filter((a) => SIDED.has(a.key)).map((a) => (
-                  <tr key={a.key} className="align-top">
-                    <th scope="row" className="py-3 text-start font-semibold">{a.name}</th>
-                    <td className="px-3 py-3">{a.positive_pole}</td>
-                    <td className="py-3">{a.negative_pole}</td>
-                  </tr>
+                  <Fragment key={a.key}>
+                    <tr className="align-top">
+                      <th scope="row" rowSpan={ALSO[a.key] ? 2 : 1} className="py-3 text-start font-semibold">{a.name}</th>
+                      <td className="px-3 py-3">{a.positive_pole}</td>
+                      <td className="py-3">{a.negative_pole}</td>
+                    </tr>
+                    {ALSO[a.key] && <tr className="!border-t-0"><td colSpan={2} className="px-3 pb-3">{ALSO[a.key]}</td></tr>}
+                  </Fragment>
                 ))}
               </tbody>
             </table>
