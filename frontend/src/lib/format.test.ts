@@ -8,7 +8,7 @@ it('uses the Israeli calendar day', () => {
   // The same in winter, when the difference is two hours.
   expect(formatMonth('2025-12-31T21:30:00Z')).toBe('דצמבר 2025')
   expect(formatMonth('2025-12-31T22:30:00Z')).toBe('ינואר 2026')
-  expect(formatMonth(null)).toBe('ללא תאריך')
+  expect(formatMonth(null)).toBe('עוד בלי תאריך פרסום')
 })
 
 it('counts laws in Hebrew', () => {

@@ -85,8 +85,15 @@ async def list_laws(db: AsyncSession):
         })
         for law in older
     ]
-    # Together again, the newest first and those without a date last.
-    laws.sort(key=lambda law: (law[0] is not None, as_utc(law[0]) or law[1], law[1]), reverse=True)
+    # Together again, the newest first. A law of the latest Knesset without a date has passed and waits
+    # for its publication, so it is newer than any with one. An older one without a date comes last.
+    latest = max((fields["term"] or 0 for *_, fields in laws), default=0)
+
+    def newest(law) -> tuple:
+        published, id_, fields = law
+        return (1, as_utc(published), id_) if published else (2 if latest and fields["term"] == latest else 0, id_)
+
+    laws.sort(key=newest, reverse=True)
     # Most laws have no summary, so that is what a missing `lean` means.
     return [_filled(fields | {"lean": None if fields["lean"] == Lean.no_summary else fields["lean"]}) for *_, fields in laws]
 
