@@ -160,3 +160,12 @@ it('has every definition on the method page', async () => {
   expect(rows).toEqual([['תחום', 'ימין', 'שמאל'], ['תחום economy', 'שני של economy', 'ראשון של economy']])
   expect(document.body.textContent).toContain('„תחום conscription” הוא נושא שאנחנו לא מסמנים בו ימין או שמאל')
 })
+
+it('says that punishment counts as security, under the two definitions of that area', async () => {
+  const PUNISHMENT = 'גם שינוי בעונשים נחשב כאן'
+  const SECURITY = axis('security_liberties')
+  axes = [SECURITY]
+  await open('/method')
+  const rows = [...document.querySelectorAll('table tr')].map((r) => [...r.children].map((c) => c.textContent))
+  expect(rows).toEqual([['תחום', 'ימין', 'שמאל'], [SECURITY.name, SECURITY.positive_pole, SECURITY.negative_pole], [expect.stringContaining(PUNISHMENT)]])
+})

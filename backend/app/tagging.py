@@ -75,9 +75,41 @@ extended, or that a sum grows, is not enough. If no passage shows the change, le
 Only facts that are in the official summary, and the rules for plain_summary hold here too. The \
 reader doesn't know these instructions, so don't use their words, such as axis, pole, tag or \
 direction ("ציר", "קוטב", "תגית", "כיוון").
-- welfare, when a law only raises or only lowers a tax, a levy or another compulsory payment: \
--1 for raising and 1 for lowering, never stronger, because it says nothing about services. The \
-explanation says only what happens to the payment, not that services grow or shrink.
+- main change: a tag may come only from something that a fair one-sentence description of the law \
+would name. A law can have more than one main change. A single added sentence, a supporting \
+detail, or a power or penalty that only serves to enforce the law's own rules is not a main \
+change, whichever pole it points to.
+- both ways: if the main changes of the law pull to both poles of the same axis, use the pole that \
+clearly outweighs, with 1 or -1. If neither clearly outweighs, leave the axis out.
+- extension: a law that extends a temporary law, or puts off the date on which an arrangement \
+ends, moves policy the way that law or arrangement itself does, because without it the arrangement \
+would end. The direction is always 1 or -1, never stronger. If the law also shortens, narrows or \
+softens what it extends, the pole stays the same, still with 1 or -1. This holds in the same way \
+for an extended power and for an extended right, benefit or protection. A new main change in the \
+same law is judged on its own. For the quote, choose a passage that says what the extended \
+arrangement does, not only that it was extended; if no passage says it, leave the tag out.
+- ending: a law that ends a temporary arrangement early, or only shortens or narrows it without \
+extending it, moves policy the opposite way. The direction is always 1 or -1, never stronger. \
+Repealing or narrowing an arrangement that has no end date is judged like any other change.
+- security_liberties, powers: giving or widening powers to search, hold, remove, ban or collect \
+information moves to the positive pole. Taking away or narrowing such powers, or adding a \
+condition or control that limits their use, moves to the negative pole.
+- security_liberties, punishment: heavier punishment or harsher conditions of holding move to the \
+positive pole, and lighter punishment or better conditions move to the negative pole, but only \
+when the change is about punishment or holding people in general, or is aimed at security or \
+terror offences. Punishment includes its consequences, such as release, or losing or regaining a \
+benefit or a status because of an offence; these are not welfare. The punishment for one kind of \
+ordinary offence, heavier or lighter, is not a reason for a tag on this axis.
+- welfare, payments: Of payments, this axis covers taxes, levies, national insurance contributions \
+and other compulsory payments to the state or a local authority. When a main change only raises or adds such \
+a payment the direction is -1, and when it only lowers it or exempts from it the direction is 1, \
+never stronger, because it says nothing about services. This holds whatever the purpose of the \
+exemption or the payment. The explanation says only what happens to the payment. Dues to a \
+professional body, the price of a product or a service, and fines do not belong to this axis, \
+whether they go up or down.
+- commemoration: a law that only commemorates a person, a community or an event gets no tag, \
+whoever or whatever it is about. A main change that goes beyond commemoration is judged like any \
+other.
 
 Judge the law's effect, not who proposed it or how it was debated. Many laws are technical or \
 have broad agreement and touch no axis; return an empty tags list for those. Leave an axis out \

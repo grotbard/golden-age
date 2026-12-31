@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { Fragment, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
 import { Arrow } from '../components/Arrow'
 import { LoadError, NOT_REVIEWED } from '../components/Notes'
@@ -12,6 +12,11 @@ import { SCORES } from '../lib/score'
 import { useTitle } from '../lib/useTitle'
 import { THRESHOLD } from '../lib/verdict'
 import { WHY_NOT_RECORDED } from '../lib/votes'
+
+/** What else counts in an area, beside its two definitions. Only on this page: not part of the prompt. */
+const ALSO: Record<string, string | undefined> = {
+  security_liberties: 'גם שינוי בעונשים נחשב כאן, אם הוא נוגע לענישה או להחזקה במעצר ובמאסר באופן כללי, או לעבירות ביטחון וטרור: החמרה היא ימין, הקלה היא שמאל.',
+}
 
 const ARROW_MEANS: Record<(typeof SCORES)[number] | 'tie', string> = {
   [-1]: 'החוק מזיז את המדיניות שמאלה, באופן ברור',
@@ -103,6 +108,7 @@ export function MethodPage() {
           <p>„ימין” ו„שמאל” הם לפי ההגדרות שלנו לכל תחום. בינה מלאכותית נותנת לכל חוק ציון לפי התקציר הרשמי שלו, והחץ מראה את הציון. {NOT_REVIEWED}</p>
           <p>חץ ארוך (ציון 1) אומר שהחוק מזיז את המדיניות לצד הזה באופן ברור. חץ קצר, חצי מהאורך (ציון 0.5), אומר שבמידה מוגבלת או בעקיפין. החץ לא אומר אם החוק טוב, חשוב או קיצוני, ולא מתאר את מי שהצביעו עליו. הוא זהה לכל מי שנכנס לאתר.</p>
           <p>החץ של החוק הוא לפי התחום שבו הכיוון הכי ברור. אם החוק מושך בתחומים שונים לצדדים שונים, הצד הברור יותר קובע, ובדף החוק יש חץ לכל תחום. רק כששני הצדדים ברורים באותה מידה החץ מצביע לשניהם.</p>
+          <p>לכמה מקרים יש כלל מיוחד. חוק שרק מאריך הסדר זמני או מסיים אותו מוקדם, וחוק שרק מעלה או מוריד מס או תשלום חובה אחר, מקבלים חץ קצר גם כשהכיוון ברור. שינוי בעונש על עבירה רגילה אחת לא נחשב לכיוון בתחום „ביטחון וחירויות”. חוק שרק מנציח אדם, קהילה או אירוע לא מקבל כיוון. הכללים האלה נוספו או חודדו עם הזמן, ולכן חוק שניתחנו קודם אולי סומן אחרת.</p>
           <p>נקודה יש רק לחוק שניתחנו ושלא מצאנו לו כיוון. לחוק שעוד לא ניתחנו, או שאין לו תקציר רשמי, אין סימן.</p>
           <p>ההגדרות נמצאות ב„<a className="link" href="#sides">ימין ושמאל בכל תחום</a>”.</p>
         </Part>
@@ -121,11 +127,14 @@ export function MethodPage() {
               </thead>
               <tbody className="divide-y divide-line">
                 {axes.data.filter((a) => SIDED.has(a.key)).map((a) => (
-                  <tr key={a.key} className="align-top">
-                    <th scope="row" className="py-3 text-start font-semibold">{a.name}</th>
-                    <td className="px-3 py-3">{a.positive_pole}</td>
-                    <td className="py-3">{a.negative_pole}</td>
-                  </tr>
+                  <Fragment key={a.key}>
+                    <tr className="align-top">
+                      <th scope="row" rowSpan={ALSO[a.key] ? 2 : 1} className="py-3 text-start font-semibold">{a.name}</th>
+                      <td className="px-3 py-3">{a.positive_pole}</td>
+                      <td className="py-3">{a.negative_pole}</td>
+                    </tr>
+                    {ALSO[a.key] && <tr className="!border-t-0"><td colSpan={2} className="px-3 pb-3">{ALSO[a.key]}</td></tr>}
+                  </Fragment>
                 ))}
               </tbody>
             </table>
