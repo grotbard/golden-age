@@ -1,4 +1,5 @@
 import { Link } from 'react-router'
+import { ArrowLink } from '../components/Arrow'
 import { Mark } from '../components/Layout'
 import { LawRow, type Row } from '../components/LawRow'
 import { MonthList } from '../components/MonthList'
@@ -10,6 +11,7 @@ import type { Counted } from '../lib/chains'
 import { analysedOf, countLaws, theLaws } from '../lib/format'
 import { useAxes, useExample, useSummaries } from '../lib/queries'
 import { useSession } from '../lib/session'
+import { markOf } from '../lib/score'
 import { splitTitle } from '../lib/title'
 import { clearestBothWays, hasText, useRows } from '../lib/useRows'
 import { useTitle } from '../lib/useTitle'
@@ -25,11 +27,15 @@ export function HomePage() {
   const summaries = useSummaries()
   const { positions } = useSession()
   const failed = laws.isError || summaries.isError
+  const example = useExample()
+  const counted = rows.filter((r) => groups.get(r.law.id) === 'standing')
+  // One link for the page, beside the first arrow on it.
+  const above = positions ? analysed > 0 && clearestBothWays(counted, chains).length > 0 : Boolean(example.data && markOf(example.data) !== null)
 
   return (
     <>
       {!positions ? <Intro />
-        : analysed > 0 ? <Result rows={rows.filter((r) => groups.get(r.law.id) === 'standing')} {...{ analysed, standing, pastDate, repealed, voided, continued, counts, chains, lastNotAnalysed }} />
+        : analysed > 0 ? <Result rows={counted} {...{ analysed, standing, pastDate, repealed, voided, continued, counts, chains, lastNotAnalysed }} />
         : <Saved nothingAnalysed={laws.isSuccess} />}
 
       {topics.length > 0 && (
@@ -59,7 +65,7 @@ export function HomePage() {
         ) : laws.data.length === 0 ? (
           <NoLawsYet />
         ) : (
-          <Latest rows={covered} analysed={analysed} summaries={summaries.data} />
+          <Latest arrowLink={!above} rows={covered} analysed={analysed} summaries={summaries.data} />
         )}
       </section>
     </>
@@ -67,7 +73,7 @@ export function HomePage() {
 }
 
 /** The newest laws, so only of the Knessets that are covered. */
-function Latest({ rows, analysed, summaries }: { rows: Row[]; analysed: number; summaries: NonNullable<ReturnType<typeof useSummaries>['data']> }) {
+function Latest({ arrowLink, rows, analysed, summaries }: { arrowLink: boolean; rows: Row[]; analysed: number; summaries: NonNullable<ReturnType<typeof useSummaries>['data']> }) {
   const explained = rows.filter((r) => hasText(r.law, summaries))
   const waiting = rows.length - explained.length
   return (
@@ -76,6 +82,7 @@ function Latest({ rows, analysed, summaries }: { rows: Row[]; analysed: number; 
         {analysed === 0 ? 'עדיין לא ניתחנו את החוקים, ולכן מוצג התקציר הרשמי של הכנסת.'
           : analysed < rows.length && analysedOf(analysed, rows.length)}
       </p>
+      {arrowLink && analysed > 0 && <p className="mt-1"><ArrowLink /></p>}
       <MonthList rows={explained.slice(0, LATEST)} summaries={summaries} />
       {waiting > 0 && (
         <p className="border-t border-line pt-5">
@@ -114,7 +121,8 @@ function Intro() {
               <Link to={`/laws/${law.id}`} className="link decoration-ink/60">{title.subject}</Link>
                             {title.details && <span className="block text-sm font-normal">{title.details}</span>}
             </p>
-            <LawTags law={law} className="mb-3" />
+            <LawTags law={law} />
+            <p className="mb-3">{markOf(law) !== null && <ArrowLink className="decoration-ink/60" />}</p>
             <TwoViews law={law} axis={axis}><NotReviewed /></TwoViews>
           </div>
         ) : (
@@ -237,6 +245,7 @@ function Result({ rows, analysed, standing, pastDate, repealed, voided, continue
         {clearest.length > 0 && (
           <>
             <h2 className="mt-8 text-heading">חוקים בולטים, לכאן ולכאן</h2>
+            <p className="mt-1"><ArrowLink /></p>
             <ul className="mt-3 divide-y divide-line border-t-2 border-ink">
               {clearest.map((r) => <LawRow key={r.law.id} {...r} summaries={summaries.data ?? (summaries.isError ? null : undefined)} />)}
             </ul>

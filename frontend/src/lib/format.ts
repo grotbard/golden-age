@@ -5,7 +5,7 @@ const TIME_ZONE = 'Asia/Jerusalem'
 export const formatMonth = (iso: string | null) =>
   iso
     ? new Date(iso).toLocaleDateString('he-IL', { month: 'long', year: 'numeric', timeZone: TIME_ZONE })
-    : 'ללא תאריך'
+    : 'עוד בלי תאריך פרסום'
 export const formatDate = (iso: string | null) =>
   iso ? new Date(iso).toLocaleDateString('he-IL', { dateStyle: 'medium', timeZone: TIME_ZONE }) : ''
 /** With the month in full. */

@@ -121,3 +121,29 @@ it("doesn't say it of a law that wasn't analysed", () => {
   expect(html).not.toContain(NO_DIRECTION)
   expect(html).toContain('עוד לא ניתחנו את החוק הזה, ולכן אין כאן השוואה לעמדות.')
 })
+
+const BILL_TEXT = { title: 'הצעת חוק לקריאה השנייה והשלישית', format: 'PDF', url: 'https://x/2.pdf' }
+const NO_DATE_YET = 'תאריך הפרסום עוד לא נמצא במאגר של הכנסת'
+
+it('says that a law was published only when its date is known', () => {
+  const html = page({ documents: [BILL_TEXT], published_at: '2026-12-20T22:00:00Z' }, null)
+  const path = html.slice(html.indexOf('הדרך בכנסת'))
+  expect(path).toContain('פורסם כחוק')
+  expect(path).toContain(formatDate('2026-12-20T22:00:00Z'))
+  expect(html).not.toContain('התקבל בקריאה השלישית')
+  expect(html).not.toContain(NO_DATE_YET)
+})
+
+it('says of a law without a date only that it passed, and that the date was not found yet', () => {
+  const html = page({ documents: [BILL_TEXT], published_at: null }, null)
+  const path = html.slice(html.indexOf('הדרך בכנסת'))
+  expect(path.indexOf('התקבל בקריאה השלישית')).toBeGreaterThan(path.indexOf('קריאה שנייה ושלישית'))
+  expect(path).toContain(NO_DATE_YET)
+  expect(html).not.toContain('פורסם')
+})
+
+it('gives the day of a repeal alone when the repealing law has no publication date', () => {
+  const html = page({ repeal: { ...REPEAL, repealing: { ...REPEAL.repealing, published_at: null } } }, VIEWS)
+  expect(html).toContain(`החל מ־${formatDate('2026-07-28')}.`)
+  expect(html).not.toContain('ופורסם ב־')
+})

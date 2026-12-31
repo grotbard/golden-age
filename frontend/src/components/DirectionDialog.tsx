@@ -1,6 +1,7 @@
 import { DIRECTIONS, inWords, OUR_SIDES, SIDED, sideMeans } from '../lib/labels'
 import { useAxes, useLaw } from '../lib/queries'
 import type { Tag } from '../lib/types'
+import { AreaHeading, WHERE } from './Arrow'
 import { REASONS_FAILED, REASONS_LOADING, Window } from './Window'
 
 /** What the direction of one area means, and why this law has it. */
@@ -12,8 +13,8 @@ export function DirectionDialog({ lawId, tag, onClose }: { lawId: number; tag: T
   const sided = SIDED.has(tag.axis)
 
   return (
-    <Window title={label.name} onClose={onClose}>
-      <p className="mt-1">{inWords(tag)}</p>
+    <Window title={sided ? WHERE : label.name} onClose={onClose}>
+      {sided ? <div className="mt-3"><AreaHeading tag={tag} /></div> : <p className="mt-1">{inWords(tag)}</p>}
       {evidence ? (
         <>
           <p className="mt-4">{evidence.explanation}</p>
@@ -37,7 +38,7 @@ export function DirectionDialog({ lawId, tag, onClose }: { lawId: number; tag: T
       {sided && (
         <div className="mt-5 space-y-2 border-t border-line pt-4 text-sm text-ink-soft">
           {/* Definitions, each once: the side of this law first. */}
-          {[tag.direction, -tag.direction].map((side) => <p key={side}>{sideMeans(axis, side)}</p>)}
+          {[false, true].map((other) => <p key={String(other)}>{sideMeans(axis, tag.direction, other)}</p>)}
           <p>{OUR_SIDES}</p>
         </div>
       )}
