@@ -308,6 +308,15 @@ async def test_the_list_has_every_law_newest_first_without_empty_fields(feed, db
     assert laws[-2]["published_at"] == "1951-01-01T22:00:00Z" and set(laws[-2]) == {"id", "title", "term", "published_at"}
 
 
+async def test_a_law_that_waits_for_its_publication_is_the_newest(db, client):
+    for n, (term, day) in enumerate([(26, 3), (26, None), (25, 9), (3, None), (26, None)], 1):
+        db.add(Decision(source=DecisionSource.knesset_law, external_id=str(n), title=f"חוק {n}", source_url="x", documents=[], term=term,
+                        published_at=day and datetime(2026, 12 if term == 26 else 1, day, tzinfo=timezone.utc), tags=[]))
+    await db.commit()
+    # Of an earlier Knesset, without a date: last.
+    assert [law["title"][-1] for law in (await client.get("/api/laws")).json()] == ["5", "2", "1", "3", "4"]
+
+
 async def test_an_unchanged_list_is_not_sent_again(feed, db, client):
     for path in ("/api/laws", "/api/laws/summaries"):
         first = await client.get(path)

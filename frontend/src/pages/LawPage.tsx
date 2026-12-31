@@ -315,7 +315,8 @@ function Sources({ law, docs, showPath }: { law: LawDetail; docs: ReturnType<typ
 
 function Path({ law, stages, wide = false }: { law: LawDetail; stages: Stage[]; wide?: boolean }) {
   if (stages.length === 0) return null
-  const steps: Stage[] = [...stages, { name: 'פורסם כחוק', docs: [], more: [] }]
+  // The Knesset lists a law from its final vote, and fills in the publication date later.
+  const steps: Stage[] = [...stages, { name: law.published_at ? 'פורסם כחוק' : 'התקבל בקריאה השלישית', docs: [], more: [] }]
   // Side by side on a wide column, stacked on phones and in the sidebar.
   const row = wide ? 'sm:flex-1 sm:pb-0 sm:ps-0 sm:pt-7' : ''
   return (
@@ -331,7 +332,7 @@ function Path({ law, stages, wide = false }: { law: LawDetail; stages: Stage[]; 
               )}
               <span aria-hidden className={`absolute start-0 top-1.5 h-4 w-4 rounded-full border-[3px] border-ink ${wide ? 'sm:top-0' : ''} ${last ? 'bg-gold' : 'bg-white'}`} />
               <span className="font-medium">{stage.name}</span>
-              {last && law.published_at && <span className="block text-sm text-ink-soft">{formatDate(law.published_at)}</span>}
+              {last && <span className="block text-sm text-ink-soft">{law.published_at ? formatDate(law.published_at) : 'תאריך הפרסום עוד לא נמצא במאגר של הכנסת'}</span>}
               <StageDocs {...stage} />
             </li>
           )

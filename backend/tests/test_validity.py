@@ -105,6 +105,15 @@ async def test_the_date_shown_is_that_of_the_last_law_in_the_chain(client, db, l
     assert law["1"]["valid_until"] == "2024-03-31"
 
 
+async def test_a_law_that_waits_for_its_publication_can_extend_an_earlier_one(client, db, laws):
+    law = await db.scalar(select(Decision).where(Decision.external_id == "3"))
+    law.published_at = None
+    await db.commit()
+    await apply_validity(db, [FIRST, EXTENDS])
+    await db.commit()
+    assert (await shown(client))["1"]["extended_by"]["title"] == "חוק 3"
+
+
 async def test_an_extension_can_date_a_law_whose_own_summary_does_not(client, db, laws):
     await apply_validity(db, [replace(FIRST, valid_until=None), EXTENDS])
     await db.commit()

@@ -373,5 +373,6 @@ async def stop_quoting(db: AsyncSession) -> None:
 
 
 def _order(law: Decision) -> tuple[date, int]:
-    published = law.published_at.date() if law.published_at else date.min
+    # Without a date it has passed and waits for its publication: later than any that was published.
+    published = law.published_at.date() if law.published_at else date.max
     return published, int(law.external_id)
